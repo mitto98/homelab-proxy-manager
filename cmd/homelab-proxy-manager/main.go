@@ -8,13 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/api"
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
+	"github.com/mitto98/homelab-proxy-manager/internal/lock"
 	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
@@ -23,21 +22,29 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
-		slog.Error("fatal", "error", err)
-		os.Exit(1)
+	c := &cli{
+		stdout:  os.Stdout,
+		stderr:  os.Stderr,
+		dataDir: func() string { return env("HPM_DATA_DIR", "./data") },
+		serve:   run,
 	}
+	os.Exit(c.execute(os.Args[1:]))
 }
 
-func run() error {
+func run(ctx context.Context) error {
 	dataDir := env("HPM_DATA_DIR", "./data")
 	listen := env("HPM_LISTEN", ":81")
 
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	// One Panel per data directory, for its whole life and before anything
+	// else touches the files: restore takes the same lock.
+	lk, err := lock.Acquire(dataDir)
+	if err != nil {
+		return err
+	}
+	defer lk.Close()
 
 	// Fail fast: a wrong-size or unreadable secret.key must stop startup, never
 	// be regenerated (that would orphan every stored secret).

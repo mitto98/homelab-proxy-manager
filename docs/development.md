@@ -281,6 +281,27 @@ section 7) with the pure functions in `internal/render`.
   through a real Traefik (skipped without the binary, failing under
   `HPM_REQUIRE_TRAEFIK=1`).
 
+## Backup and restore
+
+`internal/backup` implements `homelab-proxy-manager backup <file>` and
+`restore <file>`; `internal/lock` is the single-instance lock (`panel.lock`) that
+`serve` and `restore` share; `cmd/homelab-proxy-manager/cli.go` is the thin
+dispatcher. The archive layout and rules are in `docs/architecture.md`
+("Backup and signing").
+
+- Try it: `HPM_DATA_DIR=./data go run ./cmd/homelab-proxy-manager backup /tmp/b.tar.gz`
+  (works while the Panel runs); stop the Panel, then `... restore /tmp/b.tar.gz`.
+  Replaced files stay next to the originals as `*.pre-restore`.
+- Backups are CLI only. `TestContractHasNoBackupOperation` fails if
+  `api/openapi.yaml` ever mentions backup or restore.
+- A new file the Panel must back up goes in the `payload` list in
+  `internal/backup/backup.go` (and the architecture doc); the allow-list in
+  `restore` is derived from it.
+- Tests: `go test -race ./internal/backup ./internal/lock ./cmd/...`. The half-way
+  failure test injects an error through the package's `renameFile` variable.
+- In Docker: `docker exec -u hpm <container> homelab-proxy-manager backup /data/backup.tar.gz`;
+  restore needs the container stopped (one-off `docker run` on the same volume).
+
 ## The Docker image (`packaging/`)
 
 | Path | What it is |

@@ -141,12 +141,12 @@ func TestSecondPanelFailsFast(t *testing.T) {
 	go func() { done <- run(ctx) }()
 
 	deadline := time.Now().Add(20 * time.Second)
-	for { // wait until the first Panel is up: its lock is held and traefik.yml exists
-		_, statErr := os.Stat(filepath.Join(dir, apply.StaticFile))
-		if l, err := lock.Acquire(dir); err != nil && statErr == nil {
+	// serve takes the lock before writing anything, so traefik.yml existing means
+	// the first Panel holds it. Do not probe the lock here: a probe that wins the
+	// race makes the first Panel fail with ErrHeld.
+	for {
+		if _, err := os.Stat(filepath.Join(dir, apply.StaticFile)); err == nil {
 			break
-		} else if err == nil {
-			l.Close()
 		}
 		select {
 		case err := <-done:

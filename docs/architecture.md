@@ -269,7 +269,7 @@ All routes are under `/api` and defined in `api/openapi.yaml`.
 
 Errors share one JSON shape, `{"error": "message"}`, with an optional `field` naming the request field a validation error is about (for example `domains`). A domain already used by another host is a `409` that names the domain.
 
-Authentication is local users with passwords, cookie sessions and a first-run admin setup. Roles are `admin` (everything) and `viewer` (read-only). Authorization is enforced in one middleware, not per handler.
+Authentication is local users with passwords, cookie sessions and a first-run admin setup. Roles are `admin` (everything) and `viewer` (read-only). Authorization is enforced in one middleware, not per handler. The contract drives it: every operation in `api/openapi.yaml` is either `x-public: true` (no session: status, setup, login, logout) or carries `security` plus `x-role: viewer|admin`, the minimum role (viewer < admin). Reads need `viewer`, writes need `admin`. The middleware answers `401` without a session and `403` (standard error shape) when the role is too low. A contract in which an operation lacks or contradicts these annotations is refused at startup and fails the test run, so a new route cannot be forgotten.
 
 The Panel listens on its own port, default 81, and is not routed through Traefik by default. A user who wants a domain and TLS for the Panel creates an ordinary Proxy Host pointing at it. If Traefik fails, the Panel is still reachable.
 

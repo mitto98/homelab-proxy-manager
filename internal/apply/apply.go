@@ -37,6 +37,9 @@ const (
 	StaticFile  = "traefik.yml"
 	DynamicDir  = "dynamic"
 	DynamicFile = "panel.yml"
+	// ACMEFile is written by Traefik, never by the Panel; the static config only
+	// points at it.
+	ACMEFile = "acme.json"
 )
 
 // InvalidConfigError reports that the rendered configuration failed validation.
@@ -63,6 +66,7 @@ type Applier struct {
 	st      *store.Store
 	ctrl    traefik.Controller
 	staticP string // <data>/traefik.yml
+	acmeP   string // <data>/acme.json
 	dynDir  string // <data>/dynamic
 	log     *slog.Logger
 
@@ -97,6 +101,7 @@ func New(st *store.Store, ctrl traefik.Controller, dataDir string, opts ...Optio
 		st:       st,
 		ctrl:     ctrl,
 		staticP:  filepath.Join(abs, StaticFile),
+		acmeP:    filepath.Join(abs, ACMEFile),
 		dynDir:   filepath.Join(abs, DynamicDir),
 		log:      slog.Default(),
 		validate: render.Model.Validate,
@@ -151,7 +156,14 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		if err != nil {
 			return fmt.Errorf("read hosts: %w", err)
 		}
-		m := render.Build(render.Input{Settings: settings, Hosts: hosts, DynamicDir: a.dynDir})
+		resolvers, err := tx.ListResolvers(ctx)
+		if err != nil {
+			return fmt.Errorf("read resolvers: %w", err)
+		}
+		m := render.Build(render.Input{
+			Settings: settings, Hosts: hosts, Resolvers: resolvers,
+			DynamicDir: a.dynDir, ACMEStorage: a.acmeP,
+		})
 		// 3. Validate; returning an error rolls the transaction back.
 		if err := a.validate(m); err != nil {
 			return &InvalidConfigError{Err: err}

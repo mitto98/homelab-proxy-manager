@@ -40,10 +40,16 @@ const (
 type Input struct {
 	Settings model.Settings
 	Hosts    []model.Host
+	// Resolvers become the certificatesResolvers of the static config.
+	Resolvers []model.Resolver
 	// DynamicDir is the absolute path of the directory Traefik's file provider
 	// watches. It is an input so the renderer stays free of I/O and of the
 	// Panel's data directory layout.
 	DynamicDir string
+	// ACMEStorage is the absolute path of acme.json, where Traefik keeps issued
+	// certificates. All resolvers share it: Traefik keys the entries by
+	// resolver name inside the file.
+	ACMEStorage string
 }
 
 // Model is the rendered configuration as typed values, before it becomes YAML.
@@ -106,6 +112,38 @@ type Static struct {
 	EntryPoints map[string]EntryPoint `yaml:"entryPoints"`
 	Providers   Providers             `yaml:"providers"`
 	API         API                   `yaml:"api"`
+	// CertificatesResolvers is omitted when there are no resolvers, which keeps
+	// the file identical to what earlier versions wrote (no needless restart).
+	CertificatesResolvers map[string]CertificatesResolver `yaml:"certificatesResolvers,omitempty"`
+}
+
+// LetsEncryptStagingCA is the ACME directory of Let's Encrypt's staging
+// environment. Without caServer Traefik uses production.
+const LetsEncryptStagingCA = "https://acme-staging-v02.api.letsencrypt.org/directory"
+
+// CertificatesResolver is one entry of Traefik's certificatesResolvers. Keys
+// were checked against Traefik 3.7.19 (docs/research/pebble-acme-ci.md).
+type CertificatesResolver struct {
+	ACME ACME `yaml:"acme"`
+}
+
+// ACME configures one ACME resolver. Exactly one challenge is set.
+type ACME struct {
+	Email    string `yaml:"email"`
+	CAServer string `yaml:"caServer,omitempty"`
+	Storage  string `yaml:"storage"`
+	// HTTPChallenge answers HTTP-01 on the named entrypoint. TLSChallenge
+	// answers TLS-ALPN-01 and names no entrypoint: Traefik serves the
+	// "acme-tls/1" protocol on any entrypoint with TLS. A non-nil pointer to
+	// the empty struct renders as "tlsChallenge: {}", which is how Traefik
+	// spells "enabled, no options".
+	HTTPChallenge *HTTPChallenge `yaml:"httpChallenge,omitempty"`
+	TLSChallenge  *struct{}      `yaml:"tlsChallenge,omitempty"`
+}
+
+// HTTPChallenge is the HTTP-01 challenge.
+type HTTPChallenge struct {
+	EntryPoint string `yaml:"entryPoint"`
 }
 
 // Global switches off Traefik's network calls home.
@@ -140,6 +178,33 @@ type API struct {
 // Names derived from IDs only, never from user input.
 func routerName(id int64) string  { return "host-" + strconv.FormatInt(id, 10) + "-http" }
 func serviceName(id int64) string { return "host-" + strconv.FormatInt(id, 10) }
+
+// ResolverName is the name a resolver has in traefik.yml, and the one hosts
+// refer to in tls.certResolver. Derived from the ID only, never from the
+// user's name for it.
+func ResolverName(id int64) string { return "resolver-" + strconv.FormatInt(id, 10) }
+
+// certificatesResolvers maps resolvers to Traefik's entries.
+func certificatesResolvers(in Input) map[string]CertificatesResolver {
+	if len(in.Resolvers) == 0 {
+		return nil
+	}
+	out := make(map[string]CertificatesResolver, len(in.Resolvers))
+	for _, r := range in.Resolvers {
+		a := ACME{Email: r.Email, Storage: in.ACMEStorage}
+		if r.UseStaging {
+			a.CAServer = LetsEncryptStagingCA
+		}
+		switch r.Challenge {
+		case model.ChallengeHTTP:
+			a.HTTPChallenge = &HTTPChallenge{EntryPoint: EntryPointWeb}
+		case model.ChallengeTLS:
+			a.TLSChallenge = &struct{}{}
+		}
+		out[ResolverName(r.ID)] = CertificatesResolver{ACME: a}
+	}
+	return out
+}
 
 // Build maps the model to Traefik's configuration. It does not validate; call
 // [Model.Validate] before writing anything.
@@ -204,6 +269,8 @@ func Build(in Input) Model {
 			},
 			Providers: Providers{File: FileProvider{Directory: in.DynamicDir, Watch: true}},
 			API:       API{Insecure: true, Dashboard: false},
+
+			CertificatesResolvers: certificatesResolvers(in),
 		},
 	}
 }
@@ -248,6 +315,28 @@ func (m Model) Validate() error {
 	}
 	if !filepath.IsAbs(m.Static.Providers.File.Directory) {
 		return fmt.Errorf("file provider directory %q is not an absolute path", m.Static.Providers.File.Directory)
+	}
+	for _, name := range sortedKeys(m.Static.CertificatesResolvers) {
+		a := m.Static.CertificatesResolvers[name].ACME
+		if strings.TrimSpace(a.Email) == "" {
+			return fmt.Errorf("certificate resolver %q has no email", name)
+		}
+		if !filepath.IsAbs(a.Storage) {
+			return fmt.Errorf("certificate resolver %q: storage %q is not an absolute path", name, a.Storage)
+		}
+		// Traefik refuses a resolver with no challenge ("ACME challenge not
+		// specified"), which would stop it starting; with two it picks one
+		// silently. Exactly one is what the Panel means.
+		n := 0
+		if a.HTTPChallenge != nil {
+			n++
+		}
+		if a.TLSChallenge != nil {
+			n++
+		}
+		if n != 1 {
+			return fmt.Errorf("certificate resolver %q must have exactly one challenge, has %d", name, n)
+		}
 	}
 	return nil
 }

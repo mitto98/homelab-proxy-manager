@@ -15,6 +15,7 @@ servers:
 paths:
   /status:
     get:
+      x-public: true
       operationId: getStatus
       summary: Public status, used by the UI to decide between setup and login
       responses:
@@ -26,6 +27,7 @@ paths:
         "500": { $ref: "#/components/responses/Error" }
   /setup:
     post:
+      x-public: true
       operationId: setup
       summary: Create the first admin; only allowed while no user exists
       requestBody:
@@ -48,6 +50,7 @@ paths:
         "500": { $ref: "#/components/responses/Error" }
   /auth/login:
     post:
+      x-public: true
       operationId: login
       requestBody:
         required: true
@@ -69,6 +72,7 @@ paths:
         "500": { $ref: "#/components/responses/Error" }
   /auth/logout:
     post:
+      x-public: true
       operationId: logout
       summary: Sign out; sends no body but still needs the JSON content type
       responses:
@@ -83,6 +87,7 @@ paths:
     get:
       operationId: getMe
       security: [{ session: [] }]
+      x-role: viewer
       responses:
         "200":
           description: The signed-in user
@@ -90,12 +95,14 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /hosts:
     get:
       operationId: listHosts
       summary: List all hosts, oldest first
       security: [{ session: [] }]
+      x-role: viewer
       responses:
         "200":
           description: The hosts
@@ -105,11 +112,13 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Host" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
     post:
       operationId: createHost
       summary: Create a Proxy Host
       security: [{ session: [] }]
+      x-role: admin
       requestBody:
         required: true
         content:
@@ -123,6 +132,7 @@ paths:
               schema: { $ref: "#/components/schemas/Host" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /hosts/{id}:
@@ -134,6 +144,7 @@ paths:
     get:
       operationId: getHost
       security: [{ session: [] }]
+      x-role: viewer
       responses:
         "200":
           description: The host
@@ -141,12 +152,14 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Host" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
     put:
       operationId: updateHost
       summary: Replace a host's fields and domains
       security: [{ session: [] }]
+      x-role: admin
       requestBody:
         required: true
         content:
@@ -160,15 +173,18 @@ paths:
               schema: { $ref: "#/components/schemas/Host" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteHost
       security: [{ session: [] }]
+      x-role: admin
       responses:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
 components:

@@ -3,9 +3,47 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// pathParam matches an OpenAPI path parameter such as {id}.
+var pathParam = regexp.MustCompile(`\{[^}]+\}`)
+
+// Every operation that declares `security` in api/openapi.yaml must reject a
+// request without a session, and public operations must not. This reads the
+// contract, so a new secured route is covered without editing this test.
+func TestSecuredOperationsRequireSession(t *testing.T) {
+	ts := newServer(t)
+	doc, err := GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			if op.Security == nil || len(*op.Security) == 0 {
+				continue
+			}
+			checked++
+			// Fill path parameters with a valid value: parameter binding runs
+			// before the session check, so a malformed one would answer 400.
+			url := ts.URL + "/api" + pathParam.ReplaceAllString(path, "1")
+			res := do(t, http.DefaultClient, method, url, `{}`)
+			if res.StatusCode != http.StatusUnauthorized {
+				t.Errorf("%s %s (%s): want 401 without a session, got %d", method, path, op.OperationID, res.StatusCode)
+			}
+			var body struct{ Error string }
+			if err := json.NewDecoder(res.Body).Decode(&body); err != nil || body.Error == "" {
+				t.Errorf("%s %s: 401 must carry the JSON error shape, got err=%v body=%+v", method, path, err, body)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("contract declares no secured operation; the session check is untested")
+	}
+}
 
 func TestSessionCookieAttributes(t *testing.T) {
 	ts := newServer(t)

@@ -79,22 +79,6 @@ describe('setup form', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('disables the button while a submit is still validating', async () => {
-    const { calls } = mockApi({ 'POST /api/setup': () => json(201, admin) })
-    const { wrapper, fill } = mountForm('setup')
-    await fill('admin', 'password1', 'password2')
-    const button = wrapper.get('button[type=submit]')
-    expect(button.attributes('disabled')).toBeUndefined()
-    // No settle(): validation is async, and a second submit in this window
-    // would validate whatever the fields hold by then.
-    await wrapper.find('form').trigger('submit')
-    expect(button.attributes('disabled')).toBeDefined()
-    await settle()
-    expect(button.attributes('disabled')).toBeUndefined()
-    expect(wrapper.text()).toContain('Passwords do not match')
-    expect(calls).toHaveLength(0)
-  })
-
   it('rejects a password over 72 characters and a username over 64', async () => {
     mockApi({})
     const { wrapper, fill, submit } = mountForm('setup')

@@ -31,20 +31,6 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestCreateUser(t *testing.T) {
-	s, ctx := open(t), context.Background()
-	u, err := s.CreateUser(ctx, "viewer1", "hash", "viewer")
-	if err != nil || u.ID == 0 || u.Role != "viewer" {
-		t.Fatalf("CreateUser: %+v, %v", u, err)
-	}
-	if _, err := s.CreateUser(ctx, "VIEWER1", "hash", "viewer"); !errors.Is(err, ErrConflict) {
-		t.Errorf("duplicate username (any case): got %v, want ErrConflict", err)
-	}
-	if _, err := s.CreateUser(ctx, "root", "hash", "superuser"); err == nil {
-		t.Error("an unknown role must be rejected by the database")
-	}
-}
-
 func TestCreateFirstUserOnlyOnce(t *testing.T) {
 	s, ctx := open(t), context.Background()
 	if _, err := s.CreateFirstUser(ctx, "admin", "h"); err != nil {

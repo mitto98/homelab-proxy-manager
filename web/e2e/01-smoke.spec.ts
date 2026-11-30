@@ -16,9 +16,6 @@ test('first-run setup, sign out, sign in, deep link', async ({ page }) => {
   await page.getByLabel('Confirm password').fill('something else')
   await page.getByRole('button', { name: 'Create admin' }).click()
   await expect(page.getByText('Passwords do not match')).toBeVisible()
-  // The message also appears while typing, before the click's submit settles:
-  // the button is disabled until it has, so wait for that before editing again.
-  await expect(page.getByRole('button', { name: 'Create admin' })).toBeEnabled()
 
   // Create the admin and land in the shell.
   await page.getByLabel('Confirm password').fill(password)

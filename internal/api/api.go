@@ -31,9 +31,6 @@ const (
 // errUnauthorized is returned by the session middleware and mapped to a 401.
 var errUnauthorized = errors.New("not signed in")
 
-// errForbidden is returned by the access middleware and mapped to a 403.
-var errForbidden = errors.New("forbidden")
-
 // Applier runs a change to the stored data through the apply pipeline: the
 // change, rendering, validation and commit are atomic, and Traefik's files are
 // written afterwards. *apply.Applier implements it. Every write to hosts goes
@@ -62,13 +59,13 @@ func New(st *store.Store, ap Applier, spa fs.FS) (http.Handler, error) {
 	}
 	s := &Server{store: st, applier: ap, spa: spa, now: time.Now, dummyHash: dummy}
 
-	policies, err := loadPolicies()
+	secured, err := securedOperations()
 	if err != nil {
 		return nil, err
 	}
-	// Authentication and authorization are enforced here and only here, from
-	// the contract: `security` requires a session, `x-role` a minimum role.
-	strict := NewStrictHandlerWithOptions(s, []StrictMiddlewareFunc{s.withRequest, s.requireAccess(policies)},
+	// Authentication is enforced here and only here: every operation that
+	// declares `security` in the contract requires a valid session.
+	strict := NewStrictHandlerWithOptions(s, []StrictMiddlewareFunc{s.withRequest, s.requireSession(secured)},
 		StrictHTTPServerOptions{
 			RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
 				writeError(w, http.StatusBadRequest, "invalid request body")
@@ -91,6 +88,24 @@ func New(st *store.Store, ap Applier, spa fs.FS) (http.Handler, error) {
 		mux.HandleFunc("/", s.handleSPA)
 	}
 	return limitBody(requireJSON(mux)), nil
+}
+
+// securedOperations returns the operation IDs that declare a security
+// requirement in the embedded OpenAPI contract.
+func securedOperations() (map[string]bool, error) {
+	doc, err := GetSwagger()
+	if err != nil {
+		return nil, fmt.Errorf("load embedded OpenAPI spec: %w", err)
+	}
+	secured := map[string]bool{}
+	for _, item := range doc.Paths.Map() {
+		for _, op := range item.Operations() {
+			if op.Security != nil && len(*op.Security) > 0 {
+				secured[op.OperationID] = true
+			}
+		}
+	}
+	return secured, nil
 }
 
 // limitBody caps request bodies on /api.
@@ -132,22 +147,11 @@ func (s *Server) withRequest(next StrictHandlerFunc, _ string) StrictHandlerFunc
 	}
 }
 
-// requireAccess enforces the contract's access policy for every operation:
-// public operations pass through; every other operation needs a valid session
-// (401 otherwise) whose user's role is at least the operation's x-role (403
-// otherwise). It puts the signed-in user in the context. This is the only place
-// roles are checked; handlers never look at them.
-func (s *Server) requireAccess(policies map[string]operationPolicy) StrictMiddlewareFunc {
+// requireSession rejects requests without a valid session for every operation
+// in secured, and puts the signed-in user in the context.
+func (s *Server) requireSession(secured map[string]bool) StrictMiddlewareFunc {
 	return func(next StrictHandlerFunc, operationID string) StrictHandlerFunc {
-		policy, ok := policies[operationID]
-		if !ok {
-			// Cannot happen when the spec and generated code come from the same
-			// contract, but fail closed rather than open if it ever does.
-			return func(context.Context, http.ResponseWriter, *http.Request, any) (any, error) {
-				return nil, fmt.Errorf("operation %q has no access policy", operationID)
-			}
-		}
-		if policy.public {
+		if !secured[operationID] {
 			return next
 		}
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, in any) (any, error) {
@@ -162,9 +166,6 @@ func (s *Server) requireAccess(policies map[string]operationPolicy) StrictMiddle
 			if err != nil {
 				return nil, err
 			}
-			if roleRank[u.Role] < roleRank[policy.role] {
-				return nil, errForbidden
-			}
 			return next(context.WithValue(ctx, userKey{}, u), w, r, in)
 		}
 	}
@@ -174,10 +175,6 @@ func (s *Server) requireAccess(policies map[string]operationPolicy) StrictMiddle
 func responseError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errUnauthorized) {
 		writeError(w, http.StatusUnauthorized, errUnauthorized.Error())
-		return
-	}
-	if errors.Is(err, errForbidden) {
-		writeError(w, http.StatusForbidden, errForbidden.Error())
 		return
 	}
 	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)

@@ -26,20 +26,10 @@ compile error.
 
 ### Conventions
 
-- **Authentication and authorization** are declared in the contract and enforced
-  in one middleware (`requireAccess` in `internal/api/api.go`, policy parsing in
-  `internal/api/policy.go`); handlers never check sessions or roles themselves.
-  Every operation must carry exactly one of:
-  - `x-public: true`, with no `security` and no `x-role` (no session needed); or
-  - `security: [{ session: [] }]` and `x-role: viewer` (reads) or `x-role: admin`
-    (writes), the minimum role. Document a `403` response next to the `401`.
-
-  The middleware answers `401` without a session and `403` when the role is too
-  low. An operation missing or contradicting these annotations makes `api.New`
-  fail and fails `TestEveryOperationDeclaresAccess`; `TestAuthorizationMatrix`
-  then tries every operation in the contract without a session, as a viewer and
-  as an admin, so a new route needs no test changes to be covered. Tests get a
-  viewer with `store.CreateUser` and `store.CreateSession` (see `sessionFor`).
+- **Authentication** is declared in the contract: an operation with `security`
+  requires a valid session cookie. The server reads this from the embedded spec
+  and enforces it in one middleware (`requireSession` in `internal/api/api.go`);
+  handlers never check sessions themselves.
 - **Errors** have one shape, `{"error": "message"}`, on every status.
 - **State-changing requests** must send `Content-Type: application/json`, even
   without a body (for example logout). The server answers `415` otherwise.

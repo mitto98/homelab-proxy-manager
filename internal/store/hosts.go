@@ -54,10 +54,15 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkDomains(ctx, 0, h.Domains); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkResolver(ctx, h.ACMEResolverID); err != nil {
+		return model.Host{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
-		`INSERT INTO hosts (kind, enabled, upstream_scheme, upstream_host, upstream_port, upstream_skip_tls_verify)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		h.Kind, h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify)
+		`INSERT INTO hosts (kind, enabled, upstream_scheme, upstream_host, upstream_port, upstream_skip_tls_verify,
+		                    acme_resolver_id, force_https, hsts_enabled, hsts_include_subdomains)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		h.Kind, h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
+		h.ACMEResolverID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -77,11 +82,16 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkDomains(ctx, h.ID, h.Domains); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkResolver(ctx, h.ACMEResolverID); err != nil {
+		return model.Host{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
 		`UPDATE hosts SET enabled = ?, upstream_scheme = ?, upstream_host = ?, upstream_port = ?,
-		        upstream_skip_tls_verify = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		        upstream_skip_tls_verify = ?, acme_resolver_id = ?, force_https = ?, hsts_enabled = ?,
+		        hsts_include_subdomains = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ?`,
-		h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify, h.ID)
+		h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
+		h.ACMEResolverID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -155,6 +165,23 @@ func (s *Store) ListHosts(ctx context.Context) ([]model.Host, error) {
 	return (&Tx{q: s.db}).ListHosts(ctx)
 }
 
+// checkResolver returns a *model.ValidationError on field acmeResolverId when
+// id names a resolver that does not exist. The foreign key would refuse it too,
+// but with an error nobody can show next to the right input.
+func (t *Tx) checkResolver(ctx context.Context, id *int64) error {
+	if id == nil {
+		return nil
+	}
+	var n int
+	if err := t.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM acme_resolvers WHERE id = ?`, *id).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return &model.ValidationError{Field: "acmeResolverId", Message: fmt.Sprintf("certificate resolver %d does not exist", *id)}
+	}
+	return nil
+}
+
 // checkDomains returns a *DomainTakenError if any domain belongs to a host other
 // than ownerID (0 for a host that does not exist yet). The unique index is the
 // backstop; checking first lets the error name the domain.
@@ -193,7 +220,8 @@ func (t *Tx) insertDomains(ctx context.Context, hostID int64, domains []string) 
 func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.Host, error) {
 	rows, err := t.q.QueryContext(ctx,
 		`SELECT h.id, h.kind, h.enabled, COALESCE(h.upstream_scheme, ''), COALESCE(h.upstream_host, ''),
-		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify, h.created_at, h.updated_at
+		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify, h.acme_resolver_id, h.force_https,
+		        h.hsts_enabled, h.hsts_include_subdomains, h.created_at, h.updated_at
 		   FROM hosts h `+where+` ORDER BY h.id`, args...)
 	if err != nil {
 		return nil, err
@@ -205,7 +233,8 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		var h model.Host
 		var created, updated string
 		if err := rows.Scan(&h.ID, &h.Kind, &h.Enabled, &h.UpstreamScheme, &h.UpstreamHost,
-			&h.UpstreamPort, &h.UpstreamSkipTLSVerify, &created, &updated); err != nil {
+			&h.UpstreamPort, &h.UpstreamSkipTLSVerify, &h.ACMEResolverID, &h.ForceHTTPS,
+			&h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
 			return nil, err
 		}
 		if h.CreatedAt, err = time.Parse(timeLayout, created); err != nil {

@@ -118,36 +118,19 @@ func TestDeleteResolver(t *testing.T) {
 	}
 }
 
-// With the hosts column absent (today) nothing can use a resolver.
-func TestHostsUsingResolverWithoutColumn(t *testing.T) {
-	s, ctx := open(t), context.Background()
-	r, _ := s.CreateResolver(ctx, resolver("a"))
-	domains, err := (&Tx{q: s.db}).HostsUsingResolver(ctx, r.ID)
-	if err != nil || len(domains) != 0 {
-		t.Errorf("HostsUsingResolver = %v, %v, want none", domains, err)
-	}
-}
-
-// Slice 3.2 adds hosts.acme_resolver_id. This test adds an equivalent column
-// itself and checks that the 409 path works with the real query, so the
-// protection is proven now and not only when that slice lands.
 func TestDeleteResolverInUse(t *testing.T) {
 	s, ctx := open(t), context.Background()
-	if _, err := s.db.ExecContext(ctx,
-		`ALTER TABLE hosts ADD COLUMN acme_resolver_id INTEGER REFERENCES acme_resolvers (id)`); err != nil {
-		t.Fatal(err)
-	}
 	used, _ := s.CreateResolver(ctx, resolver("used"))
 	free, _ := s.CreateResolver(ctx, resolver("free"))
-	h1, _ := s.CreateHost(ctx, host("a.example.com", "alias.example.com"))
-	h2, _ := s.CreateHost(ctx, host("b.example.com"))
-	if _, err := s.CreateHost(ctx, host("c.example.com")); err != nil { // uses none
-		t.Fatal(err)
-	}
-	for _, id := range []int64{h1.ID, h2.ID} {
-		if _, err := s.db.ExecContext(ctx, `UPDATE hosts SET acme_resolver_id = ? WHERE id = ?`, used.ID, id); err != nil {
+	for _, domains := range [][]string{{"a.example.com", "alias.example.com"}, {"b.example.com"}} {
+		h := host(domains...)
+		h.ACMEResolverID = &used.ID
+		if _, err := s.CreateHost(ctx, h); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := s.CreateHost(ctx, host("c.example.com")); err != nil { // uses none
+		t.Fatal(err)
 	}
 
 	err := s.DeleteResolver(ctx, used.ID)
@@ -199,5 +182,42 @@ func TestSettingsACMEDefaults(t *testing.T) {
 	}
 	if after, _ := s.GetSettings(ctx); after.DefaultResolverID != nil || after.DefaultACMEEmail != "me@example.com" {
 		t.Errorf("after deleting the default resolver: %+v", after)
+	}
+}
+
+// The foreign key is the backstop of the store's check: with no ON DELETE
+// action, deleting a used resolver straight in SQL is refused.
+func TestForeignKeyRefusesDeletingUsedResolver(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	r, _ := s.CreateResolver(ctx, resolver("a"))
+	h := host("a.example.com")
+	h.ACMEResolverID = &r.ID
+	if _, err := s.CreateHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM acme_resolvers WHERE id = ?`, r.ID); err == nil {
+		t.Fatal("the database let a resolver go while a host uses it: the foreign key must have no ON DELETE action")
+	}
+	// And a host may point at nothing that does not exist.
+	if _, err := s.db.ExecContext(ctx, `UPDATE hosts SET acme_resolver_id = 999`); err == nil {
+		t.Error("the database accepted a dangling resolver reference")
+	}
+}
+
+// Deleting the host frees the resolver again.
+func TestResolverFreeAfterHostDeleted(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	r, _ := s.CreateResolver(ctx, resolver("a"))
+	h := host("a.example.com")
+	h.ACMEResolverID = &r.ID
+	created, _ := s.CreateHost(ctx, h)
+	if err := s.DeleteResolver(ctx, r.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("got %v, want a conflict", err)
+	}
+	if err := s.DeleteHost(ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteResolver(ctx, r.ID); err != nil {
+		t.Errorf("resolver no longer used: %v", err)
 	}
 }

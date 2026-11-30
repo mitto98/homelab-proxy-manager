@@ -244,3 +244,63 @@ func TestDomainUniquenessIsCaseInsensitiveInSchema(t *testing.T) {
 		t.Error("the unique index must ignore case")
 	}
 }
+
+func TestHostTLSRoundTrip(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	r, err := s.CreateResolver(ctx, resolver("le"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := s.CreateHost(ctx, host("plain.example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.ACMEResolverID != nil || plain.ForceHTTPS || plain.HSTSEnabled || plain.HSTSIncludeSubdomains {
+		t.Errorf("a host without TLS options must default to none: %+v", plain)
+	}
+
+	in := host("secure.example.com")
+	in.ACMEResolverID, in.ForceHTTPS, in.HSTSEnabled, in.HSTSIncludeSubdomains = &r.ID, true, true, true
+	got, err := s.CreateHost(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ACMEResolverID == nil || *got.ACMEResolverID != r.ID || !got.ForceHTTPS || !got.HSTSEnabled || !got.HSTSIncludeSubdomains {
+		t.Errorf("TLS options lost: %+v", got)
+	}
+
+	// Update changes and clears them.
+	got.HSTSIncludeSubdomains, got.ForceHTTPS = false, false
+	upd, err := s.UpdateHost(ctx, got)
+	if err != nil || upd.ForceHTTPS || upd.HSTSIncludeSubdomains || !upd.HSTSEnabled {
+		t.Fatalf("update: %+v, %v", upd, err)
+	}
+	upd.ACMEResolverID, upd.HSTSEnabled = nil, false
+	cleared, err := s.UpdateHost(ctx, upd)
+	if err != nil || cleared.ACMEResolverID != nil || cleared.HSTSEnabled {
+		t.Fatalf("clearing: %+v, %v", cleared, err)
+	}
+	list, _ := s.ListHosts(ctx)
+	if len(list) != 2 || list[0].ACMEResolverID != nil {
+		t.Errorf("list: %+v", list)
+	}
+}
+
+func TestHostWithUnknownResolver(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	missing := int64(42)
+	h := host("a.example.com")
+	h.ACMEResolverID = &missing
+	var ve *model.ValidationError
+	if _, err := s.CreateHost(ctx, h); !errors.As(err, &ve) || ve.Field != "acmeResolverId" {
+		t.Errorf("create with a missing resolver: got %v", err)
+	}
+	created, _ := s.CreateHost(ctx, host("b.example.com"))
+	created.ACMEResolverID = &missing
+	if _, err := s.UpdateHost(ctx, created); !errors.As(err, &ve) || ve.Field != "acmeResolverId" {
+		t.Errorf("update with a missing resolver: got %v", err)
+	}
+	if hosts, _ := s.ListHosts(ctx); len(hosts) != 1 {
+		t.Errorf("the failed create must leave nothing behind: %d hosts", len(hosts))
+	}
+}

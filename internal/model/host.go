@@ -29,6 +29,16 @@ type Host struct {
 	UpstreamHost          string
 	UpstreamPort          int
 	UpstreamSkipTLSVerify bool
+	// ACMEResolverID is the resolver that obtains this host's certificate, nil
+	// for a host served over plain HTTP. Custom certificates (stage 4) will be a
+	// second way to have a certificate; a host references at most one.
+	ACMEResolverID *int64
+	// ForceHTTPS redirects HTTP requests to HTTPS. HSTSEnabled makes browsers
+	// remember to use HTTPS, HSTSIncludeSubdomains extends that to subdomains.
+	// All three need a certificate (see Validate).
+	ForceHTTPS            bool
+	HSTSEnabled           bool
+	HSTSIncludeSubdomains bool
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }
@@ -61,6 +71,10 @@ func (h *Host) Normalize() {
 	}
 }
 
+// HasCertificate reports whether the host has a certificate to serve HTTPS
+// with. Stage 4 widens this to custom certificates.
+func (h *Host) HasCertificate() bool { return h.ACMEResolverID != nil }
+
 // Validate checks a normalized Proxy Host and returns a *ValidationError for
 // the first problem found.
 func (h *Host) Validate() error {
@@ -88,6 +102,19 @@ func (h *Host) Validate() error {
 	}
 	if h.UpstreamPort < 1 || h.UpstreamPort > 65535 {
 		return invalid("upstreamPort", "upstream port must be between 1 and 65535")
+	}
+	if h.ACMEResolverID != nil && *h.ACMEResolverID < 1 {
+		return invalid("acmeResolverId", "certificate resolver id must be a positive number")
+	}
+	// Without a certificate there is no HTTPS to force or to pin with HSTS.
+	if h.ForceHTTPS && !h.HasCertificate() {
+		return invalid("forceHttps", "force HTTPS needs a certificate: choose a certificate resolver")
+	}
+	if h.HSTSEnabled && !h.HasCertificate() {
+		return invalid("hstsEnabled", "HSTS needs a certificate: choose a certificate resolver")
+	}
+	if h.HSTSIncludeSubdomains && !h.HSTSEnabled {
+		return invalid("hstsIncludeSubdomains", "including subdomains needs HSTS to be enabled")
 	}
 	return nil
 }

@@ -14,6 +14,8 @@ func proxy() Host {
 	}
 }
 
+func ptr(n int64) *int64 { return &n }
+
 func TestNormalize(t *testing.T) {
 	h := proxy()
 	h.Domains = []string{"  App.Example.COM ", "WWW.example.com"}
@@ -49,7 +51,15 @@ func TestValidateAcceptsGoodHosts(t *testing.T) {
 		"ipv6 upstream":      func(h *Host) { h.UpstreamHost = "fd00::1" },
 		"port 1":             func(h *Host) { h.UpstreamPort = 1 },
 		"port 65535":         func(h *Host) { h.UpstreamPort = 65535 },
-		"63 char label":      func(h *Host) { h.Domains = []string{strings.Repeat("a", 63) + ".example.com"} },
+		"certificate only":   func(h *Host) { h.ACMEResolverID = ptr(2) },
+		"force https":        func(h *Host) { h.ACMEResolverID = ptr(2); h.ForceHTTPS = true },
+		"hsts":               func(h *Host) { h.ACMEResolverID = ptr(2); h.HSTSEnabled = true },
+		"hsts subdomains":    func(h *Host) { h.ACMEResolverID = ptr(2); h.HSTSEnabled, h.HSTSIncludeSubdomains = true, true },
+		"everything": func(h *Host) {
+			h.ACMEResolverID = ptr(2)
+			h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains = true, true, true
+		},
+		"63 char label": func(h *Host) { h.Domains = []string{strings.Repeat("a", 63) + ".example.com"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := proxy()
@@ -72,38 +82,43 @@ func TestValidateRejectsBadHosts(t *testing.T) {
 		mutate func(*Host)
 		field  string
 	}{
-		"no domains":            {func(h *Host) { h.Domains = nil }, "domains"},
-		"empty domain":          {func(h *Host) { h.Domains = []string{""} }, "domains"},
-		"blank domain":          {func(h *Host) { h.Domains = []string{"   "} }, "domains"},
-		"duplicate domain":      {func(h *Host) { h.Domains = []string{"a.example.com", "A.example.com"} }, "domains"},
-		"wildcard (stage 4)":    {func(h *Host) { h.Domains = []string{"*.example.com"} }, "domains"},
-		"underscore in domain":  {func(h *Host) { h.Domains = []string{"my_app.example.com"} }, "domains"},
-		"url as domain":         {func(h *Host) { h.Domains = []string{"https://example.com"} }, "domains"},
-		"domain with port":      {func(h *Host) { h.Domains = []string{"example.com:8080"} }, "domains"},
-		"domain with path":      {func(h *Host) { h.Domains = []string{"example.com/app"} }, "domains"},
-		"domain with space":     {func(h *Host) { h.Domains = []string{"my app.example.com"} }, "domains"},
-		"leading hyphen":        {func(h *Host) { h.Domains = []string{"-a.example.com"} }, "domains"},
-		"trailing hyphen":       {func(h *Host) { h.Domains = []string{"a-.example.com"} }, "domains"},
-		"trailing dot":          {func(h *Host) { h.Domains = []string{"example.com."} }, "domains"},
-		"empty label":           {func(h *Host) { h.Domains = []string{"a..example.com"} }, "domains"},
-		"label over 63":         {func(h *Host) { h.Domains = []string{long + ".example.com"} }, "domains"},
-		"name over 253":         {func(h *Host) { h.Domains = []string{strings.Join(tooLong, ".")} }, "domains"},
-		"non-ascii":             {func(h *Host) { h.Domains = []string{"bücher.example"} }, "domains"},
-		"ip as domain":          {func(h *Host) { h.Domains = []string{"192.168.1.5"} }, "domains"},
-		"numeric top label":     {func(h *Host) { h.Domains = []string{"example.123"} }, "domains"},
-		"bad scheme":            {func(h *Host) { h.UpstreamScheme = "ftp" }, "upstreamScheme"},
-		"empty scheme":          {func(h *Host) { h.UpstreamScheme = "" }, "upstreamScheme"},
-		"no upstream host":      {func(h *Host) { h.UpstreamHost = "" }, "upstreamHost"},
-		"upstream with scheme":  {func(h *Host) { h.UpstreamHost = "http://nas" }, "upstreamHost"},
-		"upstream with port":    {func(h *Host) { h.UpstreamHost = "nas:8080" }, "upstreamHost"},
-		"upstream with path":    {func(h *Host) { h.UpstreamHost = "nas/app" }, "upstreamHost"},
-		"bracketed ipv6":        {func(h *Host) { h.UpstreamHost = "[fd00::1]" }, "upstreamHost"},
-		"ipv6 zone":             {func(h *Host) { h.UpstreamHost = "fe80::1%eth0" }, "upstreamHost"},
-		"invalid ipv4":          {func(h *Host) { h.UpstreamHost = "999.1.1.1" }, "upstreamHost"},
-		"port 0":                {func(h *Host) { h.UpstreamPort = 0 }, "upstreamPort"},
-		"port negative":         {func(h *Host) { h.UpstreamPort = -1 }, "upstreamPort"},
-		"port 65536":            {func(h *Host) { h.UpstreamPort = 65536 }, "upstreamPort"},
-		"redirect kind refused": {func(h *Host) { h.Kind = "redirect" }, "kind"},
+		"no domains":                      {func(h *Host) { h.Domains = nil }, "domains"},
+		"empty domain":                    {func(h *Host) { h.Domains = []string{""} }, "domains"},
+		"blank domain":                    {func(h *Host) { h.Domains = []string{"   "} }, "domains"},
+		"duplicate domain":                {func(h *Host) { h.Domains = []string{"a.example.com", "A.example.com"} }, "domains"},
+		"wildcard (stage 4)":              {func(h *Host) { h.Domains = []string{"*.example.com"} }, "domains"},
+		"underscore in domain":            {func(h *Host) { h.Domains = []string{"my_app.example.com"} }, "domains"},
+		"url as domain":                   {func(h *Host) { h.Domains = []string{"https://example.com"} }, "domains"},
+		"domain with port":                {func(h *Host) { h.Domains = []string{"example.com:8080"} }, "domains"},
+		"domain with path":                {func(h *Host) { h.Domains = []string{"example.com/app"} }, "domains"},
+		"domain with space":               {func(h *Host) { h.Domains = []string{"my app.example.com"} }, "domains"},
+		"leading hyphen":                  {func(h *Host) { h.Domains = []string{"-a.example.com"} }, "domains"},
+		"trailing hyphen":                 {func(h *Host) { h.Domains = []string{"a-.example.com"} }, "domains"},
+		"trailing dot":                    {func(h *Host) { h.Domains = []string{"example.com."} }, "domains"},
+		"empty label":                     {func(h *Host) { h.Domains = []string{"a..example.com"} }, "domains"},
+		"label over 63":                   {func(h *Host) { h.Domains = []string{long + ".example.com"} }, "domains"},
+		"name over 253":                   {func(h *Host) { h.Domains = []string{strings.Join(tooLong, ".")} }, "domains"},
+		"non-ascii":                       {func(h *Host) { h.Domains = []string{"bücher.example"} }, "domains"},
+		"ip as domain":                    {func(h *Host) { h.Domains = []string{"192.168.1.5"} }, "domains"},
+		"numeric top label":               {func(h *Host) { h.Domains = []string{"example.123"} }, "domains"},
+		"bad scheme":                      {func(h *Host) { h.UpstreamScheme = "ftp" }, "upstreamScheme"},
+		"empty scheme":                    {func(h *Host) { h.UpstreamScheme = "" }, "upstreamScheme"},
+		"no upstream host":                {func(h *Host) { h.UpstreamHost = "" }, "upstreamHost"},
+		"upstream with scheme":            {func(h *Host) { h.UpstreamHost = "http://nas" }, "upstreamHost"},
+		"upstream with port":              {func(h *Host) { h.UpstreamHost = "nas:8080" }, "upstreamHost"},
+		"upstream with path":              {func(h *Host) { h.UpstreamHost = "nas/app" }, "upstreamHost"},
+		"bracketed ipv6":                  {func(h *Host) { h.UpstreamHost = "[fd00::1]" }, "upstreamHost"},
+		"ipv6 zone":                       {func(h *Host) { h.UpstreamHost = "fe80::1%eth0" }, "upstreamHost"},
+		"invalid ipv4":                    {func(h *Host) { h.UpstreamHost = "999.1.1.1" }, "upstreamHost"},
+		"port 0":                          {func(h *Host) { h.UpstreamPort = 0 }, "upstreamPort"},
+		"port negative":                   {func(h *Host) { h.UpstreamPort = -1 }, "upstreamPort"},
+		"port 65536":                      {func(h *Host) { h.UpstreamPort = 65536 }, "upstreamPort"},
+		"redirect kind refused":           {func(h *Host) { h.Kind = "redirect" }, "kind"},
+		"force https needs a certificate": {func(h *Host) { h.ForceHTTPS = true }, "forceHttps"},
+		"hsts needs a certificate":        {func(h *Host) { h.HSTSEnabled = true }, "hstsEnabled"},
+		"subdomains need hsts":            {func(h *Host) { h.ACMEResolverID = ptr(1); h.HSTSIncludeSubdomains = true }, "hstsIncludeSubdomains"},
+		"resolver id zero":                {func(h *Host) { h.ACMEResolverID = ptr(0) }, "acmeResolverId"},
+		"resolver id negative":            {func(h *Host) { h.ACMEResolverID = ptr(-3) }, "acmeResolverId"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := proxy()

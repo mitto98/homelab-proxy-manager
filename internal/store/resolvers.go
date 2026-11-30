@@ -86,26 +86,10 @@ func (t *Tx) DeleteResolver(ctx context.Context, id int64) error {
 }
 
 // HostsUsingResolver returns the first domain of every host that references
-// the resolver, in host order.
-//
-// This is the seam for slice 3.2. The hosts table only gets its
-// acme_resolver_id column in that slice's migration, and a query naming a
-// missing column fails. So the check looks the column up first: until the
-// migration exists nothing can reference a resolver and the answer is empty;
-// from the moment it exists this same function starts answering from the real
-// data, with no code change needed here. Slice 3.2 should keep the function
-// (the 409 path and its tests already exist) and may drop the column lookup
-// if it wants; the store test TestDeleteResolverInUse simulates the column
-// with ALTER TABLE and then exercises the real query.
+// the resolver, in host order. The foreign key hosts.acme_resolver_id has no
+// ON DELETE action, so it backs this check up: deleting a used resolver fails
+// in the database even if a caller forgets to ask.
 func (t *Tx) HostsUsingResolver(ctx context.Context, id int64) ([]string, error) {
-	var n int
-	if err := t.q.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM pragma_table_info('hosts') WHERE name = 'acme_resolver_id'`).Scan(&n); err != nil {
-		return nil, err
-	}
-	if n == 0 {
-		return nil, nil
-	}
 	rows, err := t.q.QueryContext(ctx,
 		`SELECT COALESCE((SELECT d.domain FROM host_domains d WHERE d.host_id = h.id ORDER BY d.id LIMIT 1), '')
 		   FROM hosts h WHERE h.acme_resolver_id = ? ORDER BY h.id`, id)

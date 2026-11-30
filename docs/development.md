@@ -187,6 +187,24 @@ does with invalid files, the API with the dashboard off, and the `@file` names.
   the release's `traefik_v<version>_checksums.txt`, and compare with a second
   download) in one pull request, together with the Docker image tag.
 
+## Secrets encryption
+
+`internal/secrets` encrypts sensitive values (custom certificate keys, DNS
+credentials). The format and key-file rules are in `docs/architecture.md`
+section 5.
+
+- On start the Panel loads or creates `secret.key` in `HPM_DATA_DIR`. For local
+  development this means `./data/secret.key`; do not delete it while `panel.db`
+  holds encrypted values, because they could no longer be decrypted. A wrong-size
+  file stops startup; delete it only together with `panel.db` for a fresh start.
+- Code that stores secrets takes a `secrets.Cipher` (`Encrypt(purpose, plaintext)`
+  and `Decrypt(purpose, ciphertext)`), so tests can fake it, or build a real one
+  with `secrets.New(key)` from a fixed 32-byte test key. Pick one purpose string
+  per field, for example `custom_certificates.private_key`.
+- Backup code uses `secrets.KeyFileName` and must include the file.
+- Run `go test -race ./internal/secrets/`; the unreadable-file test skips when
+  run as root.
+
 ## Traefik configuration and the apply pipeline
 
 Every change to hosts goes through `internal/apply`, which renders

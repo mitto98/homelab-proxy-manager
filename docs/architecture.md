@@ -113,7 +113,13 @@ An Access List that any host uses cannot be deleted.
 
 **settings**: one row (`id` is always 1, enforced by a `CHECK`), with typed columns, each stage adding its own by migration. Today: `http_port` (default 80), `https_port` (default 443) and `api_port` (default 8899), the loopback port of Traefik's API, all checked to 1..65535. 8899 and not Traefik's own 8080 because upstreams in a homelab often use 8080. Planned: default ACME email, default resolver, Panel listen port, DNS provider name and encrypted DNS credentials (see 7.6).
 
-**Secrets at rest.** Custom certificate keys and DNS credentials are encrypted with AES-GCM. The key is generated at first run into `secret.key` (mode 0600) in the data directory. Losing that file makes those secrets unrecoverable, so backups must include it.
+**Secrets at rest.** Custom certificate keys and DNS credentials are encrypted with AES-256-GCM by `internal/secrets`. Database columns hold the ciphertext string, never plaintext.
+
+- **Ciphertext format.** `v1:` followed by unpadded URL-safe base64 of `nonce || sealed`, where the nonce is 12 random bytes from `crypto/rand`, fresh for every value, and `sealed` is the GCM output (ciphertext plus 16-byte tag). The version prefix lets a later key rotation tell old values from new ones; rotation itself is not part of v1.
+- **Purpose binding.** Every call names a purpose such as `custom_certificates.private_key`, used as GCM additional authenticated data, so a value moved to another field fails to decrypt.
+- **Errors.** `ErrMalformed` (empty, not base64, too short), `ErrUnknownVersion` (prefix other than `v1`) and `ErrAuthentication` (wrong key, wrong purpose or tampered value; GCM cannot and should not distinguish these) are distinct. Stores depend on the small `secrets.Cipher` interface, which tests can fake.
+- **The key file.** `secret.key` in the data directory (`HPM_DATA_DIR`) holds exactly 32 random bytes, created at first run with mode 0600. It is written to a temporary file and hard-linked into place, so it appears fully written or not at all, an existing file is never overwritten, and two concurrent first starts end with one key. A file of the wrong size, a non-regular file or an unreadable file stops startup with an error; the key is never regenerated silently. A file readable by group or others is accepted with a logged warning, because the packaging or Docker user may differ. The file name is `secrets.KeyFileName`, for backup to reuse.
+- **If the key is lost,** custom certificate private keys and DNS provider credentials become unrecoverable and must be entered again. Backups must include `secret.key` (see Backup and signing), and a backup is as sensitive as the key itself.
 
 ## 6. Backend components
 
@@ -122,7 +128,7 @@ internal/
 ├── api/            HTTP handlers generated against the OpenAPI spec; auth middleware; embedded SPA
 ├── auth/           password hashing, sessions, first-run setup
 ├── store/          SQLite access, migrations, transactions
-├── secrets/        AES-GCM encryption using secret.key
+├── secrets/        AES-GCM encryption using secret.key (format and key rules in section 5)
 ├── model/          domain types and validation rules
 ├── render/         turns the stored model into Traefik files (pure functions)
 ├── apply/          the pipeline in 7.1; owns the single writer lock

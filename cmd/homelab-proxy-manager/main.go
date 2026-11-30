@@ -15,6 +15,7 @@ import (
 
 	"github.com/mitto98/homelab-proxy-manager/internal/api"
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
 	"github.com/mitto98/homelab-proxy-manager/internal/version"
@@ -37,6 +38,17 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Fail fast: a wrong-size or unreadable secret.key must stop startup, never
+	// be regenerated (that would orphan every stored secret).
+	sec, err := secrets.Open(dataDir, slog.Default())
+	if err != nil {
+		return err
+	}
+	// No consumer yet: slices 4.3 (custom certificate keys) and 4.4 (DNS
+	// credentials) will pass it to the store.
+	_ = sec
+	slog.Info("secret key ready", "file", filepath.Join(dataDir, secrets.KeyFileName))
 
 	st, err := store.Open(ctx, filepath.Join(dataDir, "panel.db"))
 	if err != nil {

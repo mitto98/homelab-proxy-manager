@@ -15,7 +15,10 @@ import (
 
 var _ StrictServerInterface = (*Server)(nil)
 
-func toUser(u store.User) User { return User{Id: u.ID, Username: u.Username, Role: UserRole(u.Role)} }
+// toUser maps a stored user to the API type, which has no password hash.
+func toUser(u store.User) User {
+	return User{Id: u.ID, Username: u.Username, Role: UserRole(u.Role), CreatedAt: u.CreatedAt}
+}
 
 func errorBody(msg string) ErrorJSONResponse { return ErrorJSONResponse{Error: msg} }
 

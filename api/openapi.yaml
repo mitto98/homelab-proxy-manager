@@ -34,7 +34,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/Credentials" }
+            schema: { $ref: "#/components/schemas/NewCredentials" }
       responses:
         "201":
           description: Admin created and signed in
@@ -96,6 +96,134 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /auth/password:
+    post:
+      operationId: changeOwnPassword
+      summary: Change the signed-in user's own password
+      description: |
+        Needs the current password. A wrong one is a `400` with `field:
+        currentPassword` (not a `401`, which means "no session"). On success
+        every other session of the user is revoked; the one making the request
+        stays signed in.
+      security: [{ session: [] }]
+      x-role: viewer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordChange" }
+      responses:
+        "204":
+          description: Password changed
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /users:
+    get:
+      operationId: listUsers
+      summary: List all users, oldest first
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "200":
+          description: The users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createUser
+      summary: Create a user
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserCreate" }
+      responses:
+        "201":
+          description: The created user
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getUser
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateUser
+      summary: Change a user's role and optionally set a new password
+      description: |
+        Demoting the last admin is a `409`. A new password revokes all of the
+        user's sessions, except the caller's own when the caller edits
+        themselves.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserUpdate" }
+      responses:
+        "200":
+          description: The updated user
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteUser
+      summary: Delete a user and their sessions; the last admin cannot be deleted (409)
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /hosts:
     get:
@@ -430,18 +558,52 @@ components:
         setupRequired: { type: boolean }
         version: { type: string }
     Credentials:
+      description: Login. The password length is deliberately not limited, so a password set under an older rule still signs in.
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+    NewCredentials:
+      description: The first admin, created by setup.
       type: object
       required: [username, password]
       properties:
         username: { type: string, minLength: 1, maxLength: 64 }
-        password: { type: string, minLength: 8, maxLength: 72 }
+        password: { $ref: "#/components/schemas/NewPassword" }
+    NewPassword:
+      type: string
+      minLength: 12
+      description: At least 12 characters and at most 72 bytes (the bcrypt limit; longer is rejected, never truncated). No other rule.
     User:
       type: object
-      required: [id, username, role]
+      required: [id, username, role, createdAt]
       properties:
         id: { type: integer, format: int64 }
         username: { type: string }
         role: { type: string, enum: [admin, viewer] }
+        createdAt: { type: string, format: date-time }
+    UserCreate:
+      type: object
+      required: [username, password, role]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 64, description: Trimmed; unique ignoring case }
+        password: { $ref: "#/components/schemas/NewPassword" }
+        role: { type: string, enum: [admin, viewer] }
+    UserUpdate:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [admin, viewer] }
+        password:
+          allOf: [{ $ref: "#/components/schemas/NewPassword" }]
+          description: Omit to keep the current password
+    PasswordChange:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string }
+        newPassword: { $ref: "#/components/schemas/NewPassword" }
     HostInput:
       description: |
         The editable fields of a Proxy Host. Domains are lower-cased by the

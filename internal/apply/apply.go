@@ -20,7 +20,9 @@
 package apply
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -195,6 +197,13 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		}
 		if dynamic, err = m.DynamicYAML(); err != nil {
 			return err
+		}
+		// Traefik's file provider runs the dynamic file through Go's
+		// text/template, so a user-supplied "{{ env \"X\" }}" would be executed
+		// (leaking the environment) and a malformed one freezes all reloads.
+		// Reject instead of trying to escape every field.
+		if bytes.Contains(dynamic, []byte("{{")) {
+			return &InvalidConfigError{Err: errors.New("the rendered dynamic config contains \"{{\", which Traefik's file provider would execute as a Go template")}
 		}
 		if static, err = m.StaticYAML(); err != nil {
 			return err

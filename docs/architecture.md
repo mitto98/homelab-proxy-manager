@@ -188,6 +188,8 @@ One dynamic file means every reload sees a consistent snapshot; writing one file
 
 ### 7.3 Dynamic config shape
 
+**Template syntax is rejected.** Traefik's file provider executes Go templates in dynamic files, so `{{ env "HOME" }}` in a rendered string would leak the environment and a malformed one freezes every reload. The apply pipeline refuses any rendered `panel.yml` containing `{{` (an `InvalidConfigError`; the transaction rolls back).
+
 Names are derived from IDs, such as `host-12`. A Proxy Host with HTTPS, forced redirect, HSTS and an Access List renders roughly as:
 
 ```yaml

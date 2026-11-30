@@ -529,3 +529,30 @@ func TestLastApplyTracksFileWrites(t *testing.T) {
 		t.Errorf("LastApply = %v, want %v", got, clock)
 	}
 }
+
+func TestTemplateSyntaxInDynamicConfigIsRejected(t *testing.T) {
+	e := setup(t)
+	e.create(t, "keep.example.com")
+	dynBefore := e.read(t, e.dynamicPath())
+
+	_, err := e.a.Apply(context.Background(), func(tx *store.Tx) error {
+		h := newHost("evil.example.com")
+		h.UpstreamHost = `{{ env "HOME" }}`
+		_, err := tx.CreateHost(context.Background(), h)
+		return err
+	})
+	var ice *InvalidConfigError
+	if !errors.As(err, &ice) {
+		t.Fatalf("Apply error = %v, want *InvalidConfigError", err)
+	}
+	hosts, err := e.st.ListHosts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hosts) != 1 {
+		t.Errorf("%d hosts stored, want 1 (rollback)", len(hosts))
+	}
+	if e.read(t, e.dynamicPath()) != dynBefore {
+		t.Error("dynamic file changed although the change was rejected")
+	}
+}

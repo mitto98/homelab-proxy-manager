@@ -73,17 +73,60 @@ type Dynamic struct {
 // "http cannot be a standalone element", which would freeze every other file in
 // the watched directory.
 type HTTP struct {
-	Routers           map[string]Router    `yaml:"routers,omitempty"`
-	Services          map[string]Service   `yaml:"services,omitempty"`
-	ServersTransports map[string]Transport `yaml:"serversTransports,omitempty"`
+	Routers           map[string]Router     `yaml:"routers,omitempty"`
+	Middlewares       map[string]Middleware `yaml:"middlewares,omitempty"`
+	Services          map[string]Service    `yaml:"services,omitempty"`
+	ServersTransports map[string]Transport  `yaml:"serversTransports,omitempty"`
 }
 
 // Router routes requests matching Rule to Service.
 type Router struct {
-	Rule        string   `yaml:"rule"`
-	EntryPoints []string `yaml:"entryPoints"`
-	Service     string   `yaml:"service"`
+	Rule        string     `yaml:"rule"`
+	EntryPoints []string   `yaml:"entryPoints"`
+	Service     string     `yaml:"service"`
+	Middlewares []string   `yaml:"middlewares,omitempty"`
+	TLS         *RouterTLS `yaml:"tls,omitempty"`
 }
+
+// RouterTLS turns on TLS for a router. CertResolver names an entry of the
+// static config's certificatesResolvers ([ResolverName]).
+type RouterTLS struct {
+	CertResolver string `yaml:"certResolver"`
+}
+
+// Middleware is one middleware; exactly one field is set.
+type Middleware struct {
+	RedirectScheme *RedirectScheme `yaml:"redirectScheme,omitempty"`
+	Headers        *Headers        `yaml:"headers,omitempty"`
+}
+
+// RedirectScheme redirects to another scheme (and port), keeping host and path.
+// Port is a string in Traefik's schema.
+type RedirectScheme struct {
+	Scheme    string `yaml:"scheme"`
+	Port      string `yaml:"port,omitempty"`
+	Permanent bool   `yaml:"permanent"`
+}
+
+// Headers is the subset of Traefik's headers middleware used for HSTS.
+// ForceSTSHeader makes Traefik send the header even on plain-HTTP requests
+// (for example behind another proxy that terminates TLS); browsers ignore it
+// there, so it is harmless and makes the behaviour independent of how the
+// request arrived.
+type Headers struct {
+	STSSeconds           int  `yaml:"stsSeconds"`
+	STSIncludeSubdomains bool `yaml:"stsIncludeSubdomains"`
+	ForceSTSHeader       bool `yaml:"forceSTSHeader"`
+}
+
+// HSTSMaxAgeSeconds is one year, the lifetime browsers are told to remember
+// HTTPS-only for.
+const HSTSMaxAgeSeconds = 31536000
+
+// NoopService is Traefik's internal service that answers 418 with an empty
+// body. A redirecting router needs some service to load; the redirect answers
+// before it is ever reached.
+const NoopService = "noop@internal"
 
 // Service is a load balancer; v1 has exactly one server per service.
 type Service struct {
@@ -176,8 +219,11 @@ type API struct {
 }
 
 // Names derived from IDs only, never from user input.
-func routerName(id int64) string  { return "host-" + strconv.FormatInt(id, 10) + "-http" }
-func serviceName(id int64) string { return "host-" + strconv.FormatInt(id, 10) }
+func routerName(id int64) string      { return "host-" + strconv.FormatInt(id, 10) + "-http" }
+func httpsRouterName(id int64) string { return "host-" + strconv.FormatInt(id, 10) + "-https" }
+func serviceName(id int64) string     { return "host-" + strconv.FormatInt(id, 10) }
+func redirectName(id int64) string    { return "host-" + strconv.FormatInt(id, 10) + "-redirect-https" }
+func hstsName(id int64) string        { return "host-" + strconv.FormatInt(id, 10) + "-hsts" }
 
 // ResolverName is the name a resolver has in traefik.yml, and the one hosts
 // refer to in tls.certResolver. Derived from the ID only, never from the
@@ -239,11 +285,43 @@ func Build(in Input) Model {
 		if _, dup := http.Routers[routerName(h.ID)]; dup {
 			dups = append(dups, routerName(h.ID))
 		}
-		http.Routers[routerName(h.ID)] = Router{
-			Rule:        strings.Join(rules, " || "),
-			EntryPoints: []string{EntryPointWeb},
-			Service:     serviceName(h.ID),
+		rule := strings.Join(rules, " || ")
+		httpRouter := Router{Rule: rule, EntryPoints: []string{EntryPointWeb}, Service: serviceName(h.ID)}
+		if h.ACMEResolverID != nil {
+			// A host with a certificate is also served on websecure, with the
+			// resolver that obtains it.
+			httpsRouter := Router{
+				Rule: rule, EntryPoints: []string{EntryPointWebsecure}, Service: serviceName(h.ID),
+				TLS: &RouterTLS{CertResolver: ResolverName(*h.ACMEResolverID)},
+			}
+			if h.HSTSEnabled {
+				if http.Middlewares == nil {
+					http.Middlewares = map[string]Middleware{}
+				}
+				http.Middlewares[hstsName(h.ID)] = Middleware{Headers: &Headers{
+					STSSeconds: HSTSMaxAgeSeconds, STSIncludeSubdomains: h.HSTSIncludeSubdomains, ForceSTSHeader: true,
+				}}
+				httpsRouter.Middlewares = []string{hstsName(h.ID)}
+			}
+			http.Routers[httpsRouterName(h.ID)] = httpsRouter
+
+			if h.ForceHTTPS {
+				// The redirect answers before the service is reached.
+				if http.Middlewares == nil {
+					http.Middlewares = map[string]Middleware{}
+				}
+				rs := &RedirectScheme{Scheme: "https", Permanent: true}
+				// Traefik drops the port when none is configured, and also when
+				// it is 443; send the user to the real HTTPS port otherwise.
+				if in.Settings.HTTPSPort != 443 {
+					rs.Port = strconv.Itoa(in.Settings.HTTPSPort)
+				}
+				http.Middlewares[redirectName(h.ID)] = Middleware{RedirectScheme: rs}
+				httpRouter.Middlewares = []string{redirectName(h.ID)}
+				httpRouter.Service = NoopService
+			}
 		}
+		http.Routers[routerName(h.ID)] = httpRouter
 		lb := LoadBalancer{Servers: []Server{{URL: upstreamURL(h)}}}
 		if h.UpstreamSkipTLSVerify {
 			lb.ServersTransport = SkipTLSVerifyTransport
@@ -295,8 +373,20 @@ func (m Model) Validate() error {
 		if strings.TrimSpace(r.Rule) == "" {
 			return fmt.Errorf("router %q has an empty rule", name)
 		}
-		if _, ok := h.Services[r.Service]; !ok {
+		if _, ok := h.Services[r.Service]; !ok && r.Service != NoopService {
 			return fmt.Errorf("router %q refers to service %q, which does not exist", name, r.Service)
+		}
+		for _, mw := range r.Middlewares {
+			if _, ok := h.Middlewares[mw]; !ok {
+				return fmt.Errorf("router %q refers to middleware %q, which does not exist", name, mw)
+			}
+		}
+		if r.TLS != nil {
+			// A router naming a resolver that is not in traefik.yml would load
+			// and then never get a certificate.
+			if _, ok := m.Static.CertificatesResolvers[r.TLS.CertResolver]; !ok {
+				return fmt.Errorf("router %q refers to certificate resolver %q, which does not exist", name, r.TLS.CertResolver)
+			}
 		}
 		if len(r.EntryPoints) == 0 {
 			return fmt.Errorf("router %q has no entry points", name)

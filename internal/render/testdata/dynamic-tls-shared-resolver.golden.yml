@@ -1,0 +1,80 @@
+http:
+    routers:
+        host-1-http:
+            rule: Host(`a.example.com`)
+            entryPoints:
+                - web
+            service: host-1
+        host-1-https:
+            rule: Host(`a.example.com`)
+            entryPoints:
+                - websecure
+            service: host-1
+            tls:
+                certResolver: resolver-1
+        host-2-http:
+            rule: Host(`b.example.com`)
+            entryPoints:
+                - web
+            service: host-2
+        host-3-http:
+            rule: Host(`c.example.com`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-3-redirect-https
+        host-3-https:
+            rule: Host(`c.example.com`)
+            entryPoints:
+                - websecure
+            service: host-3
+            middlewares:
+                - host-3-hsts
+            tls:
+                certResolver: resolver-1
+        host-4-http:
+            rule: Host(`d.example.com`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-4-redirect-https
+        host-4-https:
+            rule: Host(`d.example.com`)
+            entryPoints:
+                - websecure
+            service: host-4
+            tls:
+                certResolver: resolver-2
+    middlewares:
+        host-3-hsts:
+            headers:
+                stsSeconds: 31536000
+                stsIncludeSubdomains: true
+                forceSTSHeader: true
+        host-3-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+        host-4-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.1:80
+        host-2:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.2:80
+        host-3:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.3:80
+        host-4:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.4:80

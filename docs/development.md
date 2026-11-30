@@ -205,7 +205,11 @@ shell, a deep-link reload through the SPA fallback, sign out, sign in and the
 theme override; `02-hosts.spec.ts` signs in and creates, edits, searches and
 deletes Proxy Hosts, including a `409` for a taken domain and the discard
 confirmation; `03-certificates.spec.ts` creates, edits and deletes an ACME
-Resolver (server-side email and name errors, the restart notice, the defaults).
+Resolver (server-side email and name errors, the restart notice, the defaults);
+`04-https-hosts.spec.ts` creates a resolver, gives a Proxy Host a certificate
+with force HTTPS and HSTS through the SSL section, checks the summary and the TLS
+indicator, sees the `409` (naming the host) when deleting the resolver in use,
+and cleans up after itself.
 Add a spec with the next number prefix.
 
 - Browser: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium
@@ -267,12 +271,19 @@ section 7) with the pure functions in `internal/render`.
   staging flag does, a rename or a host change does not. The golden tests are
   `static-*-resolver*.golden.yml` (including TLS-ALPN, `tlsChallenge: {}`);
   `TestStaticIgnoresHosts` pins that hosts never reach `traefik.yml`.
-- A resolver in use cannot be deleted. Hosts get `acme_resolver_id` in slice 3.2;
-  until then `Tx.HostsUsingResolver` looks the column up in `pragma_table_info`
-  and answers "none" when it is missing, so the `409` path works the moment the
-  column exists. `TestDeleteResolverInUse` adds an equivalent column itself and
-  exercises the real query. The 3.2 migration must reference `acme_resolvers (id)`
-  without `ON DELETE CASCADE` or `SET NULL`.
+- A resolver in use cannot be deleted. `Tx.HostsUsingResolver` reads
+  `hosts.acme_resolver_id` (migration `0005_host_tls.sql`) and the store refuses
+  with the hosts' domains (`409` in the API). The foreign key has no `ON DELETE`
+  action, so the database refuses too if a caller forgets to ask:
+  `TestForeignKeyRefusesDeletingUsedResolver` deletes straight in SQL.
+- A host with a certificate renders a `host-<id>-https` router, and with force
+  HTTPS a redirect on the `web` router (see architecture section 7.3). The
+  goldens are `internal/render/testdata/dynamic-tls-*.golden.yml`. The live test
+  `internal/render/tls_live_test.go` loads the generated static and dynamic
+  config into a real Traefik (so it needs the binary, like the other harness
+  tests) and asserts routers, middlewares, the `Location` on non-default ports
+  and the HSTS header; it points every resolver's `caServer` at an unreachable
+  address so no test reaches a real ACME server.
 - To try the output with a real Traefik, run the Panel and point Traefik at the
   file: `traefik --configFile=data/traefik.yml`.
 - Renderer golden files live in `internal/render/testdata`. After an intended

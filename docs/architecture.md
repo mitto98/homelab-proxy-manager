@@ -99,6 +99,7 @@ The first user is created by the first-run setup flow and is an admin. (Whether 
 - Options: `force_https`, `hsts_enabled`, `hsts_include_subdomains`
 - The upstream columns are nullable so Redirection Hosts can share the table; a `CHECK` makes `upstream_scheme`, `upstream_host` and `upstream_port` mandatory when `kind` is `proxy`. Domains keep the order the user gave them (insertion order of `host_domains`).
 - References, all nullable: `acme_resolver_id`, `custom_certificate_id` (a check constraint allows at most one of them), `access_list_id`
+- **HTTPS options (slice 3.2, migration `0005_host_tls.sql`).** `acme_resolver_id` references `acme_resolvers (id)` with no `ON DELETE` action; `force_https`, `hsts_enabled` and `hsts_include_subdomains` are `0/1` columns defaulting to 0. The rules live in the model, not in `CHECK`s (stage 4 changes what "has a certificate" means, and SQLite cannot widen a check without rebuilding the table): `force_https` and `hsts_enabled` need a certificate (today a resolver), `hsts_include_subdomains` needs `hsts_enabled`, a resolver id is positive, and the resolver must exist (`400` with `field: acmeResolverId`, from the store, inside the apply transaction). A host references at most one certificate source by construction: there is one column until custom certificates arrive.
 
 **host_domains**: `id`, `host_id`, `domain` with a unique constraint across all hosts, so a domain can never be both proxied and redirected or belong to two hosts. A domain may start with `*.` (see section 7.5).
 
@@ -205,11 +206,11 @@ http:
     host-12-http:
       rule: Host(`app.example.com`) || Host(`www.example.com`)
       entryPoints: [web]
-      service: host-12
-      middlewares: [host-12-redirect-https]   # omitted, with access middlewares added, when force_https is off
+      service: noop@internal                  # with force_https off: service host-12 and no redirect middleware (access middlewares added)
+      middlewares: [host-12-redirect-https]
   middlewares:
     host-12-redirect-https:
-      redirectScheme: { scheme: https, permanent: true }
+      redirectScheme: { scheme: https, permanent: true }   # plus port: "<https_port>" when the HTTPS port is not 443
     host-12-hsts:
       headers: { stsSeconds: 31536000, stsIncludeSubdomains: false, forceSTSHeader: true }
     access-list-3-ip:
@@ -228,10 +229,17 @@ http:
 Rules:
 - With no enabled host the file is `{}`. Checked against Traefik 3.7.19: `http: {}` is rejected ("http cannot be a standalone element") and would freeze all reloads.
 - Disabled hosts are left out of the file entirely.
-- A host without TLS gets only a `web` router.
+- A host without TLS gets only a `web` router. A host with a certificate (an ACME resolver) gets two: `host-<id>-https` on `websecure` with `tls.certResolver: resolver-<id>` ([`render.ResolverName`]), the host's rule and service, and, when HSTS is on, the `host-<id>-hsts` middleware; and `host-<id>-http` on `web`, which either redirects (force HTTPS) or forwards to the upstream exactly as a host without TLS does. Without force HTTPS and HSTS the two routers share one rule and service and carry no middleware. The renderer's validation refuses a router that names a resolver missing from `traefik.yml`, which would load and never get a certificate. Hosts never change `traefik.yml`.
 - An Access List renders an `ipAllowList` (only if it has rules) and a `basicAuth` middleware (only if it has users). Both must pass.
 - Redirection Hosts render one `redirectRegex` middleware and routers that point at Traefik's internal `noop@internal` service. Verified live against Traefik 3.7.19 (spike 5.4; tests in `internal/traefiktest/redirect_test.go`, findings in that package's `doc.go`). The exact shape and the validation rules are in "Redirection Host rendering" below.
 - Custom certificates are rendered into the dynamic file's `tls.certificates` section as **file paths**, one combined PEM file per certificate under `certs/` (see below). Verified live against Traefik 3.7.19 (spike 4.2; tests in `internal/traefiktest/certs_*_test.go`, findings in that package's `doc.go`). A router needs no `certResolver` for it: `tls: {}` is enough, and Traefik picks the certificate by SNI from every stored certificate, including a wildcard (`*.example.com` covers `a.example.com`, not `example.com` or `a.b.example.com`). A name no certificate covers gets Traefik's own default certificate (`CN=TRAEFIK DEFAULT CERT`).
+
+**Proxy Host HTTPS rendering (verified by slice 3.2).** `internal/render/tls_live_test.go` starts a real Traefik 3.7.19 on the Panel-generated `traefik.yml` (with resolvers; the only edit is every `caServer` pointing at an unreachable address so no test talks to Let's Encrypt) and loads the generated `panel.yml`. Traefik reports every router and middleware enabled with no errors, and:
+
+- **Redirect.** `redirectScheme: {scheme: https, permanent: true}` answers `301` to GET and `308` to other methods, keeping path and query. **The port is the trap:** with no `port` Traefik drops the request's port (`Host: app.test:8080` redirects to `https://app.test/...`, the default 443), and `port: "443"` behaves the same. So the renderer sets `port` to the settings' `https_port` whenever it is not 443 and the `Location` is then `https://<host>:<https_port><path>`; the client's own port in the `Host` header is ignored. `TestRedirectSchemePortBehaviour` pins all three variants with hand-written files so a Traefik change shows up there, and `TestPanelTLSConfigLoadsInTraefik` asserts the right `Location` on the harness's non-default ports.
+- **Service of the redirecting router.** `noop@internal` and a real service both load and redirect (the redirect answers before the service). The renderer uses `noop@internal`, as Redirection Hosts do: the redirect then does not depend on the upstream definition. Validation allows `noop@internal` as a service name.
+- **HSTS.** The `headers` middleware (`stsSeconds: 31536000`, `forceSTSHeader: true`, `stsIncludeSubdomains` from the flag) serves `Strict-Transport-Security: max-age=31536000` (plus `; includeSubDomains`) on the `websecure` router, and the plain `web` router sends none. Until a certificate is issued (slice 3.3) Traefik serves its default certificate; the tests skip verification.
+- **HTTP-01 and force HTTPS.** Traefik registers an internal router `acme-http@internal` for `/.well-known/acme-challenge/` on the resolver's `httpChallenge.entryPoint` (`pkg/provider/traefik/internal.go`, see `docs/research/pebble-acme-ci.md`), so the challenge is answered before any user router. Live: a request for that path on a force-HTTPS host gets Traefik's own challenge answer (an unknown token is a 404 and "Cannot retrieve the ACME challenge" in its log), never the `301`. Real issuance is tested in slice 3.3.
 
 **Custom certificate rendering (decided by the spike).** Both forms work. Traefik's `certFile` and `keyFile` accept a path or the PEM text itself (`pkg/tls/certificate.go` `FileOrContent.Read`: a value that `os.Stat`s as a path is read from disk, anything else is taken as content), for the file provider as well. The Panel uses files:
 
@@ -333,6 +341,8 @@ All routes are under `/api` and defined in `api/openapi.yaml`.
 | Settings | `GET/PUT /settings` (stage 3: `defaultAcmeEmail`, `defaultResolverId` or `null`; the ports are not editable through the API yet) |
 | System | `GET /status` (public, minimal: `setupRequired`, `version`), `GET /system/status` (viewer: Traefik reachable, version, warnings) |
 
+A host in `GET/POST/PUT /hosts` carries `acmeResolverId` (nullable; absent or `null` means plain HTTP), `forceHttps`, `hstsEnabled` and `hstsIncludeSubdomains` (booleans, default false); the validation rules are in section 5 and every message names its field. Host mutations never restart Traefik.
+
 Errors share one JSON shape, `{"error": "message"}`, with an optional `field` naming the request field a validation error is about (for example `domains`). A domain already used by another host is a `409` that names the domain, and so is a resolver name already taken (`field: name`). Refusing to delete a resolver that hosts use is a `409` whose body adds `domains`, the first domain of each such host.
 
 **`traefik_restarted`.** Every successful mutation, whatever it changes, answers with the response header `X-Traefik-Restarted: true` when the pipeline restarted Traefik and `false` otherwise. It is a header rather than a body field so resource schemas stay clean and later slices (DNS credentials, ports) get it for free; it is declared once in `components/headers` and `TestMutationsDeclareTraefikRestartedHeader` fails if a mutation forgets it. With the `none` controller the pipeline still reports `Restarted` (it means "the static config changed and the controller was asked"), so the UI notice works in development and in the e2e tests. The UI shows "Traefik restarted to apply TLS settings" when it is `true`.
@@ -343,7 +353,7 @@ The Panel listens on its own port, default 81, and is not routed through Traefik
 
 ## 9. Frontend
 
-The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and talks to `/api` only. Server data lives in TanStack Query's cache. Pinia holds only the signed-in user and UI preferences. The theme follows the system setting with a manual toggle. The typed client is generated from the OpenAPI spec, so a mismatch between backend and frontend is a compile error. The sidebar shell (variant A of the prototype) lists only pages that exist, from one data array. The router guard sends users to `/setup` while no user exists and to `/login` when signed out. Tailwind is v4. The Certificates page (`/certificates`) has tabs; stage 3 adds Resolvers, with the default email and resolver as a card above its table. A page-level notice, driven by the `X-Traefik-Restarted` header, appears above the page after a change that restarted Traefik, until it is dismissed or the user navigates; polished toasts are slice 6.4. See `docs/development.md` for the scripts, the dev server and the end-to-end test.
+The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and talks to `/api` only. Server data lives in TanStack Query's cache. Pinia holds only the signed-in user and UI preferences. The theme follows the system setting with a manual toggle. The typed client is generated from the OpenAPI spec, so a mismatch between backend and frontend is a compile error. The sidebar shell (variant A of the prototype) lists only pages that exist, from one data array. The router guard sends users to `/setup` while no user exists and to `/login` when signed out. Tailwind is v4. The Certificates page (`/certificates`) has tabs; stage 3 adds Resolvers, with the default email and resolver as a card above its table. The Proxy Host slide-over has a Details, an SSL and a "What will happen" section. SSL holds the certificate select (None, then the ACME resolvers with their challenge and "staging"; with no resolvers a hint links to the Certificates page), Force HTTPS, HSTS and Include subdomains. The three switches are disabled and off until a certificate is chosen (subdomains also wait for HSTS), clearing the certificate or HSTS clears what depends on it, and `src/hosts/summary.ts` describes the result ("Requests on HTTP are redirected to HTTPS", "A certificate is issued by <resolver> (Let's Encrypt staging)", "Browsers are told to use HTTPS only for one year, including subdomains"). The hosts table marks hosts with a certificate with a TLS badge. A page-level notice, driven by the `X-Traefik-Restarted` header, appears above the page after a change that restarted Traefik, until it is dismissed or the user navigates; polished toasts are slice 6.4. See `docs/development.md` for the scripts, the dev server and the end-to-end test.
 
 ## 10. Packaging and release
 

@@ -134,7 +134,7 @@ internal/
 
 ### TraefikController
 
-The implementation is chosen at startup by the environment variable `HPM_TRAEFIK_CONTROLLER`. The default and only value today is `none`; an unknown value stops the Panel at startup with a clear message, so a typo cannot silently turn restarts off. Slice 2.8 adds `s6`.
+The implementation is chosen at startup by the environment variable `HPM_TRAEFIK_CONTROLLER`: `none` (the default) or `s6` (the Docker image sets it). An unknown value stops the Panel at startup with a clear message, so a typo cannot silently turn restarts off.
 
 ```go
 type TraefikController interface {
@@ -143,7 +143,7 @@ type TraefikController interface {
 }
 ```
 
-- Docker implementation: calls `s6-svc -r` on the Traefik service.
+- `s6` (Docker): runs `s6-svc -r /run/service/traefik` (override the directory with `HPM_S6_SERVICE_DIR`). s6-svc returns once the signal is sent, so the Panel does not wait for Traefik to be back; a failure is logged with the command output and, as in 7.1, does not fail the request. The image grants the Panel user control of that one service (see section 10).
 - `none` (the default; also used for development and tests) and systemd: do nothing, because a systemd `.path` unit watches `traefik.yml` and `traefik.env` and restarts the Traefik unit itself. The Panel needs no privileges.
 
 ## 7. Traefik integration

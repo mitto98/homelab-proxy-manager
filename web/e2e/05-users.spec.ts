@@ -29,12 +29,21 @@ test('manage users, roles and the last-admin rule end to end', async ({ page }) 
   await page.getByRole('button', { name: 'Add User' }).click()
   await expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled()
   await sheet.getByLabel('Username').fill(viewer.username)
-  await sheet.getByRole('textbox', { name: 'Password', exact: true }).fill('too short')
-  await sheet.getByRole('button', { name: 'Save' }).click()
+  // A short password is refused by the form as soon as the field is left. Do
+  // not click Save here: a submit still validating when the field is refilled
+  // would validate the new value and create the user behind the test's back.
+  const password = sheet.getByRole('textbox', { name: 'Password', exact: true })
+  await password.fill('too short')
+  await password.blur()
   await expect(sheet.getByText('At least 12 characters', { exact: true })).toBeVisible()
-  await sheet.getByRole('textbox', { name: 'Password', exact: true }).fill(viewer.password)
+  await password.fill(viewer.password)
+  await expect(sheet.getByText('At least 12 characters', { exact: true })).toBeHidden()
   await expect(sheet.getByText('Unsaved changes')).toBeVisible()
+  const created = page.waitForResponse(
+    (r) => r.url().endsWith('/api/users') && r.request().method() === 'POST',
+  )
   await sheet.getByRole('button', { name: 'Save' }).click()
+  expect((await created).status()).toBe(201)
   await expect(sheet).toBeHidden()
   await expect(row(viewer.username)).toContainText('viewer')
   await signOut(page)

@@ -9,24 +9,25 @@ import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { statusKey } from '@/query'
+import { newPassword } from '@/users/schema'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ mode: 'setup' | 'login' }>()
 const emit = defineEmits<{ done: [user: User] }>()
 
-// Mirrors the Credentials schema in api/openapi.yaml; the server stays the
-// final validator.
-const credentials = z.object({
-  username: z.string().trim().min(1, 'Enter a username').max(64, 'At most 64 characters'),
-  password: z.string().min(8, 'At least 8 characters').max(72, 'At most 72 characters'),
-})
+// Mirrors the Credentials (login) and NewCredentials (setup) schemas in
+// api/openapi.yaml; the server stays the final validator. Login checks no
+// length: a password set under an older, weaker rule must still sign in.
+const username = z.string().trim().min(1, 'Enter a username').max(64, 'At most 64 characters')
 const schema = toTypedSchema(
   props.mode === 'setup'
-    ? credentials.extend({ confirm: z.string() }).refine((v) => v.password === v.confirm, {
-        path: ['confirm'],
-        message: 'Passwords do not match',
-      })
-    : credentials,
+    ? z
+        .object({ username, password: newPassword, confirm: z.string() })
+        .refine((v) => v.password === v.confirm, {
+          path: ['confirm'],
+          message: 'Passwords do not match',
+        })
+    : z.object({ username, password: z.string().min(1, 'Enter your password') }),
 )
 
 const { handleSubmit, isSubmitting, setFieldError } = useForm({ validationSchema: schema })
@@ -86,6 +87,7 @@ const onSubmit = handleSubmit((values) => {
             v-bind="componentField"
           />
         </FormControl>
+        <p v-if="mode === 'setup'" class="text-muted-foreground text-sm">At least 12 characters.</p>
         <FormMessage />
       </FormItem>
     </FormField>

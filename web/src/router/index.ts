@@ -8,6 +8,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Reachable without a session (login and setup). */
     guest?: boolean
+    /** Only admins may open it; viewers are sent home. */
+    adminOnly?: boolean
     title?: string
   }
 }
@@ -50,6 +52,12 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
             component: () => import('@/pages/CertificatesPage.vue'),
             meta: { title: 'Certificates' },
           },
+          {
+            path: 'users',
+            name: 'users',
+            component: () => import('@/pages/UsersPage.vue'),
+            meta: { title: 'Users', adminOnly: true },
+          },
         ],
       },
       // The polished 404 page is slice [6.4]; until then unknown paths go home.
@@ -70,7 +78,9 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
     if (!auth.user) {
       return to.meta.guest ? true : { name: 'login', query: { redirect: to.fullPath } }
     }
-    return to.meta.guest ? { path: safeRedirect(to.query.redirect) } : true
+    if (to.meta.guest) return { path: safeRedirect(to.query.redirect) }
+    if (to.meta.adminOnly && auth.user.role !== 'admin') return { path: '/' }
+    return true
   })
 
   return router

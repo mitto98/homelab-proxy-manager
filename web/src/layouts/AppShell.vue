@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Monitor, Moon, Sun, LogOut } from '@lucide/vue'
+import { KeyRound, Monitor, Moon, Sun, LogOut } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import { watch, type Component } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '@/api/client'
+import ChangePasswordDialog from '@/components/ChangePasswordDialog.vue'
 import NoticeBanner from '@/components/NoticeBanner.vue'
 import { Button } from '@/components/ui/button'
 import { navItems } from '@/nav'
@@ -23,6 +24,22 @@ const qc = useQueryClient()
 watch(
   () => route.path,
   () => notices.dismiss(),
+)
+
+// Entries marked adminOnly are for admins; the server refuses the rest anyway.
+const visibleNav = computed(() =>
+  navItems.filter((item) => !item.adminOnly || auth.user?.role === 'admin'),
+)
+const changingPassword = ref(false)
+
+// Whoever is signed in can change: a deleted account (no user any more) goes
+// to login, and a user who lost the admin role leaves an admin-only page.
+watch(
+  () => auth.user,
+  async (user) => {
+    if (!user) await router.replace({ name: 'login' })
+    else if (route.meta.adminOnly && user.role !== 'admin') await router.replace('/')
+  },
 )
 
 const themes: { mode: ThemeMode; label: string; icon: Component }[] = [
@@ -49,7 +66,7 @@ const signOut = useMutation({
       <div class="px-5 py-4 text-lg font-semibold">Proxy Manager</div>
       <nav aria-label="Main" class="flex-1 space-y-1 px-3">
         <RouterLink
-          v-for="item in navItems"
+          v-for="item in visibleNav"
           :key="item.to"
           :to="item.to"
           class="hover:bg-sidebar-accent text-muted-foreground flex items-center gap-2 rounded-md px-3 py-2 text-sm"
@@ -80,6 +97,9 @@ const signOut = useMutation({
             <component :is="t.icon" />
           </Button>
         </div>
+        <Button variant="outline" size="sm" class="w-full" @click="changingPassword = true">
+          <KeyRound /> Change password
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -96,5 +116,6 @@ const signOut = useMutation({
       <NoticeBanner />
       <RouterView />
     </main>
+    <ChangePasswordDialog :open="changingPassword" @close="changingPassword = false" />
   </div>
 </template>

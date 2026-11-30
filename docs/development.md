@@ -40,6 +40,15 @@ compile error.
   then tries every operation in the contract without a session, as a viewer and
   as an admin, so a new route needs no test changes to be covered. Tests get a
   viewer with `store.CreateUser` and `store.CreateSession` (see `sessionFor`).
+- **Users and passwords.** The rules (username 1 to 64 characters, password at
+  least 12 characters and at most 72 bytes, roles) are defined once in
+  `internal/model/user.go`. Hash a password that is being set or changed with
+  `auth.HashNewPassword`, which validates first; never call `auth.HashPassword`
+  on user input without that. The last-admin rule is in `internal/store/users.go`
+  (`ErrLastAdmin`, a `409`). Login deliberately has no length check (the
+  `Credentials` schema has none, `NewCredentials` has the 12-character minimum).
+  Mutations that never touch Traefik still declare `X-Traefik-Restarted` (always
+  `false`), because `TestMutationsDeclareTraefikRestartedHeader` requires it.
 - **Errors** have one shape, `{"error": "message"}`, on every status; validation
   and conflict errors add `field`. The `409` of a refused resolver deletion is
   `ResolverInUse`, which adds `domains`.
@@ -91,7 +100,9 @@ in dev.
   `ApiError`.
 - Server data goes through TanStack Query. Pinia holds only the signed-in user
   (`stores/auth.ts`) and UI preferences (`stores/preferences.ts`, the theme).
-- `src/nav.ts` is the sidebar's list of pages; a new page adds a route in
+- `src/nav.ts` is the sidebar's list of pages (an entry with `adminOnly: true`, like
+  Users, is shown to admins only, and its route has `meta.adminOnly` so a viewer
+  who types the URL is sent home); a new page adds a route in
   `src/router/index.ts` and an entry there.
 - `src/router/index.ts` has the guard: setup required goes to `/setup`, a
   signed-out visitor goes to `/login?redirect=...`, and a signed-in user is
@@ -107,7 +118,8 @@ in dev.
   `cn` and `@/registry/...` imports rewritten to `@/lib/utils` and
   `@/components/ui/...`; `components.json` is the CLI config). Components in use:
   button, card, form, input, label, and since slice 2.7 table, badge, sheet,
-  alert-dialog, switch, native-select and tags-input. Sheet and AlertDialog need
+  alert-dialog, switch, native-select and tags-input, and since 5.2 dialog
+  (the change-own-password form). Sheet, Dialog and AlertDialog need
   `tw-animate-css`, imported in `src/style.css`.
 
 ### The Proxy Hosts page
@@ -209,8 +221,10 @@ Resolver (server-side email and name errors, the restart notice, the defaults);
 `04-https-hosts.spec.ts` creates a resolver, gives a Proxy Host a certificate
 with force HTTPS and HSTS through the SSL section, checks the summary and the TLS
 indicator, sees the `409` (naming the host) when deleting the resolver in use,
-and cleans up after itself.
-Add a spec with the next number prefix.
+and cleans up after itself;
+`05-users.spec.ts` creates a viewer through the UI, signs in as them (no Users
+entry, `403` on `GET /api/users`), changes their own password, then as admin
+promotes and deletes them and meets the last-admin `409`s. Add a spec with the next number prefix.
 
 - Browser: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium
   (default `/opt/pw-browsers/chromium` when that exists). Otherwise install one

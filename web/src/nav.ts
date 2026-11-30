@@ -1,14 +1,17 @@
-import { Network, ShieldCheck } from '@lucide/vue'
+import { Network, ShieldCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 
 export interface NavItem {
   label: string
   to: string
   icon: Component
+  /** Shown only to admins (the server enforces it; this only avoids a dead link). */
+  adminOnly?: boolean
 }
 
 // Only pages that exist. Later slices add their entry here.
 export const navItems: NavItem[] = [
   { label: 'Proxy Hosts', to: '/hosts', icon: Network },
   { label: 'Certificates', to: '/certificates', icon: ShieldCheck },
+  { label: 'Users', to: '/users', icon: Users, adminOnly: true },
 ]

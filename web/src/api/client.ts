@@ -2,6 +2,9 @@ import createClient, { type Middleware } from 'openapi-fetch'
 import type { components, paths } from './schema'
 
 export type User = components['schemas']['User']
+export type UserCreate = components['schemas']['UserCreate']
+export type UserUpdate = components['schemas']['UserUpdate']
+export type PasswordChange = components['schemas']['PasswordChange']
 export type Credentials = components['schemas']['Credentials']
 export type Status = components['schemas']['Status']
 export type Host = components['schemas']['Host']
@@ -110,6 +113,12 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     setup: (body: Credentials) => run(client.POST('/setup', { body })),
     login: (body: Credentials) => run(client.POST('/auth/login', { body })),
     logout: () => run(client.POST('/auth/logout')),
+    listUsers: () => run(client.GET('/users')),
+    createUser: (body: UserCreate) => run(client.POST('/users', { body })),
+    updateUser: (id: number, body: UserUpdate) =>
+      run(client.PUT('/users/{id}', { params: { path: { id } }, body })),
+    deleteUser: (id: number) => run(client.DELETE('/users/{id}', { params: { path: { id } } })),
+    changeOwnPassword: (body: PasswordChange) => run(client.POST('/auth/password', { body })),
     listHosts: () => run(client.GET('/hosts')),
     createHost: (body: HostInput) => run(client.POST('/hosts', { body })),
     updateHost: (id: number, body: HostInput) =>

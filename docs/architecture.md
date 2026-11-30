@@ -88,7 +88,10 @@ A placeholder file is committed in `web/dist` so `go build` works from a fresh c
 Integer auto-increment keys, `created_at` and `updated_at` on every table, hard deletes, foreign keys enforced. Column lists are the intended shape; exact types and indexes are an implementation detail.
 
 **users**: `id`, `username`, `password_hash`, `role` (`admin` or `viewer`).
-The first user is created by the first-run setup flow and is an admin. (Whether the login name is a username or an email address is left to implementation.)
+The first user is created by the first-run setup flow and is an admin. The login name is a username: trimmed, 1 to 64 characters, unique ignoring case (`COLLATE NOCASE`), and not editable after creation. Rules live in `internal/model/user.go` and `internal/store/users.go`:
+- **Passwords** are at least 12 characters (counted as characters) and at most 72 bytes (the bcrypt limit; a longer one is rejected, never truncated), with no composition rule. The minimum applies where a password is *set*: setup, user creation, an admin's reset and a user's own change. **Login never checks length**, so a password set under an older, weaker rule still signs in. There is no email reset in v1: an admin sets a new password.
+- **The last admin** can be neither deleted nor demoted, including by themselves (`409`). The check and the write run in one transaction on the store's single connection, so two concurrent attempts cannot both pass.
+- **Sessions** are revoked on user deletion (`ON DELETE CASCADE`) and on every password change. An admin resetting someone else's password ends all of that user's sessions. When a user changes their own password (or an admin edits their own account), every *other* session ends and the current one stays signed in, so the change does not log them out of the device they are using.
 
 **sessions**: `id`, `token_hash`, `user_id`, `expires_at`. The cookie holds only the random token; the database holds its hash, so sessions can be revoked on logout, password change or user deletion.
 
@@ -337,11 +340,13 @@ All routes are under `/api` and defined in `api/openapi.yaml`.
 | Hosts | `GET/POST /hosts`, `GET/PUT/DELETE /hosts/{id}`, `GET /hosts/{id}/status`, `GET /hosts/status` (all hosts in one call, for polling) |
 | TLS | `/acme-resolvers` (CRUD), `/custom-certificates` (CRUD), `GET /certificates/issued` (from `acme.json`) |
 | Access Lists | `/access-lists` (CRUD, with their users and rules) |
-| Users | `/users` (CRUD, admin only) |
+| Users | `GET/POST /users`, `GET/PUT/DELETE /users/{id}` (admin only; `PUT` changes the role and optionally sets a password, the username is fixed), `POST /auth/password` (any signed-in user, needs the current password) |
 | Settings | `GET/PUT /settings` (stage 3: `defaultAcmeEmail`, `defaultResolverId` or `null`; the ports are not editable through the API yet) |
 | System | `GET /status` (public, minimal: `setupRequired`, `version`), `GET /system/status` (viewer: Traefik reachable, version, warnings) |
 
 A host in `GET/POST/PUT /hosts` carries `acmeResolverId` (nullable; absent or `null` means plain HTTP), `forceHttps`, `hstsEnabled` and `hstsIncludeSubdomains` (booleans, default false); the validation rules are in section 5 and every message names its field. Host mutations never restart Traefik.
+
+A wrong current password on `POST /auth/password` is a `400` with `field: currentPassword`, not a `401` (which means "no session" and signs the UI out). Users never expose password hashes: the API type has no such field.
 
 Errors share one JSON shape, `{"error": "message"}`, with an optional `field` naming the request field a validation error is about (for example `domains`). A domain already used by another host is a `409` that names the domain, and so is a resolver name already taken (`field: name`). Refusing to delete a resolver that hosts use is a `409` whose body adds `domains`, the first domain of each such host.
 

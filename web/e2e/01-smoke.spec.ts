@@ -28,6 +28,7 @@ test('first-run setup, sign out, sign in, deep link', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([
     'Proxy Hosts',
     'Certificates',
+    'Users', // the first user is an admin
   ])
 
   // A deep link reload goes through the SPA fallback and the session survives.

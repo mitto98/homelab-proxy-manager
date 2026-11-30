@@ -48,7 +48,18 @@ export function mockApi(routes: Record<string, Handler>, opts: { quiet?: string[
   return { calls, fetchMock }
 }
 
-export const admin = { id: 1, username: 'admin', role: 'admin' as const }
+export const admin = {
+  id: 1,
+  username: 'admin',
+  role: 'admin' as const,
+  createdAt: '2026-01-01T00:00:00Z',
+}
+export const viewer = {
+  id: 2,
+  username: 'viewer',
+  role: 'viewer' as const,
+  createdAt: '2026-01-02T00:00:00Z',
+}
 
 /** Mounts the whole app on a memory router at `path`. */
 export async function mountApp(path: string) {

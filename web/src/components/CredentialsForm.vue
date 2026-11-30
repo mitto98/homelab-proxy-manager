@@ -29,7 +29,7 @@ const schema = toTypedSchema(
     : credentials,
 )
 
-const { handleSubmit, setFieldError } = useForm({ validationSchema: schema })
+const { handleSubmit, isSubmitting, setFieldError } = useForm({ validationSchema: schema })
 const auth = useAuthStore()
 const qc = useQueryClient()
 const formError = ref('')
@@ -57,6 +57,8 @@ const mutation = useMutation({
   },
 })
 
+// isSubmitting covers the async validation before the mutation starts; without
+// it a second submit during that window validates the fields as they are by then.
 const onSubmit = handleSubmit((values) => {
   formError.value = ''
   mutation.mutate({ username: values.username, password: values.password })
@@ -97,7 +99,7 @@ const onSubmit = handleSubmit((values) => {
       </FormItem>
     </FormField>
     <p v-if="formError" role="alert" class="text-destructive text-sm">{{ formError }}</p>
-    <Button type="submit" :disabled="mutation.isPending.value">
+    <Button type="submit" :disabled="isSubmitting || mutation.isPending.value">
       {{ mode === 'setup' ? 'Create admin' : 'Sign in' }}
     </Button>
   </form>

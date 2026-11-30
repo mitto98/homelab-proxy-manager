@@ -36,7 +36,7 @@ const props = defineProps<{ host: Host | null }>()
 // with unsaved input (Esc, overlay) is the sheet's business; it asks first.
 const emit = defineEmits<{ close: [] }>()
 
-const { handleSubmit, setFieldError, setFieldValue, meta, values } = useForm({
+const { handleSubmit, isSubmitting, setFieldError, setFieldValue, meta, values } = useForm({
   validationSchema: toTypedSchema(hostFormSchema),
   initialValues: hostToFormValues(props.host),
   // The skip-verify switch is only rendered for https. Without this, unmounting
@@ -47,7 +47,11 @@ const { handleSubmit, setFieldError, setFieldValue, meta, values } = useForm({
 const create = useCreateHost()
 const update = useUpdateHost()
 const remove = useDeleteHost()
-const saving = computed(() => create.isPending.value || update.isPending.value)
+// isSubmitting covers the async validation before the mutation starts, so a
+// second Save in that window cannot validate fields edited since the first.
+const saving = computed(
+  () => isSubmitting.value || create.isPending.value || update.isPending.value,
+)
 const busy = computed(() => saving.value || remove.isPending.value)
 
 // Save needs something to save: vee-validate compares against the initial

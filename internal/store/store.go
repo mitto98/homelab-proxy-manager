@@ -139,6 +139,25 @@ func (s *Store) CreateFirstUser(ctx context.Context, username, passwordHash stri
 	return User{ID: id, Username: username, PasswordHash: passwordHash, Role: "admin"}, nil
 }
 
+// CreateUser adds a user with the given role ("admin" or "viewer"; the database
+// rejects anything else). It returns ErrConflict when the username is taken.
+func (s *Store) CreateUser(ctx context.Context, username, passwordHash, role string) (User, error) {
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)`,
+		username, passwordHash, role)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return User{}, ErrConflict
+		}
+		return User{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return User{}, err
+	}
+	return User{ID: id, Username: username, PasswordHash: passwordHash, Role: role}, nil
+}
+
 // UserByUsername looks a user up by login name (case-insensitive).
 func (s *Store) UserByUsername(ctx context.Context, username string) (User, error) {
 	var u User

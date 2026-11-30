@@ -19,6 +19,13 @@ export const hostFormSchema = z.object({
     .max(65535, 'The port must be between 1 and 65535'),
   upstreamSkipTlsVerify: z.boolean(),
   enabled: z.boolean(),
+  // The certificate: an ACME resolver id, or null for plain HTTP. The options
+  // below only mean something with a certificate; the form keeps them off
+  // without one and the server refuses them (see internal/model/host.go).
+  acmeResolverId: z.number().int().nullable(),
+  forceHttps: z.boolean(),
+  hstsEnabled: z.boolean(),
+  hstsIncludeSubdomains: z.boolean(),
 })
 
 export type HostFormValues = z.output<typeof hostFormSchema>
@@ -31,6 +38,10 @@ export const hostFormFields = [
   'upstreamPort',
   'upstreamSkipTlsVerify',
   'enabled',
+  'acmeResolverId',
+  'forceHttps',
+  'hstsEnabled',
+  'hstsIncludeSubdomains',
 ] as const
 export type HostFormField = (typeof hostFormFields)[number]
 
@@ -42,6 +53,10 @@ export const newHostValues: HostFormValues = {
   upstreamPort: 80,
   upstreamSkipTlsVerify: false,
   enabled: true,
+  acmeResolverId: null,
+  forceHttps: false,
+  hstsEnabled: false,
+  hstsIncludeSubdomains: false,
 }
 
 export function hostToFormValues(host: Host | null): HostFormValues {
@@ -53,10 +68,15 @@ export function hostToFormValues(host: Host | null): HostFormValues {
     upstreamPort: host.upstreamPort,
     upstreamSkipTlsVerify: host.upstreamSkipTlsVerify,
     enabled: host.enabled,
+    acmeResolverId: host.acmeResolverId,
+    forceHttps: host.forceHttps,
+    hstsEnabled: host.hstsEnabled,
+    hstsIncludeSubdomains: host.hstsIncludeSubdomains,
   }
 }
 
 export function formValuesToInput(v: HostFormValues): HostInput {
+  const hasCertificate = v.acmeResolverId !== null
   return {
     domains: v.domains,
     upstreamScheme: v.upstreamScheme,
@@ -65,5 +85,12 @@ export function formValuesToInput(v: HostFormValues): HostInput {
     // Only meaningful for https; the server clears it for http as well.
     upstreamSkipTlsVerify: v.upstreamScheme === 'https' && v.upstreamSkipTlsVerify,
     enabled: v.enabled,
+    acmeResolverId: v.acmeResolverId,
+    // Never send an option the certificate does not allow, even if the form
+    // somehow held one: the server would answer 400 for something the user
+    // cannot see.
+    forceHttps: hasCertificate && v.forceHttps,
+    hstsEnabled: hasCertificate && v.hstsEnabled,
+    hstsIncludeSubdomains: hasCertificate && v.hstsEnabled && v.hstsIncludeSubdomains,
   }
 }

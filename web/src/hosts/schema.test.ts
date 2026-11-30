@@ -15,6 +15,10 @@ const valid: HostFormValues = {
   upstreamPort: 8080,
   upstreamSkipTlsVerify: false,
   enabled: true,
+  acmeResolverId: null,
+  forceHttps: false,
+  hstsEnabled: false,
+  hstsIncludeSubdomains: false,
 }
 const messages = (v: unknown) => {
   const r = hostFormSchema.safeParse(v)
@@ -88,5 +92,49 @@ describe('form values', () => {
       formValuesToInput({ ...valid, upstreamScheme: 'https', upstreamSkipTlsVerify: true })
         .upstreamSkipTlsVerify,
     ).toBe(true)
+  })
+})
+
+describe('HTTPS options in the request', () => {
+  const secure = {
+    ...valid,
+    acmeResolverId: 3,
+    forceHttps: true,
+    hstsEnabled: true,
+    hstsIncludeSubdomains: true,
+  }
+
+  it('sends the certificate and every option when there is one', () => {
+    expect(formValuesToInput(secure)).toMatchObject({
+      acmeResolverId: 3,
+      forceHttps: true,
+      hstsEnabled: true,
+      hstsIncludeSubdomains: true,
+    })
+  })
+
+  it('never sends an option without a certificate or subdomains without HSTS', () => {
+    expect(formValuesToInput({ ...secure, acmeResolverId: null })).toMatchObject({
+      acmeResolverId: null,
+      forceHttps: false,
+      hstsEnabled: false,
+      hstsIncludeSubdomains: false,
+    })
+    expect(formValuesToInput({ ...secure, hstsEnabled: false })).toMatchObject({
+      hstsEnabled: false,
+      hstsIncludeSubdomains: false,
+    })
+  })
+
+  it('copies the HTTPS options of an existing host', () => {
+    expect(
+      hostToFormValues(host({ id: 1, acmeResolverId: 4, forceHttps: true, hstsEnabled: true })),
+    ).toMatchObject({ acmeResolverId: 4, forceHttps: true, hstsEnabled: true })
+  })
+
+  it('accepts a resolver id or null and refuses anything else', () => {
+    expect(messages(secure)).toEqual([])
+    expect(messages({ ...valid, acmeResolverId: 'x' })).toHaveLength(1)
+    expect(messages({ ...valid, acmeResolverId: undefined })).toHaveLength(1)
   })
 })

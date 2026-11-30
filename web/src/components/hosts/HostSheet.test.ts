@@ -1,11 +1,48 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { DOMWrapper, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import HostSheet from './HostSheet.vue'
-import type { Host } from '@/api/client'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import type { AcmeResolver, Host } from '@/api/client'
 import { createQueryClient } from '@/query'
-import { json, mockApi, settle } from '@/test/helpers'
+import { json, mockApi as baseMockApi, settle } from '@/test/helpers'
 import { host } from '@/test/hosts'
+
+const resolvers: AcmeResolver[] = [
+  {
+    id: 1,
+    name: 'production',
+    email: 'admin@example.com',
+    challenge: 'http',
+    useStaging: false,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  },
+  {
+    id: 2,
+    name: 'testing',
+    email: 'admin@example.com',
+    challenge: 'tls',
+    useStaging: true,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  },
+]
+
+// The form always loads the resolver list; tests that are about something else
+// neither see that request in `calls` nor have to mock it.
+let resolverList = resolvers
+const mockApi = (routes: Parameters<typeof baseMockApi>[0]) =>
+  baseMockApi(
+    { 'GET /api/acme-resolvers': () => json(200, resolverList), ...routes },
+    {
+      quiet: ['GET /api/acme-resolvers'],
+    },
+  )
+beforeEach(() => {
+  resolverList = resolvers
+  mockApi({})
+})
 
 // The sheet and the dialogs render in portals, so look in the whole document.
 const dom = (sel: string) => {
@@ -41,7 +78,14 @@ function mountSheet(h: Host | null = null) {
   return mount(HostSheet, {
     props: { open: true, host: h },
     attachTo: document.body,
-    global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
+    global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }], testRouter()] },
+  })
+}
+// The "no resolver yet" hint links to the Certificates page.
+function testRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/certificates', component: { template: '<div />' } }],
   })
 }
 async function open(h: Host | null = null) {
@@ -107,6 +151,7 @@ describe('opening', () => {
     const sections = [...document.body.querySelectorAll('section')]
     expect(sections.map((s) => s.querySelector('h3')?.textContent)).toEqual([
       'Details',
+      'SSL',
       'What will happen',
     ])
     for (const s of sections) expect(s.className).toContain('border')
@@ -269,6 +314,10 @@ describe('requests', () => {
       upstreamPort: 80,
       upstreamSkipTlsVerify: false,
       enabled: true,
+      acmeResolverId: null,
+      forceHttps: false,
+      hstsEnabled: false,
+      hstsIncludeSubdomains: false,
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -289,6 +338,10 @@ describe('requests', () => {
       upstreamPort: 9000,
       upstreamSkipTlsVerify: false,
       enabled: false,
+      acmeResolverId: null,
+      forceHttps: false,
+      hstsEnabled: false,
+      hstsIncludeSubdomains: false,
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -529,5 +582,143 @@ describe('what will happen', () => {
       'Once enabled, requests for app.example.com and www.example.com will be forwarded to https://192.168.1.20:8080',
       'Certificate errors from this upstream are ignored',
     ])
+  })
+})
+
+describe('SSL section', () => {
+  const certificate = () => byLabel('Certificate').element as HTMLSelectElement
+  const on = (label: string) => byLabel(label).attributes('aria-checked') === 'true'
+  const disabled = (label: string) => byLabel(label).attributes('disabled') !== undefined
+  const summary = () => dom('[data-testid=summary]').text()
+  async function pick(value: string) {
+    await byLabel('Certificate').setValue(value)
+    await settle()
+  }
+
+  it('offers None and the resolvers with name and challenge', async () => {
+    await open()
+    expect([...certificate().options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+      ['', 'None'],
+      ['1', 'production (HTTP-01)'],
+      ['2', 'testing (TLS-ALPN-01, staging)'],
+    ])
+    expect(certificate().value).toBe('')
+    expect(text()).not.toContain('There is no ACME resolver yet')
+  })
+
+  it('keeps the three options off and disabled until a certificate is chosen', async () => {
+    await open()
+    for (const label of ['Force HTTPS', 'HSTS', 'Include subdomains']) {
+      expect(disabled(label), label).toBe(true)
+      expect(on(label), label).toBe(false)
+    }
+    expect(text()).toContain('Force HTTPS and HSTS need a certificate')
+    await pick('1')
+    expect(disabled('Force HTTPS')).toBe(false)
+    expect(disabled('HSTS')).toBe(false)
+    // Subdomains also wait for HSTS.
+    expect(disabled('Include subdomains')).toBe(true)
+    await byLabel('HSTS').trigger('click')
+    await settle()
+    expect(disabled('Include subdomains')).toBe(false)
+  })
+
+  it('clears every option when the certificate is set back to None', async () => {
+    await open(
+      host({
+        id: 7,
+        acmeResolverId: 1,
+        forceHttps: true,
+        hstsEnabled: true,
+        hstsIncludeSubdomains: true,
+      }),
+    )
+    expect(certificate().value).toBe('1')
+    expect(['Force HTTPS', 'HSTS', 'Include subdomains'].map(on)).toEqual([true, true, true])
+    await pick('')
+    expect(['Force HTTPS', 'HSTS', 'Include subdomains'].map(on)).toEqual([false, false, false])
+    expect(['Force HTTPS', 'HSTS', 'Include subdomains'].map(disabled)).toEqual([true, true, true])
+  })
+
+  it('turning HSTS off turns subdomains off', async () => {
+    await open(host({ id: 7, acmeResolverId: 1, hstsEnabled: true, hstsIncludeSubdomains: true }))
+    await byLabel('HSTS').trigger('click')
+    await settle()
+    expect(on('HSTS')).toBe(false)
+    expect(on('Include subdomains')).toBe(false)
+  })
+
+  it('shows a hint with a link to the Certificates page when there are no resolvers', async () => {
+    resolverList = []
+    await open()
+    const hint = dom('[data-testid=no-resolvers]')
+    expect(hint.text()).toContain('There is no ACME resolver yet')
+    expect(hint.get('a').attributes('href')).toBe('/certificates')
+    expect([...certificate().options].map((o) => o.value)).toEqual([''])
+  })
+
+  it('updates the summary live', async () => {
+    await open(created)
+    expect(summary()).not.toContain('certificate')
+    await pick('2')
+    expect(summary()).toContain("A certificate is issued by testing (Let's Encrypt staging)")
+    expect(summary()).toContain('Requests on HTTP are still forwarded')
+    await byLabel('Force HTTPS').trigger('click')
+    await byLabel('HSTS').trigger('click')
+    await settle()
+    await byLabel('Include subdomains').trigger('click')
+    await settle()
+    expect(summary()).toContain('Requests on HTTP are redirected to HTTPS')
+    expect(summary()).toContain(
+      'Browsers are told to use HTTPS only for one year, including subdomains',
+    )
+  })
+
+  it('saves the certificate and options with the exact payload', async () => {
+    const { calls } = mockApi({ 'PUT /api/hosts/7': () => json(200, created) })
+    await open(created)
+    await pick('1')
+    await byLabel('Force HTTPS').trigger('click')
+    await byLabel('HSTS').trigger('click')
+    await settle()
+    await button('Save').trigger('click')
+    await settle()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.body).toEqual({
+      domains: ['app.example.com'],
+      upstreamScheme: 'http',
+      upstreamHost: '192.168.1.20',
+      upstreamPort: 8080,
+      upstreamSkipTlsVerify: false,
+      enabled: true,
+      acmeResolverId: 1,
+      forceHttps: true,
+      hstsEnabled: true,
+      hstsIncludeSubdomains: false,
+    })
+  })
+
+  it('shows a 400 about the resolver on the certificate select', async () => {
+    mockApi({
+      'PUT /api/hosts/7': () =>
+        json(400, { error: 'certificate resolver 1 does not exist', field: 'acmeResolverId' }),
+    })
+    await open(created)
+    await pick('1')
+    await button('Save').trigger('click')
+    await settle()
+    const id = byLabel('Certificate').attributes('aria-describedby') ?? ''
+    const message = id
+      .split(' ')
+      .map((i) => document.getElementById(i)?.textContent?.trim() ?? '')
+      .join(' ')
+    expect(message).toContain('certificate resolver 1 does not exist')
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('keeps a host whose resolver is not in the list selected', async () => {
+    resolverList = []
+    await open(host({ id: 7, acmeResolverId: 9 }))
+    expect(certificate().value).toBe('9')
   })
 })

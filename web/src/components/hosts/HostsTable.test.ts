@@ -95,4 +95,21 @@ describe('HostsTable', () => {
     expect(w.text()).toContain('No proxy hosts yet')
     expect(w.text()).toContain('Add Proxy Host')
   })
+
+  it('marks only the hosts that have a certificate with a TLS indicator', () => {
+    const w = mountTable([
+      host({ id: 1 }),
+      host({ id: 2, domains: ['b.example.com'], acmeResolverId: 1 }),
+      host({ id: 3, domains: ['c.example.com'], acmeResolverId: 1, forceHttps: true }),
+    ])
+    const [plain, tls, forced] = w.findAll('tbody tr')
+    expect(plain!.find('[data-testid=tls-indicator]').exists()).toBe(false)
+    expect(tls!.get('[data-testid=tls-indicator]').text()).toBe('TLS')
+    expect(tls!.get('[data-testid=tls-indicator]').attributes('title')).toBe(
+      'HTTPS with a certificate',
+    )
+    expect(forced!.get('[data-testid=tls-indicator]').attributes('title')).toContain(
+      'HTTP is redirected',
+    )
+  })
 })

@@ -24,9 +24,11 @@ export const json = (status: number, body?: unknown) =>
 
 /**
  * Replaces fetch with a fake API. Routes are keyed "METHOD /api/path"; a
- * request with no route fails the test loudly with a 500.
+ * request with no route fails the test loudly with a 500. Routes listed in
+ * `quiet` are answered but not recorded in `calls`, for background reads (such
+ * as the resolver list a form loads) that a test is not about.
  */
-export function mockApi(routes: Record<string, Handler>) {
+export function mockApi(routes: Record<string, Handler>, opts: { quiet?: string[] } = {}) {
   const calls: Recorded[] = []
   const fetchMock = vi.fn(async (input: Request) => {
     const url = new URL(input.url, 'http://localhost')
@@ -37,8 +39,9 @@ export function mockApi(routes: Record<string, Handler>) {
       contentType: input.headers.get('content-type'),
       body: text ? JSON.parse(text) : undefined,
     }
-    calls.push(rec)
-    const handler = routes[`${rec.method} ${rec.path}`]
+    const key = `${rec.method} ${rec.path}`
+    if (!opts.quiet?.includes(key)) calls.push(rec)
+    const handler = routes[key]
     return handler ? handler(rec) : json(500, { error: `no mock for ${rec.method} ${rec.path}` })
   })
   vi.stubGlobal('fetch', fetchMock)

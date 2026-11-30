@@ -2,6 +2,9 @@
 import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { challengeLabel } from '@/acme/schema'
+import { useResolversQuery } from '@/acme/queries'
 import { ApiError, type Host } from '@/api/client'
 import FormSection from '@/components/FormSection.vue'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
@@ -57,7 +60,23 @@ const busy = computed(() => saving.value || remove.isPending.value)
 // Save needs something to save: vee-validate compares against the initial
 // values, so reverting every change makes the form clean again.
 const dirty = computed(() => meta.value.dirty)
-const summary = computed(() => describeHost(values))
+// The resolvers fill the certificate select and name the authority in the
+// summary. They share a query key with the Certificates page, so a change
+// there shows up here.
+const resolversQuery = useResolversQuery()
+const resolvers = computed(() => resolversQuery.data.value ?? [])
+const noResolvers = computed(() => resolversQuery.isSuccess.value && resolvers.value.length === 0)
+const summary = computed(() => describeHost(values, resolvers.value))
+const hasCertificate = computed(() => values.acmeResolverId != null)
+// A host may refer to a resolver the list does not (yet) contain, for example
+// while it loads; keep the select showing it instead of silently showing "None".
+const unlistedResolverId = computed(() => {
+  const id = values.acmeResolverId
+  return id != null && !resolvers.value.some((r) => r.id === id) ? id : null
+})
+function resolverLabel(r: { name: string; challenge: 'http' | 'tls'; useStaging: boolean }) {
+  return `${r.name} (${challengeLabel(r.challenge)}${r.useStaging ? ', staging' : ''})`
+}
 const formError = ref('')
 const confirmDelete = ref(false)
 
@@ -98,6 +117,22 @@ function setScheme(value: unknown) {
   setFieldValue('upstreamScheme', value as 'http' | 'https')
   // Skipping verification only means something for https.
   if (value === 'http') setFieldValue('upstreamSkipTlsVerify', false)
+}
+
+function setResolver(value: unknown) {
+  const id = value === '' || value == null ? null : Number(value)
+  setFieldValue('acmeResolverId', id)
+  // Without a certificate there is no HTTPS to force or pin.
+  if (id === null) {
+    setFieldValue('forceHttps', false)
+    setFieldValue('hstsEnabled', false)
+    setFieldValue('hstsIncludeSubdomains', false)
+  }
+}
+
+function setHsts(on: boolean) {
+  setFieldValue('hstsEnabled', on)
+  if (!on) setFieldValue('hstsIncludeSubdomains', false)
 }
 
 defineExpose({ dirty })
@@ -195,7 +230,89 @@ defineExpose({ dirty })
         </FormField>
       </FormSection>
 
-      <!-- [3.2] adds an SSL FormSection here and [5.3] an Access one. -->
+      <FormSection
+        title="SSL"
+        description="Serve this host over HTTPS with a certificate that is issued and renewed automatically."
+      >
+        <FormField v-slot="{ value }" name="acmeResolverId">
+          <FormItem>
+            <FormLabel>Certificate</FormLabel>
+            <FormControl>
+              <NativeSelect
+                :model-value="value == null ? '' : String(value)"
+                class="w-full"
+                @update:model-value="setResolver"
+              >
+                <NativeSelectOption value="">None</NativeSelectOption>
+                <NativeSelectOption v-for="r in resolvers" :key="r.id" :value="String(r.id)">
+                  {{ resolverLabel(r) }}
+                </NativeSelectOption>
+                <NativeSelectOption
+                  v-if="unlistedResolverId !== null"
+                  :value="String(unlistedResolverId)"
+                >
+                  Resolver {{ unlistedResolverId }}
+                </NativeSelectOption>
+              </NativeSelect>
+            </FormControl>
+            <p v-if="noResolvers" class="text-muted-foreground text-sm" data-testid="no-resolvers">
+              There is no ACME resolver yet.
+              <RouterLink to="/certificates" class="text-foreground underline underline-offset-2">
+                Create one on the Certificates page
+              </RouterLink>
+              to serve this host over HTTPS.
+            </p>
+            <FormMessage />
+          </FormItem>
+        </FormField>
+
+        <FormField v-slot="{ value, handleChange }" name="forceHttps">
+          <FormItem class="flex items-center gap-3">
+            <FormControl>
+              <Switch
+                :model-value="value"
+                :disabled="!hasCertificate"
+                @update:model-value="handleChange"
+              />
+            </FormControl>
+            <FormLabel>Force HTTPS</FormLabel>
+          </FormItem>
+          <FormMessage />
+        </FormField>
+
+        <FormField v-slot="{ value }" name="hstsEnabled">
+          <FormItem class="flex items-center gap-3">
+            <FormControl>
+              <Switch
+                :model-value="value"
+                :disabled="!hasCertificate"
+                @update:model-value="setHsts"
+              />
+            </FormControl>
+            <FormLabel>HSTS</FormLabel>
+          </FormItem>
+          <FormMessage />
+        </FormField>
+
+        <FormField v-slot="{ value, handleChange }" name="hstsIncludeSubdomains">
+          <FormItem class="flex items-center gap-3">
+            <FormControl>
+              <Switch
+                :model-value="value"
+                :disabled="!hasCertificate || !values.hstsEnabled"
+                @update:model-value="handleChange"
+              />
+            </FormControl>
+            <FormLabel>Include subdomains</FormLabel>
+          </FormItem>
+          <FormMessage />
+        </FormField>
+        <p v-if="!hasCertificate" class="text-muted-foreground text-sm">
+          Force HTTPS and HSTS need a certificate.
+        </p>
+      </FormSection>
+
+      <!-- [5.3] adds an Access FormSection here. -->
 
       <FormSection
         title="What will happen"

@@ -8,6 +8,7 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/vue-table'
+import { LockIcon } from '@lucide/vue'
 import { computed, h, ref } from 'vue'
 import type { Host } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +43,21 @@ const columns = columnHelper.columns([
       const [first, ...more] = row.original.domains
       return h('div', { class: 'flex items-center gap-2' }, [
         h('span', { class: 'font-medium' }, first),
+        row.original.acmeResolverId != null
+          ? h(
+              Badge,
+              {
+                variant: 'outline',
+                'data-testid': 'tls-indicator',
+                title: row.original.forceHttps
+                  ? 'HTTPS with a certificate; HTTP is redirected'
+                  : 'HTTPS with a certificate',
+                class:
+                  'border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-emerald-400',
+              },
+              () => [h(LockIcon, { class: 'size-3', 'aria-hidden': 'true' }), 'TLS'],
+            )
+          : null,
         more.length > 0
           ? h(
               Badge,

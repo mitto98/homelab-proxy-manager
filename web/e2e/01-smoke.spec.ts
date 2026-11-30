@@ -27,6 +27,7 @@ test('first-run setup, sign out, sign in, deep link', async ({ page }) => {
   await expect(page.getByTestId('user-name')).toHaveText(username)
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([
     'Proxy Hosts',
+    'Certificates',
   ])
 
   // A deep link reload goes through the SPA fallback and the session survives.

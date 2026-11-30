@@ -6,6 +6,19 @@ export type Credentials = components['schemas']['Credentials']
 export type Status = components['schemas']['Status']
 export type Host = components['schemas']['Host']
 export type HostInput = components['schemas']['HostInput']
+export type AcmeResolver = components['schemas']['AcmeResolver']
+export type AcmeResolverInput = components['schemas']['AcmeResolverInput']
+export type Settings = components['schemas']['Settings']
+export type SettingsInput = components['schemas']['SettingsInput']
+
+/** A mutation's result plus whether the server restarted Traefik to apply it. */
+export interface Applied<T> {
+  data: T
+  traefikRestarted: boolean
+}
+
+/** The domains a refused resolver deletion lists (the body of its 409). */
+export type ResolverInUse = components['schemas']['ResolverInUse']
 
 /** An error answer from the API (`{error, field?}`), or a failure to get one. */
 export class ApiError extends Error {
@@ -14,6 +27,8 @@ export class ApiError extends Error {
     message: string,
     /** The request field a validation error is about, when the server names one. */
     readonly field?: string,
+    /** For a refused resolver deletion: the domains of the hosts that use it. */
+    readonly domains?: string[],
   ) {
     super(message)
     this.name = 'ApiError'
@@ -49,6 +64,16 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
   async function run<T>(
     call: Promise<{ data?: T; error?: unknown; response: Response }>,
   ): Promise<T> {
+    return (await runApplied(call)).data
+  }
+
+  /**
+   * Like run, for mutations: also reports the X-Traefik-Restarted response
+   * header, which the server sends on every successful mutation.
+   */
+  async function runApplied<T>(
+    call: Promise<{ data?: T; error?: unknown; response: Response }>,
+  ): Promise<Applied<T>> {
     let result
     try {
       result = await call
@@ -56,14 +81,19 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       throw new ApiError(0, 'Could not reach the server')
     }
     if (result.error !== undefined) {
-      const e = result.error as Partial<components['schemas']['Error']> | undefined
+      const e = result.error as
+        (Partial<components['schemas']['Error']> & { domains?: unknown }) | undefined
       throw new ApiError(
         result.response.status,
         typeof e?.error === 'string' ? e.error : `Unexpected response (${result.response.status})`,
         e?.field,
+        Array.isArray(e?.domains) ? e.domains.map(String) : undefined,
       )
     }
-    return result.data as T
+    return {
+      data: result.data as T,
+      traefikRestarted: result.response.headers.get('X-Traefik-Restarted') === 'true',
+    }
   }
 
   return {
@@ -85,6 +115,15 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     updateHost: (id: number, body: HostInput) =>
       run(client.PUT('/hosts/{id}', { params: { path: { id } }, body })),
     deleteHost: (id: number) => run(client.DELETE('/hosts/{id}', { params: { path: { id } } })),
+    listResolvers: () => run(client.GET('/acme-resolvers')),
+    createResolver: (body: AcmeResolverInput) =>
+      runApplied(client.POST('/acme-resolvers', { body })),
+    updateResolver: (id: number, body: AcmeResolverInput) =>
+      runApplied(client.PUT('/acme-resolvers/{id}', { params: { path: { id } }, body })),
+    deleteResolver: (id: number) =>
+      runApplied(client.DELETE('/acme-resolvers/{id}', { params: { path: { id } } })),
+    getSettings: () => run(client.GET('/settings')),
+    updateSettings: (body: SettingsInput) => runApplied(client.PUT('/settings', { body })),
   }
 }
 

@@ -44,6 +44,12 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
             component: () => import('@/pages/HostsPage.vue'),
             meta: { title: 'Proxy Hosts' },
           },
+          {
+            path: 'certificates',
+            name: 'certificates',
+            component: () => import('@/pages/CertificatesPage.vue'),
+            meta: { title: 'Certificates' },
+          },
         ],
       },
       // The polished 404 page is slice [6.4]; until then unknown paths go home.

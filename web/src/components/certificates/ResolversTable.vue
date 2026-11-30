@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import type { AcmeResolver } from '@/api/client'
+import { challengeLabel } from '@/acme/schema'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+defineProps<{ resolvers: AcmeResolver[]; defaultId: number | null }>()
+const emit = defineEmits<{ add: []; edit: [resolver: AcmeResolver] }>()
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex items-center justify-end">
+      <Button @click="emit('add')">Add ACME Resolver</Button>
+    </div>
+    <div class="overflow-hidden rounded-lg border">
+      <Table>
+        <TableHeader class="bg-muted/50">
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Email</TableHead>
+            <TableHead>Challenge</TableHead>
+            <TableHead>Authority</TableHead>
+            <TableHead><span class="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow v-for="r in resolvers" :key="r.id" :data-testid="`resolver-row-${r.id}`">
+            <TableCell>
+              <div class="flex items-center gap-2">
+                <span class="font-medium">{{ r.name }}</span>
+                <Badge v-if="r.id === defaultId" variant="secondary">default</Badge>
+              </div>
+            </TableCell>
+            <TableCell>{{ r.email }}</TableCell>
+            <TableCell>{{ challengeLabel(r.challenge) }}</TableCell>
+            <TableCell>
+              <Badge
+                v-if="r.useStaging"
+                variant="outline"
+                class="border-amber-600/40 text-amber-700 dark:text-amber-400"
+              >
+                staging
+              </Badge>
+              <span v-else>Let's Encrypt</span>
+            </TableCell>
+            <TableCell class="text-right">
+              <Button
+                variant="ghost"
+                size="sm"
+                :aria-label="`Edit ${r.name}`"
+                @click="emit('edit', r)"
+              >
+                Edit
+              </Button>
+            </TableCell>
+          </TableRow>
+          <TableRow v-if="resolvers.length === 0">
+            <TableCell :colspan="5" class="text-muted-foreground h-24 text-center">
+              No ACME resolvers yet
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </div>
+  </div>
+</template>

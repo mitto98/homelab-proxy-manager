@@ -1,19 +1,29 @@
 <script setup lang="ts">
 import { Monitor, Moon, Sun, LogOut } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import type { Component } from 'vue'
+import { watch, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '@/api/client'
+import NoticeBanner from '@/components/NoticeBanner.vue'
 import { Button } from '@/components/ui/button'
 import { navItems } from '@/nav'
 import { useAuthStore } from '@/stores/auth'
+import { useNoticesStore } from '@/stores/notices'
 import { usePreferencesStore, type ThemeMode } from '@/stores/preferences'
 
 const auth = useAuthStore()
 const prefs = usePreferencesStore()
+const notices = useNoticesStore()
 const route = useRoute()
 const router = useRouter()
 const qc = useQueryClient()
+
+// A notice is about the change just made on the page; it does not follow the
+// user to another page.
+watch(
+  () => route.path,
+  () => notices.dismiss(),
+)
 
 const themes: { mode: ThemeMode; label: string; icon: Component }[] = [
   { mode: 'system', label: 'System theme', icon: Monitor },
@@ -83,6 +93,7 @@ const signOut = useMutation({
     </aside>
     <main class="flex-1 p-8">
       <h1 class="mb-6 text-2xl font-semibold">{{ route.meta.title }}</h1>
+      <NoticeBanner />
       <RouterView />
     </main>
   </div>

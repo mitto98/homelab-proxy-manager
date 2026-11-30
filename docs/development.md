@@ -40,7 +40,15 @@ compile error.
   then tries every operation in the contract without a session, as a viewer and
   as an admin, so a new route needs no test changes to be covered. Tests get a
   viewer with `store.CreateUser` and `store.CreateSession` (see `sessionFor`).
-- **Errors** have one shape, `{"error": "message"}`, on every status.
+- **Errors** have one shape, `{"error": "message"}`, on every status; validation
+  and conflict errors add `field`. The `409` of a refused resolver deletion is
+  `ResolverInUse`, which adds `domains`.
+- **`X-Traefik-Restarted`.** Every successful mutation declares and sends this
+  response header (`true` when the apply pipeline restarted Traefik), declared
+  once as `components/headers/TraefikRestarted`. A handler fills it from
+  `apply.Result.Restarted`; `TestMutationsDeclareTraefikRestartedHeader` fails
+  for a mutation that does not declare it. The frontend reads it in
+  `api/client.ts` (`runApplied`, which returns `{ data, traefikRestarted }`).
 - **State-changing requests** must send `Content-Type: application/json`, even
   without a body (for example logout). The server answers `415` otherwise.
 - Request bodies are limited to 1 MiB.
@@ -144,6 +152,31 @@ to add or edit one.
   (`keepValuesOnUnmount`): the skip-TLS-verify switch is only rendered for
   `https`, and dropping its value would make the schema reject the host.
 
+### The Certificates page
+
+`src/pages/CertificatesPage.vue` is a `Tabs` page (`components/ui/tabs`, copied
+from shadcn-vue like the other primitives). Later slices add tabs (issued and
+custom certificates); this one has Resolvers, `components/certificates/ResolversTab.vue`.
+
+- **Pieces.** `ResolversTable.vue` (plain table, "default" badge, "staging"
+  badge), `ResolverSheet.vue` and `ResolverForm.vue` (the same sheet and form
+  pattern as the hosts: three `FormSection`s, Details, Challenge and Certificate
+  authority; unsaved-changes marker; Save disabled until dirty; the discard and
+  delete `AlertDialog`s) and `DefaultsCard.vue` (default email and resolver, its
+  own small form that resets to the stored values when they change).
+- **Server data.** `acme/queries.ts` holds the queries (`['acme-resolvers']`,
+  `['settings']`) and the mutations. A resolver mutation refetches both,
+  because deleting the default resolver clears it on the server.
+- **Errors.** A `400` or `409` naming a field (`name`, `email`, `defaultAcmeEmail`)
+  shows on it. A `409` on delete keeps the form open, says the resolver is in
+  use and lists `ApiError.domains`, the hosts' domains from the response body.
+- **The restart notice.** Mutations read `X-Traefik-Restarted`; the result goes to
+  `stores/notices.ts`, and `components/NoticeBanner.vue` (in the app shell, above
+  the page) shows "Traefik restarted to apply TLS settings" with a dismiss
+  button. A later mutation that did not restart clears it, and so does
+  navigating to another page. Host mutations do not touch it. Slice 6.4 replaces
+  the banner with toasts; callers only use `show`, `dismiss` and `traefikRestarted`.
+
 ### `web/dist` and the placeholder
 
 `go build` needs at least one file under `web/dist` (`//go:embed all:dist`), so
@@ -163,7 +196,9 @@ database and run in name order: `01-smoke.spec.ts` covers first-run setup, the
 shell, a deep-link reload through the SPA fallback, sign out, sign in and the
 theme override; `02-hosts.spec.ts` signs in and creates, edits, searches and
 deletes Proxy Hosts, including a `409` for a taken domain and the discard
-confirmation. Add a spec with the next number prefix.
+confirmation; `03-certificates.spec.ts` creates, edits and deletes an ACME
+Resolver (server-side email and name errors, the restart notice, the defaults).
+Add a spec with the next number prefix.
 
 - Browser: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium
   (default `/opt/pw-browsers/chromium` when that exists). Otherwise install one
@@ -218,6 +253,18 @@ section 7) with the pure functions in `internal/render`.
   with `HPM_S6_SERVICE_DIR`). An unknown value stops the Panel at start. The `s6`
   controller is unit tested against a fake `s6-svc` on `PATH`
   (`internal/traefik/controller_test.go`).
+- `traefik.yml` holds the ACME resolvers (`certificatesResolvers`, one
+  `resolver-<id>` per resolver, `acme.json` in the data directory). Only a change
+  that alters those bytes restarts Traefik: a resolver's email, challenge or
+  staging flag does, a rename or a host change does not. The golden tests are
+  `static-*-resolver*.golden.yml` (including TLS-ALPN, `tlsChallenge: {}`);
+  `TestStaticIgnoresHosts` pins that hosts never reach `traefik.yml`.
+- A resolver in use cannot be deleted. Hosts get `acme_resolver_id` in slice 3.2;
+  until then `Tx.HostsUsingResolver` looks the column up in `pragma_table_info`
+  and answers "none" when it is missing, so the `409` path works the moment the
+  column exists. `TestDeleteResolverInUse` adds an equivalent column itself and
+  exercises the real query. The 3.2 migration must reference `acme_resolvers (id)`
+  without `ON DELETE CASCADE` or `SET NULL`.
 - To try the output with a real Traefik, run the Panel and point Traefik at the
   file: `traefik --configFile=data/traefik.yml`.
 - Renderer golden files live in `internal/render/testdata`. After an intended

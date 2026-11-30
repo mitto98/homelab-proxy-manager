@@ -102,7 +102,7 @@ The first user is created by the first-run setup flow and is an admin. (Whether 
 
 **host_domains**: `id`, `host_id`, `domain` with a unique constraint across all hosts, so a domain can never be both proxied and redirected or belong to two hosts. A domain may start with `*.` (see section 7.5).
 
-**acme_resolvers**: `id`, `name`, `email`, `challenge` (`http`, `tls` or `dns`), `use_staging`.
+**acme_resolvers**: `id`, `name` (unique ignoring case, at most 64 characters), `email`, `challenge` (`http` or `tls`; `dns` joins with stage 4 by widening the `CHECK`), `use_staging`, `created_at`, `updated_at`. A resolver that any host uses cannot be deleted: the store refuses with the hosts' domains (`409` in the API). `hosts.acme_resolver_id` must therefore reference it without a cascading `ON DELETE`; the store's check and the foreign key back each other up.
 
 **custom_certificates**: `id`, `name`, `domains`, `certificate_pem`, `encrypted_private_key`, `not_after`.
 
@@ -111,7 +111,7 @@ The first user is created by the first-run setup flow and is an admin. (Whether 
 **access_list_rules**: `id`, `access_list_id`, `cidr`. Allow-only, because Traefik has no deny-list middleware.
 An Access List that any host uses cannot be deleted.
 
-**settings**: one row (`id` is always 1, enforced by a `CHECK`), with typed columns, each stage adding its own by migration. Today: `http_port` (default 80), `https_port` (default 443) and `api_port` (default 8899), the loopback port of Traefik's API, all checked to 1..65535. 8899 and not Traefik's own 8080 because upstreams in a homelab often use 8080. Planned: default ACME email, default resolver, Panel listen port, DNS provider name and encrypted DNS credentials (see 7.6).
+**settings**: one row (`id` is always 1, enforced by a `CHECK`), with typed columns, each stage adding its own by migration. Today: `http_port` (default 80), `https_port` (default 443) and `api_port` (default 8899), the loopback port of Traefik's API, all checked to 1..65535. 8899 and not Traefik's own 8080 because upstreams in a homelab often use 8080. Stage 3 added `default_acme_email` (empty means none) and `default_resolver_id` (nullable, references `acme_resolvers(id)` with `ON DELETE SET NULL`, so deleting the default resolver clears it): conveniences for the UI that never change a generated file. Planned: Panel listen port, DNS provider name and encrypted DNS credentials (see 7.6).
 
 **Secrets at rest.** Custom certificate keys and DNS credentials are encrypted with AES-256-GCM by `internal/secrets`. Database columns hold the ciphertext string, never plaintext.
 
@@ -164,6 +164,8 @@ Every change to hosts, certificates, resolvers, Access Lists or settings goes th
 4. Commit.
 5. Write each file to a temporary name, then rename it into place.
 6. If the static config or env file content hash changed, call `TraefikController.Restart`.
+
+The pipeline reports whether it restarted Traefik (`apply.Result.Restarted`), and the API passes that on to the client on every successful mutation as the `X-Traefik-Restarted: true|false` response header (see section 8). A host change leaves `traefik.yml` byte-identical, so it reports `false`; changing a resolver's email, challenge or staging flag, or adding or deleting a resolver, reports `true`. Renaming a resolver alone reports `false`, because Traefik addresses resolvers as `resolver-<id>`, so nothing it reads changes. The default ACME email and default resolver never touch a generated file and report `false`.
 
 At Panel startup (`Applier.Start`) the pipeline renders everything once from the database, so a restored backup or hand-deleted or corrupted file is repaired automatically. A failure there is fatal: the Panel does not serve a state it cannot publish. Start restarts Traefik too if the static config on disk differs.
 
@@ -248,7 +250,7 @@ tls:
 Generated from `settings` and `acme_resolvers`:
 - Entrypoints `web` and `websecure` on the configured ports, plus the `traefik` entrypoint for the API, declared as `127.0.0.1:<api_port>`. Without that explicit address Traefik would serve its unauthenticated API on all interfaces. `api.insecure` is true and `api.dashboard` false.
 - `providers.file.directory` pointing at `dynamic/` with `watch: true`.
-- One `certificatesResolvers` entry per `acme_resolvers` row, named `resolver-<id>`, with `storage` set to `acme.json`, the challenge type, the email, and the staging CA when `use_staging` is set.
+- One `certificatesResolvers` entry per `acme_resolvers` row, named `resolver-<id>`, with `acme.storage` set to the absolute path of `acme.json` in the data directory (all resolvers share the file), `acme.email`, `acme.caServer` set to Let's Encrypt's staging directory (`https://acme-staging-v02.api.letsencrypt.org/directory`) only when `use_staging` is set, and exactly one challenge: `httpChallenge: {entryPoint: web}` for `http`, `tlsChallenge: {}` for `tls` (TLS-ALPN-01 names no entrypoint). The keys were verified against Traefik v3.7.19 (`docs/research/pebble-acme-ci.md`). With no resolvers the section is omitted, so the file is identical to the one written before resolvers existed. Rendering validation rejects a resolver without an email, with a relative storage path or without exactly one challenge, because Traefik refuses to start on the last.
 
 ### 7.5 Wildcard domains
 
@@ -281,13 +283,15 @@ All routes are under `/api` and defined in `api/openapi.yaml`.
 |---|---|
 | Setup and auth | `POST /setup` (only while no user exists), `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
 | Hosts | `GET/POST /hosts`, `GET/PUT/DELETE /hosts/{id}`, `GET /hosts/{id}/status` |
-| TLS | `/acme-resolvers`, `/custom-certificates` (CRUD), `GET /certificates/issued` (from `acme.json`) |
+| TLS | `/acme-resolvers` (CRUD), `/custom-certificates` (CRUD), `GET /certificates/issued` (from `acme.json`) |
 | Access Lists | `/access-lists` (CRUD, with their users and rules) |
 | Users | `/users` (CRUD, admin only) |
-| Settings | `GET/PUT /settings` |
+| Settings | `GET/PUT /settings` (stage 3: `defaultAcmeEmail`, `defaultResolverId` or `null`; the ports are not editable through the API yet) |
 | System | `GET /status` (Traefik reachable, version, warnings) |
 
-Errors share one JSON shape, `{"error": "message"}`, with an optional `field` naming the request field a validation error is about (for example `domains`). A domain already used by another host is a `409` that names the domain.
+Errors share one JSON shape, `{"error": "message"}`, with an optional `field` naming the request field a validation error is about (for example `domains`). A domain already used by another host is a `409` that names the domain, and so is a resolver name already taken (`field: name`). Refusing to delete a resolver that hosts use is a `409` whose body adds `domains`, the first domain of each such host.
+
+**`traefik_restarted`.** Every successful mutation, whatever it changes, answers with the response header `X-Traefik-Restarted: true` when the pipeline restarted Traefik and `false` otherwise. It is a header rather than a body field so resource schemas stay clean and later slices (DNS credentials, ports) get it for free; it is declared once in `components/headers` and `TestMutationsDeclareTraefikRestartedHeader` fails if a mutation forgets it. With the `none` controller the pipeline still reports `Restarted` (it means "the static config changed and the controller was asked"), so the UI notice works in development and in the e2e tests. The UI shows "Traefik restarted to apply TLS settings" when it is `true`.
 
 Authentication is local users with passwords, cookie sessions and a first-run admin setup. Roles are `admin` (everything) and `viewer` (read-only). Authorization is enforced in one middleware, not per handler. The contract drives it: every operation in `api/openapi.yaml` is either `x-public: true` (no session: status, setup, login, logout) or carries `security` plus `x-role: viewer|admin`, the minimum role (viewer < admin). Reads need `viewer`, writes need `admin`. The middleware answers `401` without a session and `403` (standard error shape) when the role is too low. A contract in which an operation lacks or contradicts these annotations is refused at startup and fails the test run, so a new route cannot be forgotten.
 
@@ -295,7 +299,7 @@ The Panel listens on its own port, default 81, and is not routed through Traefik
 
 ## 9. Frontend
 
-The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and talks to `/api` only. Server data lives in TanStack Query's cache. Pinia holds only the signed-in user and UI preferences. The theme follows the system setting with a manual toggle. The typed client is generated from the OpenAPI spec, so a mismatch between backend and frontend is a compile error. The sidebar shell (variant A of the prototype) lists only pages that exist, from one data array. The router guard sends users to `/setup` while no user exists and to `/login` when signed out. Tailwind is v4. See `docs/development.md` for the scripts, the dev server and the end-to-end test.
+The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and talks to `/api` only. Server data lives in TanStack Query's cache. Pinia holds only the signed-in user and UI preferences. The theme follows the system setting with a manual toggle. The typed client is generated from the OpenAPI spec, so a mismatch between backend and frontend is a compile error. The sidebar shell (variant A of the prototype) lists only pages that exist, from one data array. The router guard sends users to `/setup` while no user exists and to `/login` when signed out. Tailwind is v4. The Certificates page (`/certificates`) has tabs; stage 3 adds Resolvers, with the default email and resolver as a card above its table. A page-level notice, driven by the `X-Traefik-Restarted` header, appears above the page after a change that restarted Traefik, until it is dismissed or the user navigates; polished toasts are slice 6.4. See `docs/development.md` for the scripts, the dev server and the end-to-end test.
 
 ## 10. Packaging and release
 

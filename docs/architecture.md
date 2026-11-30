@@ -228,7 +228,7 @@ Rules:
 - Disabled hosts are left out of the file entirely.
 - A host without TLS gets only a `web` router.
 - An Access List renders an `ipAllowList` (only if it has rules) and a `basicAuth` middleware (only if it has users). Both must pass.
-- Redirection Hosts use a redirect middleware and Traefik's internal no-op service; the exact middleware (`redirectRegex` to preserve the path) is chosen at build time.
+- Redirection Hosts render one `redirectRegex` middleware and routers that point at Traefik's internal `noop@internal` service. Verified live against Traefik 3.7.19 (spike 5.4; tests in `internal/traefiktest/redirect_test.go`, findings in that package's `doc.go`). The exact shape and the validation rules are in "Redirection Host rendering" below.
 - Custom certificates are rendered into the dynamic file's `tls.certificates` section as **file paths**, one combined PEM file per certificate under `certs/` (see below). Verified live against Traefik 3.7.19 (spike 4.2; tests in `internal/traefiktest/certs_*_test.go`, findings in that package's `doc.go`). A router needs no `certResolver` for it: `tls: {}` is enough, and Traefik picks the certificate by SNI from every stored certificate, including a wildcard (`*.example.com` covers `a.example.com`, not `example.com` or `a.b.example.com`). A name no certificate covers gets Traefik's own default certificate (`CN=TRAEFIK DEFAULT CERT`).
 
 **Custom certificate rendering (decided by the spike).** Both forms work. Traefik's `certFile` and `keyFile` accept a path or the PEM text itself (`pkg/tls/certificate.go` `FileOrContent.Read`: a value that `os.Stat`s as a path is read from disk, anything else is taken as content), for the file provider as well. The Panel uses files:
@@ -244,6 +244,42 @@ tls:
 - The file name is `<id>-<first 8 hex of the sha256 of the file content>.pem`. Traefik reads the files only while it rebuilds the configuration, and only events inside `dynamic/` trigger that, so replacing a file under `certs/` changes nothing by itself. A new name changes the text of `panel.yml`, so the "write only if changed" rule of the pipeline writes it and the reload happens. The apply pipeline writes the new file first, then `panel.yml`, then deletes files no longer referenced (deleting is invisible to Traefik).
 - Why not inline: an inline PEM works and gives the simplest reload (one file, one atomic snapshot, nothing to clean up), but it puts the plaintext private key into `panel.yml`, which is mode 0640 and is the file people are most likely to paste into a bug report. Keys are encrypted at rest in the database (section 4); the plaintext copy Traefik needs should live in the one place that is 0600 and never displayed. Traefik does not leak inline keys itself (`/api/rawdata` has none, and its log excerpts only 16 characters from each end of a value it fails to parse), so inline remains the fallback if files ever become a problem; its YAML is a literal block scalar (`certFile: |` with the PEM indented below).
 - An invalid certificate does **not** freeze Traefik, unlike an invalid YAML file. The file is valid, so the whole new configuration is applied, but Traefik rebuilds its certificate store from scratch on every reload and skips what it cannot parse: the previous certificate of that name is gone and the name falls back to the default certificate. The only signal is one `ERR Unable to parse certificate ...` log line (`tls: private key does not match public key`, or `tls: failed to find any PEM data in certificate input` for garbage or a missing file); the API shows every router enabled, no router error and no certificate error. The Panel must therefore parse and match every certificate and key (`tls.X509KeyPair`) before it stores or renders them, and must never render one it could not parse.
+
+**Redirection Host rendering (decided by the spike).** Verified on Traefik 3.7.19 with real requests that are not followed. A Redirection Host `host-7` with domains `old.example` and `www.old.example`, target `https://new.example:8443/base/`, preserve path on, permanent (301):
+
+```yaml
+http:
+  routers:
+    host-7-http:
+      rule: Host(`old.example`) || Host(`www.old.example`)
+      entryPoints: [web]
+      service: noop@internal
+      middlewares: [host-7-redirect]
+    host-7-https:            # only when the host has TLS; same middleware
+      rule: Host(`old.example`) || Host(`www.old.example`)
+      entryPoints: [websecure]
+      service: noop@internal
+      middlewares: [host-7-redirect]
+      tls: {}                # or the resolver, as for a Proxy Host
+  middlewares:
+    host-7-redirect:
+      redirectRegex:
+        regex: '^https?://[^/]+(.*)$'
+        replacement: 'https://new.example:8443/base${1}'
+        permanent: true
+```
+
+With preserve path off the regex is `^https?://[^/]+.*$` and the replacement is the target itself (the path **and the query** of the request are dropped). `permanent: false` is omitted or false.
+
+- **Middleware**: `redirectRegex`. `redirectScheme` changes only scheme and port, never the host; the `headers` redirect options are deprecated and did not redirect. Traefik matches the regex against `scheme://host[:port]` plus the request URI and sends `Location` = the re-serialised result.
+- **Status**: `permanent: false` answers 302 to GET and 307 to other methods, `true` answers 301 and 308 (the method is kept). `redirect_status_code` is therefore validated as 301 or 302 only; the file provider ignores a `statusCode` key, so no other code can be had. Path preserved: path and query are kept byte for byte.
+- **Regex without user input**: the router rule already limits the host, so the regex never contains a domain, and nothing needs `regexp.QuoteMeta`; it accepts a Host header with a port or in capitals. A domain-anchored regex works with `QuoteMeta` but turns any request it does not cover into a silent 418. The renderer must never emit an empty regex (it matches everywhere and produces a garbage `Location`).
+- **Replacement escaping**: the target is placed inside a Go `regexp` replacement, where only `$` is special. Double it (`$` becomes `$$`); an unescaped `$name` silently disappears. Always write the group as `${1}`. Everything else (`+ ( ) ? & % \`) is literal. YAML quoting is the YAML library's job (the renderer marshals; it does not build text).
+- **Validation of `redirect_target`** (the rules that matter; each was observed to break otherwise): an absolute `http` or `https` URL of at most 2048 characters; no whitespace or control characters; a host that is a plain ASCII DNS name (internationalised names as punycode: Traefik percent-encodes Unicode hosts into an invalid `Location`); an optional port from 1 to 65535; no user info; **no fragment** (the request path would end up inside it); **no query** (it breaks path preservation; dropping the path would allow it but the rule is kept simple); valid percent-escapes (`url.Parse` must succeed, or the host answers 502 per request). The path is taken from `url.EscapedPath()`, which percent-encodes spaces, Unicode, quotes and braces. With preserve path, trailing `/` characters of the target path are trimmed (else `Location` has `//`); without it the target is used as given.
+- **Go templates in dynamic files**: the file provider executes `{{ ... }}` in every dynamic file (`{{ env "HOME" }}` returned the process environment; an invalid template froze all reloads). Encoding braces through `EscapedPath` keeps them out of the target, and the renderer must guarantee the same for every other user string it writes (a domain, an upstream host, a username), for example by rejecting `{{` in input.
+- **Service**: `noop@internal` loads, the router is `enabled`, and when nothing redirects it answers 418 with an empty body. A router without any service is `disabled` ("router has no service and no child routers") and its host answers 404.
+- **Loops**: Traefik skips a redirect to an identical URL (418), so a self-target does not spin, but it cannot detect a cycle between hosts. Validation rejects a target whose host equals one of the host's own domains (a wildcard covers its subdomains, not the apex) and should reject a cycle across Redirection Hosts.
+- **Invalid regex**: the middleware and every router using it become `disabled` with the regexp error in `/api/http/middlewares` and `/api/http/routers`; the host answers 404. This is not an invalid file, so nothing else freezes and later changes apply. The renderer compiles the regex (it is a constant, so this is a test) and the status poller shows the router error.
 
 ### 7.4 Static config
 
@@ -362,5 +398,6 @@ These were deliberately left for later and none blocks starting the build:
 
 
 - **Traefik in Debian, Fedora and EPEL repositories**: settled. None ship a Traefik package, so the external-binary decision stands with no `Depends:` (see `docs/research/traefik-distro-packages.md`).
-- **Confirm at build time**: the `tls.domains` shape for wildcard hosts and the redirect middleware for Redirection Hosts.
+- **Confirm at build time**: the `tls.domains` shape for wildcard hosts.
+- **Redirect middleware for Redirection Hosts**: settled by spike 5.4 on Traefik 3.7.19: `redirectRegex` with `service: noop@internal` (section 7.3, "Redirection Host rendering"). Only 301 and 302 are available, and `{{` in any rendered string must be kept out of the dynamic file.
 - **Custom-certificate PEMs inline**: settled by spike 4.2 on Traefik 3.7.19. They can be inline, and also given as file paths; the Panel renders paths to 0600 files under `certs/` (section 7.3 has the reasons and the exact YAML).

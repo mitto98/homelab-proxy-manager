@@ -137,6 +137,94 @@
 // different user is refused. Nothing surprising otherwise: Traefik does not check
 // or change the mode, and logs only an excerpt of a value it cannot parse.
 //
+// Finding: redirect middleware for Redirection Hosts (spike 5.4; redirect_test.go,
+// requests sent raw and never followed). Sources are Traefik v3.7.19,
+// pkg/middlewares/redirect/redirect.go, redirect_regex.go, redirect_scheme.go and
+// pkg/config/dynamic/middlewares.go.
+//
+// Middleware. Use redirectRegex. The regex is matched against
+// "<scheme>://<Host header incl. port><request URI>" (redirect_regex.go:23-48; the
+// scheme is https when the connection is TLS) and the replacement is expanded with
+// Go's regexp (redirect.go:64). If the result differs from the input the answer is
+// a redirect with Location = url.Parse(result).String() (redirect.go:67-76, 92-116);
+// if the regex does not match, or the result is identical, the request goes on to the
+// service. Rejected candidates: redirectScheme changes only scheme and port, never
+// the host (live: https://scheme.test:8443/...); headers sslRedirect/sslHost is
+// deprecated (middlewares.go:426-432) and did not redirect a plain request (418).
+// RequestRedirect exists on the Go struct but is not configurable from files.
+//
+// Status codes. Only "permanent" is configurable: false gives 302 for GET and 307
+// for other methods (HEAD included), true gives 301 for GET and 308 for the rest
+// (redirect.go:95-109). RedirectRegex.StatusCode is tagged yaml:"-": a "statusCode"
+// key in the file is silently ignored (303 and 200 both still answered 302), so no
+// code outside 301/302/307/308 can occur. redirect_status_code must be 301 or 302.
+//
+// Regex. "^https?://[^/]+(.*)$" with replacement "<base>${1}" preserves path and
+// query (group 1 is the request URI); "^https?://[^/]+.*$" with replacement
+// "<target>" drops both path and query. The regex holds no user input: the router
+// rule already limits the host, and "[^/]+" accepts the port and any case in the
+// Host header (live: "KEEP.Test:8080" redirects). A domain-anchored regex built
+// with regexp.QuoteMeta works but is fragile: a Host header the regex does not
+// cover (another domain of the host, an unexpected port) silently gets the no-op
+// answer. An EMPTY regex is valid, matches everywhere and yields a garbage Location
+// (the replacement repeated between every character): never render one. Keeping the
+// query while dropping the path is possible too: regex "^https?://[^/]+[^?]*(\?.*)?$",
+// replacement "<target>${1}" (live).
+//
+// Target pieces. A target with scheme, host, port and base path works
+// ("https://new.example:8443/base"). With preserve_path the base must have its
+// trailing "/" removed, or the Location has "//" ("/base//a/b"). A request path
+// starting with "//" is cleaned by Traefik before the middleware, so the host cannot
+// be hijacked. Traefik answers 400 itself for request paths with invalid escapes or
+// spaces. A target without a path gives Location "https://new.example" (no slash).
+//
+// Replacement escaping. Only "$" is special: "$$" is a literal dollar. An unescaped
+// "$q" expands to an empty group and silently drops text ("/p$q" became "/p"), and
+// "$1" inserts the request URI. Backslash, "+", "(", ")", "?", "&" and "%" are
+// literal (a backslash is later percent-encoded as %5C by url.Parse/String).
+// Traefik re-serialises the result with url.Parse, so a space, Unicode and quotes in
+// the path are percent-encoded (a%20b, h%C3%A9llo, %22), which is harmless; but
+// an invalid escape ("%zz") makes url.Parse fail per request: the middleware and
+// router load as enabled and the host answers 502. A Unicode host is encoded as
+// "m%C3%BCnchen.example", an invalid Location (punycode only). A "#" in the target
+// puts the request path inside the fragment; a "?" in the target is fine when the
+// path is dropped but wrong with preserve_path. The renderer therefore parses the
+// target, takes EscapedPath, and applies "$" -> "$$" (redirReplacementEscape).
+//
+// Go templates in dynamic files (surprise). The file provider runs every file of
+// the watched directory through text/template. Live: replacement text
+// "{{ env \"HOME\" }}-{{ \"T\" }}" was executed and the process's HOME ended up in
+// the Location; "{{x}}" failed with template: function "x" not defined at ERR level
+// and, being an invalid file, froze all reloads. No user-controlled string may reach
+// a dynamic file containing "{{" (this holds for every field, not only redirects).
+//
+// Service. Every HTTP router needs one. "noop@internal" (referenced from the file
+// provider) loads, router status "enabled", and answers 418 with an empty body
+// whenever nothing redirected (regex no match, or an identical Location). A router
+// with a middleware and no service is "disabled" with "router has no service and no
+// child routers" and its host answers 404 (only that router is affected).
+//
+// websecure. The same middleware on a router with entryPoints [websecure] and
+// "tls: {}" redirects correctly over HTTPS (default certificate, the handshake
+// works without any stored certificate; the redirect needs no certificate for the
+// target). A Redirection Host therefore renders a "web" and, when it has TLS, a
+// "websecure" router with the same middleware.
+//
+// Loops. Traefik skips a redirect to the identical URL (the request then gets 418),
+// so a host redirecting to itself with the same scheme does not loop; http://old to
+// https://old redirects once and the https request is answered 418. It cannot see a
+// cycle between hosts: a.test -> b.test -> a.test answers 302 forever. Validation
+// must reject a target whose host equals one of the host's own domains (wildcards
+// included: "*.x" covers "www.x" but not "x"); cross-host cycles need a check across
+// Redirection Hosts, which Traefik will not do.
+//
+// Invalid regex. An invalid pattern disables the middleware ("error parsing
+// regexp: ..." in /api/http/middlewares) and every router using it (same error in
+// /api/http/routers); that host answers 404. The file is valid YAML, so nothing is
+// frozen: other hosts keep working, later changes apply, and fixing the regex
+// revives the router. A router naming a middleware that does not exist is disabled
+// too ("middleware ... does not exist"). The renderer must check the regex compiles.
+//
 // Other details the helpers encode:
 //   - The API is loopback-only only because the "traefik" entry point is declared
 //     as 127.0.0.1:<port>. Without that block Traefik invents ":8080" on every

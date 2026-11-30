@@ -126,6 +126,14 @@ func TestInlinePEMIsServedBySNI(t *testing.T) {
 	if len(chain) != 2 || chain[1].Subject.CommonName != "test intermediate" {
 		t.Errorf("chain.test: presented %d certificates, want leaf then intermediate", len(chain))
 	}
+	// The API must not hand out the private keys it was given inline.
+	raw, err := tr.APIGet("/api/rawdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(raw, "PRIVATE KEY") {
+		t.Error("/api/rawdata contains private key material")
+	}
 	if chain[0].IsCA || !chain[1].IsCA {
 		t.Errorf("chain.test: leaf IsCA=%v, intermediate IsCA=%v, want false and true", chain[0].IsCA, chain[1].IsCA)
 	}

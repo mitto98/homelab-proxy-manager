@@ -57,6 +57,86 @@
 // and freezes everything as above. The Panel's renderer emits "{}" when no host
 // is enabled (internal/render).
 //
+// Custom certificates (spike 4.2; certs_test.go, certs_files_test.go and
+// certs_behaviour_test.go, with [Traefik.ServedChain] and [Traefik.WaitForChain]
+// doing a TLS handshake with SNI and returning the served chain).
+//
+// Inline or path. tls.certificates[].certFile and keyFile are a FileOrContent
+// (pkg/tls/certificate.go:76-80, v3.7.19): FileOrContent.Read (lines 142-154)
+// reads the value as a file if os.Stat succeeds and otherwise takes the string
+// itself as the PEM. The file provider calls Read for every entry on each rebuild
+// (pkg/provider/file/file.go, flattenCertificates, lines 482-503, called at line
+// 265) and hands the contents to the TLS manager. The reference docs at that tag
+// (docs/content/reference/routing-configuration/http/tls/tls-certificates.md)
+// show only path examples and say nothing about inline content; the Go type is
+// the source of truth. Verified live: both forms are served by SNI, for an EC
+// key, an RSA key and a chain (leaf then intermediate in one PEM, all of it
+// presented). Inline YAML that worked, with a literal block scalar:
+//
+//	tls:
+//	  certificates:
+//	    - certFile: |
+//	        -----BEGIN CERTIFICATE-----
+//	        ...
+//	        -----END CERTIFICATE-----
+//	      keyFile: |
+//	        -----BEGIN PRIVATE KEY-----
+//	        ...
+//	        -----END PRIVATE KEY-----
+//
+// File YAML that worked: certFile: "/path/1.pem" and keyFile: "/path/1.key", or
+// both naming ONE file holding the certificates and then the key (X509KeyPair
+// finds each block by type). Files were mode 0600 under a 0700 directory.
+//
+// Routing. A router with "tls: {}" on websecure and no certResolver is served the
+// uploaded certificate whose names cover its host (exact, or "*.x" for one label:
+// not "x" itself nor "a.b.x"). A host with a tls router but no covering
+// certificate, and an SNI no router matches, get Traefik's default certificate,
+// CN "TRAEFIK DEFAULT CERT". An uploaded certificate is never served for a name it
+// does not cover.
+//
+// Replacement and reload. Traefik reads certificate files only while rebuilding
+// the whole configuration, and only the file provider's directory watch triggers
+// a rebuild (file.go:58-90 adds the directory and its top-level files; a rebuild
+// runs on any event, file.go:191-206).
+//   - Inline: writing panel.yml (atomic rename) serves the new leaf after the 2 s
+//     throttle, also when the key type changes.
+//   - Path, file OUTSIDE the watched directory: replacing it, atomically or in
+//     place, with the YAML unchanged does NOT reload (6 s observed, old serial
+//     kept). The next write of the dynamic file does, even with identical bytes.
+//     The Panel's writeIfChanged skips identical content, so a certificate file
+//     replaced under the same path would never be picked up: put a content hash
+//     in the file name so panel.yml's text changes.
+//   - Path, file INSIDE the watched directory (dynamic/c1.pem; the provider
+//     ignores the extension but sees the directory event): an atomic rename and
+//     an in-place write both reload and end up serving the new certificate. An
+//     in-place write is several events (truncate, write); a rebuild between
+//     them can read a half-written or mismatching pair, so a transient failure is
+//     possible. That also makes such files "stray files" for the slice 6.1 warning.
+//   - Path, file in a SUBDIRECTORY of the watched directory: not watched (the
+//     provider skips directories); behaves like outside.
+//   - Deleting a certificate file that the YAML no longer names is invisible.
+//
+// Invalid certificates. The file is valid YAML, so the configuration IS applied
+// (a new router in the same file appears), unlike an invalid YAML file, which
+// freezes everything. The TLS manager rebuilds its store from scratch on each
+// rebuild and skips an entry it cannot parse (pkg/tls/tlsmanager.go:139): the
+// previous certificate for that name is NOT kept and the name falls to the default
+// certificate, while valid certificates in the same file keep working. Cases
+// checked: not PEM, certificate with another certificate's key ("tls: private key
+// does not match public key"), and a path that does not exist (treated as content,
+// "failed to find any PEM data"). The only signal is one ERR log line "Unable to
+// parse certificate <first and last 16 characters of the value>" followed by an
+// error= line. The API shows all routers enabled and no errors, and
+// /api/overview counts only the valid certificates. Consequence: the Panel must
+// check that a certificate and key parse and match before it stores or renders
+// them. The API (rawdata) never contains inline key material.
+//
+// Mode 0600. These tests run as one user (root in the sandbox), so they prove that
+// 0600 files are readable by the Traefik process of the same user, not that a
+// different user is refused. Nothing surprising otherwise: Traefik does not check
+// or change the mode, and logs only an excerpt of a value it cannot parse.
+//
 // Other details the helpers encode:
 //   - The API is loopback-only only because the "traefik" entry point is declared
 //     as 127.0.0.1:<port>. Without that block Traefik invents ":8080" on every

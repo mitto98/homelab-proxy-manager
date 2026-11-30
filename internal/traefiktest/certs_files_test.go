@@ -190,3 +190,34 @@ func TestInlineReplacement(t *testing.T) {
 	tr.WriteDynamic("panel", panelYAML(up.URL, hosts, inlineRef(v2)))
 	assertServes(tr, "app.test", v2)
 }
+
+// The rendering slice 4.3 should use: certificate files outside the watched
+// directory, named after the certificate AND its content, so that replacing a
+// certificate changes panel.yml's text (a new path) and the apply pipeline's
+// "write only if changed" cannot skip the write that makes Traefik re-read the
+// files. The old file is deleted afterwards; that is not an event Traefik sees.
+func TestFilePathReplacementByNewName(t *testing.T) {
+	t.Parallel()
+	up := upstream(t, "x")
+	tr := Start(t)
+	certs := filepath.Join(tr.dir, "certs")
+	hosts := []string{"app.test"}
+
+	v1 := newSelfSigned(t, keyEC, 701, "app.test")
+	v2 := newSelfSigned(t, keyRSA, 702, "app.test")
+	// One combined file per certificate: chain first, then the key. Both sides of
+	// the YAML name it, and a replacement is a single atomic rename.
+	p1 := writeSecret(t, certs, "7-aaaa1111.pem", v1.certPEM+v1.keyPEM)
+	tr.WriteDynamic("panel", panelYAML(up.URL, hosts, certRef{p1, p1}))
+	waitRouters(tr, hosts...)
+	assertServes(tr, "app.test", v1)
+
+	p2 := writeSecret(t, certs, "7-bbbb2222.pem", v2.certPEM+v2.keyPEM)
+	tr.WriteDynamic("panel", panelYAML(up.URL, hosts, certRef{p2, p2}))
+	assertServes(tr, "app.test", v2)
+
+	if err := os.Remove(p1); err != nil {
+		t.Fatal(err)
+	}
+	staysSerial(t, tr, "app.test", 702, negativeWindow/2)
+}

@@ -182,7 +182,7 @@ The `traefik.yml` content comparison is against the file currently on disk; a mi
 
 One dynamic file means every reload sees a consistent snapshot; writing one file per host would expose half-regenerated states.
 
-**Data directory layout** (`HPM_DATA_DIR`): `traefik.yml` at its root and `dynamic/panel.yml`. Directories are mode 0750 and generated files 0640. Only `panel.yml` is owned by the Panel; other files in `dynamic/` are never touched or deleted. Files are written to a temporary name in the same directory that ends in `.tmp` (never `.yml`, `.yaml` or `.toml`, which Traefik would load half-written) and renamed into place.
+**Data directory layout** (`HPM_DATA_DIR`): `traefik.yml` at its root, `dynamic/panel.yml`, and `certs/` for custom-certificate PEMs (section 7.3). Directories are mode 0750 and generated files 0640, except `certs/` (0700) and its files (0600), which hold private keys. Only `panel.yml` is owned by the Panel; other files in `dynamic/` are never touched or deleted. Files are written to a temporary name in the same directory that ends in `.tmp` (never `.yml`, `.yaml` or `.toml`, which Traefik would load half-written) and renamed into place.
 
 ### 7.3 Dynamic config shape
 
@@ -227,7 +227,21 @@ Rules:
 - A host without TLS gets only a `web` router.
 - An Access List renders an `ipAllowList` (only if it has rules) and a `basicAuth` middleware (only if it has users). Both must pass.
 - Redirection Hosts use a redirect middleware and Traefik's internal no-op service; the exact middleware (`redirectRegex` to preserve the path) is chosen at build time.
-- Custom certificates are referenced through the dynamic file's TLS section. Whether the PEM can be inline or must be written to `certs/<id>.pem` (mode 0600) is confirmed at build time; writing files is the safe default.
+- Custom certificates are rendered into the dynamic file's `tls.certificates` section as **file paths**, one combined PEM file per certificate under `certs/` (see below). Verified live against Traefik 3.7.19 (spike 4.2; tests in `internal/traefiktest/certs_*_test.go`, findings in that package's `doc.go`). A router needs no `certResolver` for it: `tls: {}` is enough, and Traefik picks the certificate by SNI from every stored certificate, including a wildcard (`*.example.com` covers `a.example.com`, not `example.com` or `a.b.example.com`). A name no certificate covers gets Traefik's own default certificate (`CN=TRAEFIK DEFAULT CERT`).
+
+**Custom certificate rendering (decided by the spike).** Both forms work. Traefik's `certFile` and `keyFile` accept a path or the PEM text itself (`pkg/tls/certificate.go` `FileOrContent.Read`: a value that `os.Stat`s as a path is read from disk, anything else is taken as content), for the file provider as well. The Panel uses files:
+
+```yaml
+tls:
+  certificates:
+    - certFile: /data/certs/7-3fa9c1d2.pem   # leaf, then intermediates, then the private key
+      keyFile:  /data/certs/7-3fa9c1d2.pem   # the same file: tls.X509KeyPair finds each PEM block by type
+```
+
+- `certs/` is a sibling of `dynamic/`, mode 0700, files 0600, written atomically (temp name, rename). It must **not** be inside `dynamic/`: a file or a subdirectory there is either a stray file for the slice 6.1 warning or invisible to the watcher (see below).
+- The file name is `<id>-<first 8 hex of the sha256 of the file content>.pem`. Traefik reads the files only while it rebuilds the configuration, and only events inside `dynamic/` trigger that, so replacing a file under `certs/` changes nothing by itself. A new name changes the text of `panel.yml`, so the "write only if changed" rule of the pipeline writes it and the reload happens. The apply pipeline writes the new file first, then `panel.yml`, then deletes files no longer referenced (deleting is invisible to Traefik).
+- Why not inline: an inline PEM works and gives the simplest reload (one file, one atomic snapshot, nothing to clean up), but it puts the plaintext private key into `panel.yml`, which is mode 0640 and is the file people are most likely to paste into a bug report. Keys are encrypted at rest in the database (section 4); the plaintext copy Traefik needs should live in the one place that is 0600 and never displayed. Traefik does not leak inline keys itself (`/api/rawdata` has none, and its log excerpts only 16 characters from each end of a value it fails to parse), so inline remains the fallback if files ever become a problem; its YAML is a literal block scalar (`certFile: |` with the PEM indented below).
+- An invalid certificate does **not** freeze Traefik, unlike an invalid YAML file. The file is valid, so the whole new configuration is applied, but Traefik rebuilds its certificate store from scratch on every reload and skips what it cannot parse: the previous certificate of that name is gone and the name falls back to the default certificate. The only signal is one `ERR Unable to parse certificate ...` log line (`tls: private key does not match public key`, or `tls: failed to find any PEM data in certificate input` for garbage or a missing file); the API shows every router enabled, no router error and no certificate error. The Panel must therefore parse and match every certificate and key (`tls.X509KeyPair`) before it stores or renders them, and must never render one it could not parse.
 
 ### 7.4 Static config
 
@@ -338,4 +352,5 @@ These were deliberately left for later and none blocks starting the build:
 
 
 - **Traefik in Debian, Fedora and EPEL repositories**: settled. None ship a Traefik package, so the external-binary decision stands with no `Depends:` (see `docs/research/traefik-distro-packages.md`).
-- **Confirm at build time**: the `tls.domains` shape for wildcard hosts, whether custom-certificate PEMs can be inline, and the redirect middleware for Redirection Hosts.
+- **Confirm at build time**: the `tls.domains` shape for wildcard hosts and the redirect middleware for Redirection Hosts.
+- **Custom-certificate PEMs inline**: settled by spike 4.2 on Traefik 3.7.19. They can be inline, and also given as file paths; the Panel renders paths to 0600 files under `certs/` (section 7.3 has the reasons and the exact YAML).

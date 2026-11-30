@@ -48,6 +48,9 @@ type Server struct {
 	applier Applier
 	spa     fs.FS
 	now     func() time.Time
+	// traefikClient builds the client for Traefik's loopback API from the
+	// api_port setting (see status.go).
+	traefikClient ClientFactory
 	// dummyHash is compared against when a username is unknown, so login timing
 	// does not reveal which usernames exist.
 	dummyHash string
@@ -55,12 +58,15 @@ type Server struct {
 
 // New builds the HTTP handler. Reads use st; changes to hosts go through ap.
 // spa may be nil, in which case only /api is served.
-func New(st *store.Store, ap Applier, spa fs.FS) (http.Handler, error) {
+func New(st *store.Store, ap Applier, spa fs.FS, opts ...Option) (http.Handler, error) {
 	dummy, err := auth.HashPassword("dummy-password-for-timing")
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{store: st, applier: ap, spa: spa, now: time.Now, dummyHash: dummy}
+	s := &Server{store: st, applier: ap, spa: spa, now: time.Now, dummyHash: dummy, traefikClient: defaultClient}
+	for _, o := range opts {
+		o(s)
+	}
 
 	policies, err := loadPolicies()
 	if err != nil {

@@ -71,6 +71,18 @@ func run() error {
 		return fmt.Errorf("write Traefik config: %w", err)
 	}
 
+	// Check Traefik's version in the background: it usually starts alongside the
+	// Panel, so the check retries a few times, and it only ever logs. It never
+	// delays or fails startup.
+	go func() {
+		settings, err := st.GetSettings(ctx)
+		if err != nil {
+			slog.Warn("traefik version check skipped: cannot read settings", "error", err)
+			return
+		}
+		traefik.CheckVersion(ctx, traefik.NewClient(traefik.LoopbackURL(settings.APIPort)), slog.Default(), 5, 2*time.Second)
+	}()
+
 	handler, err := api.New(st, applier, web.Dist())
 	if err != nil {
 		return err

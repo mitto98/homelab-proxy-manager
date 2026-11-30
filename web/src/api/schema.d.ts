@@ -124,6 +124,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The status of every host in one call
+         * @description One pass over Traefik's API however many hosts exist, so the UI can poll
+         *     it every few seconds. Hosts are ordered like `GET /hosts`. When Traefik's
+         *     API is unreachable every enabled host is `unknown`.
+         */
+        get: operations["listHostStatuses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /** The status of one host */
+        get: operations["getHostStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Traefik reachability, version and system warnings
+         * @description Unlike the public `GET /status`, this needs a session: it reveals the
+         *     Traefik version and what is in the data directory.
+         */
+        get: operations["getSystemStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acme-resolvers": {
         parameters: {
             query?: never;
@@ -241,6 +303,46 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        HostStatus: {
+            /** Format: int64 */
+            hostId: number;
+            /**
+             * @description `active`: Traefik loaded the router (and the certificate, if the
+             *     host needs one). `warning`: works, but a certificate is not issued
+             *     yet or Traefik raised a router warning. `failed`: Traefik disabled
+             *     the router, or it never loaded. `disabled`: switched off by the
+             *     user. `unknown`: Traefik's API is unreachable.
+             * @enum {string}
+             */
+            state: "active" | "warning" | "failed" | "disabled" | "unknown";
+            /**
+             * @description Empty when there is nothing to say. For `failed` it holds Traefik's
+             *     own error strings, one per line, unchanged; otherwise a short
+             *     explanation. Plain text, not HTML.
+             */
+            message: string;
+            /**
+             * @description True while the host's router is not loaded yet but the Panel changed
+             *     Traefik's files less than 15 seconds ago. `state` is then `active`
+             *     and `message` is "Applying changes"; the UI may show a spinner. After
+             *     15 seconds a router that is still missing is `failed` ("router not
+             *     loaded").
+             */
+            applying: boolean;
+        };
+        SystemWarning: {
+            /** @enum {string} */
+            code: "traefik_unreachable" | "traefik_version" | "stray_files";
+            message: string;
+        };
+        SystemStatus: {
+            traefik: {
+                reachable: boolean;
+                /** @description Traefik's version without a leading "v" (for example 3.7.19); empty when unreachable. */
+                version: string;
+            };
+            warnings: components["schemas"]["SystemWarning"][];
         };
         /**
          * @description The editable fields of an ACME Resolver. `name` must be unique (ignoring
@@ -583,6 +685,78 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listHostStatuses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One status per host */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostStatus"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getHostStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The host's status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostStatus"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The system status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

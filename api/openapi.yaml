@@ -194,6 +194,66 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /hosts/status:
+    get:
+      operationId: listHostStatuses
+      summary: The status of every host in one call
+      description: |
+        One pass over Traefik's API however many hosts exist, so the UI can poll
+        it every few seconds. Hosts are ordered like `GET /hosts`. When Traefik's
+        API is unreachable every enabled host is `unknown`.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: One status per host
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/HostStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /hosts/{id}/status:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getHostStatus
+      summary: The status of one host
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The host's status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /system/status:
+    get:
+      operationId: getSystemStatus
+      summary: Traefik reachability, version and system warnings
+      description: |
+        Unlike the public `GET /status`, this needs a session: it reveals the
+        Traefik version and what is in the data directory.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The system status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /acme-resolvers:
     get:
       operationId: listAcmeResolvers
@@ -418,6 +478,57 @@ components:
         upstreamSkipTlsVerify: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    HostStatus:
+      type: object
+      required: [hostId, state, message, applying]
+      properties:
+        hostId: { type: integer, format: int64 }
+        state:
+          type: string
+          enum: [active, warning, failed, disabled, unknown]
+          description: |
+            `active`: Traefik loaded the router (and the certificate, if the
+            host needs one). `warning`: works, but a certificate is not issued
+            yet or Traefik raised a router warning. `failed`: Traefik disabled
+            the router, or it never loaded. `disabled`: switched off by the
+            user. `unknown`: Traefik's API is unreachable.
+        message:
+          type: string
+          description: |
+            Empty when there is nothing to say. For `failed` it holds Traefik's
+            own error strings, one per line, unchanged; otherwise a short
+            explanation. Plain text, not HTML.
+        applying:
+          type: boolean
+          description: |
+            True while the host's router is not loaded yet but the Panel changed
+            Traefik's files less than 15 seconds ago. `state` is then `active`
+            and `message` is "Applying changes"; the UI may show a spinner. After
+            15 seconds a router that is still missing is `failed` ("router not
+            loaded").
+    SystemWarning:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [traefik_unreachable, traefik_version, stray_files]
+        message: { type: string }
+    SystemStatus:
+      type: object
+      required: [traefik, warnings]
+      properties:
+        traefik:
+          type: object
+          required: [reachable, version]
+          properties:
+            reachable: { type: boolean }
+            version:
+              type: string
+              description: Traefik's version without a leading "v" (for example 3.7.19); empty when unreachable.
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/SystemWarning" }
     AcmeResolverInput:
       description: |
         The editable fields of an ACME Resolver. `name` must be unique (ignoring

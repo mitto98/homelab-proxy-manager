@@ -177,6 +177,14 @@ custom certificates); this one has Resolvers, `components/certificates/Resolvers
   navigating to another page. Host mutations do not touch it. Slice 6.4 replaces
   the banner with toasts; callers only use `show`, `dismiss` and `traefikRestarted`.
 
+### Traefik status in tests
+
+`internal/traefik` unit tests use handcrafted API responses; `internal/api/status_test.go`
+serves the Panel against a fake Traefik API (`api.WithTraefikClient` replaces how the client is
+built), and `internal/api/status_traefik_test.go` uses a real Traefik through `internal/traefiktest`.
+To make Traefik reject a host's router, store the host without the pipeline and write a router named
+`host-<id>-http` with a missing middleware into a second dynamic file.
+
 ### `web/dist` and the placeholder
 
 `go build` needs at least one file under `web/dist` (`//go:embed all:dist`), so

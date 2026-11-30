@@ -271,9 +271,15 @@ Traefik supports one DNS challenge provider per instance, so the provider and it
 
 ### 7.7 Status and certificates in the UI
 
-- Traefik's API listens on loopback only. The Panel polls it to show each host as active, or failed with Traefik's error.
+- Traefik's API listens on loopback only (`http://127.0.0.1:<api_port>`). `internal/traefik` reads it: routers, services, middlewares, certificates, entrypoints, `/api/version` (no `v` prefix) and `/api/overview`. Every listing sends `per_page=1000` and follows `X-Next-Page` (default page size is 100 and truncates silently; the header wraps to `1` on the last page), with a 3 s timeout. Errors are typed: unreachable (refused, timeout), unexpected status, undecodable body. The Panel only reads; it never changes Traefik through the API.
+- **Host status.** One pass over the router and certificate lists (two requests however many hosts exist) gives every host's status through the pure function `traefik.HostStatus`. Five states: `active` (router enabled, and a certificate loaded if the host has a resolver; it means "loaded by Traefik", not "the upstream answers"), `warning` (router enabled but Traefik raised a router warning, the certificate is not issued yet, or, from slice 6.2, the upstream probe fails), `failed` (Traefik reports the router `disabled`, message = its real `error` strings, one per line; or the expected router never loaded: "router not loaded"), `disabled` (switched off by the user, no router is generated, so the API is not consulted) and `unknown` (Traefik's API unreachable, so hosts are not all shown as failed). Precedence: disabled, unknown, failed, applying, warnings, active.
+- **Router names.** The renderer names routers `host-<id>-http` (and `-https` from slice 3.2); Traefik lists them as `host-<id>-http@file`. The matcher also accepts the `<entrypoint>-conflicted-` prefix Traefik gives routers when TLS options conflict.
+- **Applying.** `apply.Applier.LastApply()` (in memory, set whenever a file was written) lets a router missing within 15 s of the last apply count as "applying": the API answers `state: active`, `applying: true`, message "Applying changes". After 15 s it is `failed` with "router not loaded". The window is never open after a Panel restart that wrote nothing.
+- **Certificate pending.** A host that has a resolver is `warning` ("Certificate not issued yet; ACME failure reasons appear only in Traefik's logs") when some domain has no matching SAN in `/api/certificates` (a wildcard SAN covers exactly one label; a wildcard domain needs the same wildcard SAN). Traefik gives no reason and no distinction between pending and failed. The inputs `HTTPS` and `WantsCertificate` of `traefik.StatusInput` are set in `internal/api/status.go`; slice 3.2 fills them from `acme_resolver_id`. If `/api/certificates` cannot be read the check is skipped.
+- **Upstream probe seam.** `StatusInput.Upstream` (nil: not probed) turns an unreachable upstream on an enabled host into `warning`. Slice 6.2 supplies it from its probe cache; this slice does not probe.
+- **System warnings** (`GET /system/status`): `traefik_unreachable`; `traefik_version` (outside `traefik.SupportedRange`, 3.x); `stray_files` (any file in `dynamic/` other than `panel.yml`, subdirectories such as `certs/`, and the Panel's own `.tmp` files), because one malformed YAML there stops later edits from being applied and the API does not show it. Warnings only; nothing is deleted.
 - The Panel reads `acme.json` read-only, best effort, to show each issued certificate's domains and expiry. If parsing fails it shows "unknown". The file format is not a public contract, so this feature must never block anything else.
-- At startup the Panel checks the Traefik version and logs a warning when it is outside the supported range.
+- At startup the Panel checks the Traefik version in the background (up to 5 tries, 2 s apart, because Traefik starts alongside it) and logs a warning when it is outside the supported range. It never blocks startup, and nothing polls in the background: the UI polls the status routes.
 
 ## 8. HTTP API and authentication
 
@@ -282,12 +288,12 @@ All routes are under `/api` and defined in `api/openapi.yaml`.
 | Area | Routes |
 |---|---|
 | Setup and auth | `POST /setup` (only while no user exists), `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
-| Hosts | `GET/POST /hosts`, `GET/PUT/DELETE /hosts/{id}`, `GET /hosts/{id}/status` |
+| Hosts | `GET/POST /hosts`, `GET/PUT/DELETE /hosts/{id}`, `GET /hosts/{id}/status`, `GET /hosts/status` (all hosts in one call, for polling) |
 | TLS | `/acme-resolvers` (CRUD), `/custom-certificates` (CRUD), `GET /certificates/issued` (from `acme.json`) |
 | Access Lists | `/access-lists` (CRUD, with their users and rules) |
 | Users | `/users` (CRUD, admin only) |
 | Settings | `GET/PUT /settings` (stage 3: `defaultAcmeEmail`, `defaultResolverId` or `null`; the ports are not editable through the API yet) |
-| System | `GET /status` (Traefik reachable, version, warnings) |
+| System | `GET /status` (public, minimal: `setupRequired`, `version`), `GET /system/status` (viewer: Traefik reachable, version, warnings) |
 
 Errors share one JSON shape, `{"error": "message"}`, with an optional `field` naming the request field a validation error is about (for example `domains`). A domain already used by another host is a `409` that names the domain, and so is a resolver name already taken (`field: name`). Refusing to delete a resolver that hosts use is a `409` whose body adds `domains`, the first domain of each such host.
 

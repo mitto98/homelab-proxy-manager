@@ -624,9 +624,29 @@ components:
         upstreamPort: { type: integer, minimum: 1, maximum: 65535 }
         upstreamSkipTlsVerify: { type: boolean, default: false }
         enabled: { type: boolean, default: true }
+        acmeResolverId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            The ACME resolver that obtains this host's certificate, or `null`
+            (the default) to serve plain HTTP only. It must exist (`400` with
+            `field: acmeResolverId` otherwise).
+        forceHttps:
+          type: boolean
+          default: false
+          description: Redirect HTTP requests to HTTPS. Needs a certificate.
+        hstsEnabled:
+          type: boolean
+          default: false
+          description: Send a one-year `Strict-Transport-Security` header on HTTPS. Needs a certificate.
+        hstsIncludeSubdomains:
+          type: boolean
+          default: false
+          description: Add `includeSubDomains` to the HSTS header. Needs `hstsEnabled`.
     Host:
       type: object
-      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, createdAt, updatedAt]
+      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, forceHttps, hstsEnabled, hstsIncludeSubdomains, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         kind: { type: string, enum: [proxy] }
@@ -638,6 +658,10 @@ components:
         upstreamHost: { type: string }
         upstreamPort: { type: integer }
         upstreamSkipTlsVerify: { type: boolean }
+        acmeResolverId: { type: integer, format: int64, nullable: true }
+        forceHttps: { type: boolean }
+        hstsEnabled: { type: boolean }
+        hstsIncludeSubdomains: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     HostStatus:

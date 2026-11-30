@@ -233,8 +233,8 @@ func TestMutationsDeclareTraefikRestartedHeader(t *testing.T) {
 }
 
 // inUseApplier makes every Apply fail as the store does when hosts still use a
-// resolver. Until slice 3.2 adds hosts.acme_resolver_id no real host can, so
-// this exercises the handler's 409 mapping; the store test covers the query.
+// resolver. TestDeleteResolverUsedByHostIs409 covers it with real hosts; this
+// one pins the handler's 409 mapping alone.
 type inUseApplier struct{ calls atomic.Int32 }
 
 func (a *inUseApplier) Apply(context.Context, func(*store.Tx) error) (apply.Result, error) {

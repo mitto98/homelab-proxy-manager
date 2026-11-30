@@ -18,13 +18,18 @@ func toHost(h model.Host) Host {
 		UpstreamHost:          h.UpstreamHost,
 		UpstreamPort:          h.UpstreamPort,
 		UpstreamSkipTlsVerify: h.UpstreamSkipTLSVerify,
+		AcmeResolverId:        h.ACMEResolverID,
+		ForceHttps:            h.ForceHTTPS,
+		HstsEnabled:           h.HSTSEnabled,
+		HstsIncludeSubdomains: h.HSTSIncludeSubdomains,
 		CreatedAt:             h.CreatedAt,
 		UpdatedAt:             h.UpdatedAt,
 	}
 }
 
 // hostFromInput builds a normalized, validated Proxy Host from a request body.
-// Optional booleans default to enabled = true and skip-TLS-verify = false.
+// Optional booleans default to enabled = true and everything else false; an
+// absent or null acmeResolverId means no certificate.
 func hostFromInput(id int64, in HostInput) (model.Host, error) {
 	h := model.Host{
 		ID:                    id,
@@ -35,6 +40,10 @@ func hostFromInput(id int64, in HostInput) (model.Host, error) {
 		UpstreamHost:          in.UpstreamHost,
 		UpstreamPort:          in.UpstreamPort,
 		UpstreamSkipTLSVerify: in.UpstreamSkipTlsVerify != nil && *in.UpstreamSkipTlsVerify,
+		ACMEResolverID:        in.AcmeResolverId,
+		ForceHTTPS:            in.ForceHttps != nil && *in.ForceHttps,
+		HSTSEnabled:           in.HstsEnabled != nil && *in.HstsEnabled,
+		HSTSIncludeSubdomains: in.HstsIncludeSubdomains != nil && *in.HstsIncludeSubdomains,
 	}
 	if in.Enabled != nil {
 		h.Enabled = *in.Enabled
@@ -88,8 +97,12 @@ func (s *Server) CreateHost(ctx context.Context, req CreateHostRequestObject) (C
 		return e
 	})
 	var taken *store.DomainTakenError
+	var invalid *model.ValidationError // what only the database can know, such as a missing resolver
 	if errors.As(err, &taken) {
 		return CreateHost409JSONResponse(invalidBody(err)), nil
+	}
+	if errors.As(err, &invalid) {
+		return CreateHost400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -120,7 +133,10 @@ func (s *Server) UpdateHost(ctx context.Context, req UpdateHostRequestObject) (U
 		return e
 	})
 	var taken *store.DomainTakenError
+	var invalid *model.ValidationError
 	switch {
+	case errors.As(err, &invalid):
+		return UpdateHost400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	case errors.Is(err, store.ErrNotFound):
 		return UpdateHost404JSONResponse(hostNotFound), nil
 	case errors.As(err, &taken):

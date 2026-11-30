@@ -379,6 +379,28 @@ export interface components {
             upstreamSkipTlsVerify: boolean;
             /** @default true */
             enabled: boolean;
+            /**
+             * Format: int64
+             * @description The ACME resolver that obtains this host's certificate, or `null`
+             *     (the default) to serve plain HTTP only. It must exist (`400` with
+             *     `field: acmeResolverId` otherwise).
+             */
+            acmeResolverId?: number | null;
+            /**
+             * @description Redirect HTTP requests to HTTPS. Needs a certificate.
+             * @default false
+             */
+            forceHttps: boolean;
+            /**
+             * @description Send a one-year `Strict-Transport-Security` header on HTTPS. Needs a certificate.
+             * @default false
+             */
+            hstsEnabled: boolean;
+            /**
+             * @description Add `includeSubDomains` to the HSTS header. Needs `hstsEnabled`.
+             * @default false
+             */
+            hstsIncludeSubdomains: boolean;
         };
         Host: {
             /** Format: int64 */
@@ -392,6 +414,11 @@ export interface components {
             upstreamHost: string;
             upstreamPort: number;
             upstreamSkipTlsVerify: boolean;
+            /** Format: int64 */
+            acmeResolverId: number | null;
+            forceHttps: boolean;
+            hstsEnabled: boolean;
+            hstsIncludeSubdomains: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

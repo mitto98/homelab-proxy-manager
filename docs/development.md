@@ -257,6 +257,36 @@ does with invalid files, the API with the dashboard off, and the `@file` names.
   the release's `traefik_v<version>_checksums.txt`, and compare with a second
   download) in one pull request, together with the Docker image tag.
 
+### Real ACME issuance with Pebble
+
+`internal/api/acme_pebble_test.go` (`TestPebbleHTTP01`, `TestPebbleTLSALPN01`)
+creates an ACME resolver and a host through the Panel's API, starts the pinned
+Traefik on the Panel's generated `traefik.yml` and `panel.yml`, and has it obtain a
+certificate from [Pebble](https://github.com/letsencrypt/pebble) over HTTP-01 and
+over TLS-ALPN-01. Each test waits for the certificate in `acme.json`, checks the
+served leaf (issuer is Pebble, SAN is the host, the chain verifies against
+Pebble's root, the expiry is about 90 days out), makes a verified HTTPS request
+through Traefik to an upstream and waits for the Panel to call the host `active`.
+
+- Pebble v2.10.3 and `pebble-challtestsrv` run as plain processes on loopback
+  (no Docker, no root, no hosts-file edit; the DNS mock resolves every name to
+  127.0.0.1). The code is `internal/traefiktest/pebble.go`; the pins are in
+  `pebble_pin.go`.
+- Pebble publishes no checksums or signatures, so the sha256 of each release
+  tarball (amd64 and arm64) and of the four source files taken from the same tag
+  (config, minica root, the ACME endpoint's certificate and key) are pinned there.
+  They are trust-on-first-use values. Cache: `os.UserCacheDir()/homelab-proxy-manager/pebble`
+  (override with `HPM_PEBBLE_CACHE`). To bump Pebble, change `PebbleVersion` and
+  every hash in one pull request.
+- The only edit the test makes to the generated `traefik.yml` is `caServer` and
+  `caCertificates` on each resolver. Pebble dials the Panel's `web` and
+  `websecure` ports (not 80 and 443), so the test sets the `http_port` and
+  `https_port` settings to Pebble's validation ports.
+- If Pebble cannot be obtained the tests skip; `HPM_REQUIRE_PEBBLE=1` makes that a
+  failure (CI sets it). Run just these with `go test -run Pebble ./internal/api/`.
+- Not tested: renewal. It needs a Pebble profile with a short lifetime and a
+  Traefik restart (`docs/research/pebble-acme-ci.md`, section 5).
+
 ## Secrets encryption
 
 `internal/secrets` encrypts sensitive values (custom certificate keys, DNS

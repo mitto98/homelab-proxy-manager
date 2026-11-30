@@ -225,6 +225,27 @@
 // revives the router. A router naming a middleware that does not exist is disabled
 // too ("middleware ... does not exist"). The renderer must check the regex compiles.
 //
+// Real ACME (slice 3.3). [StartPebble] runs Pebble v2.10.3 and pebble-challtestsrv
+// as plain loopback processes (see pebble.go and pebble_pin.go) and the test in
+// internal/api/acme_pebble_test.go has Traefik obtain certificates from it. Facts
+// it relies on, all checked against the live binaries:
+//   - Pebble dials <domain>:<httpPort> and <domain>:<tlsPort> from its JSON config
+//     (there is no PEBBLE_VA_HTTPPORT), so the Panel's http_port and https_port
+//     settings are set to those ports ([WithPorts]).
+//   - challtestsrv runs DNS only and Pebble's -dnsserver points at it: every name
+//     resolves to 127.0.0.1, so test domains need no /etc/hosts entry.
+//   - The resolver trusts Pebble through acme.caServer and acme.caCertificates
+//     (native keys), not the LEGO_CA_* variables. Without caCertificates Traefik
+//     logs "certificate signed by unknown authority" and never gets a certificate.
+//   - An order that names no profile gets a RANDOM one from Pebble, so the shipped
+//     "shortlived" profile (6 days) is removed from the config: a lifetime of 90
+//     or 6 days by chance made the first version of the test flaky.
+//   - Traefik creates acme.json empty at start and fills it asynchronously; the
+//     certificate is a base64 PEM bundle (leaf first) and there is no notAfter
+//     field, so expiry is read from the decoded leaf.
+//   - The root that signs issued certificates is new at every Pebble start; read
+//     it from the management API (/roots/0), never store it.
+//
 // Other details the helpers encode:
 //   - The API is loopback-only only because the "traefik" entry point is declared
 //     as 127.0.0.1:<port>. Without that block Traefik invents ":8080" on every

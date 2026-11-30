@@ -1,0 +1,49 @@
+# PENDING: add this job under `jobs:` in .github/workflows/ci.yml (slice [3.3]).
+# The session that wrote it cannot push under .github/workflows/, and THIS JOB
+# HAS NOT RUN ON GITHUB: only the same `go test` command was run, locally.
+#
+# It runs the real-ACME tests (internal/api/acme_pebble_test.go): a Traefik on the
+# Panel's generated config gets a certificate from Pebble over HTTP-01 and over
+# TLS-ALPN-01. Pebble and pebble-challtestsrv run as plain loopback processes (no
+# Docker, no root, no /etc/hosts edit); their release tarballs are checked against
+# sha256 values pinned in internal/traefiktest/pebble_pin.go.
+#
+# The `go` job's `go test ./...` also runs these tests when Pebble can be
+# downloaded (they skip otherwise). If the maintainer wants them ONLY here, add
+# `-skip 'TestPebble'` to that command; they are named TestPebble* for this.
+pebble:
+  name: real ACME issuance (Pebble)
+  runs-on: ubuntu-24.04
+  timeout-minutes: 15
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+
+    # The harness caches the hash-verified Traefik and Pebble binaries here. The
+    # keys name the pinned versions, so a bump in the pin files starts a fresh cache.
+    - name: Resolve pinned versions
+      id: pins
+      run: |
+        {
+          echo "traefik=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/traefiktest/pin.go)"
+          echo "pebble=$(sed -n 's/^const PebbleVersion = "\(.*\)"/\1/p' internal/traefiktest/pebble_pin.go)"
+        } >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/homelab-proxy-manager/traefik
+          ~/.cache/homelab-proxy-manager/pebble
+        key: acme-${{ runner.os }}-${{ runner.arch }}-traefik-${{ steps.pins.outputs.traefik }}-pebble-${{ steps.pins.outputs.pebble }}
+
+    # -run Pebble selects the TestPebble* tests of internal/api and of
+    # internal/traefiktest (the harness's own start-up test). The REQUIRE
+    # variables turn a download problem into a failure instead of a skip.
+    - name: go test (Pebble)
+      env:
+        HPM_REQUIRE_TRAEFIK: "1"
+        HPM_REQUIRE_PEBBLE: "1"
+      run: go test -count=1 -v -run 'Pebble' ./internal/api/ ./internal/traefiktest/

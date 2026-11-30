@@ -42,6 +42,28 @@ type Option func(*options)
 
 type options struct {
 	staticConfig func(Config) string
+	dir          string
+	ports        []int // http, https, api; nil means pick free ones
+}
+
+// WithDir makes Start use dir (it must exist) instead of a fresh temporary
+// directory, so a test can build the Panel's data directory first: the dynamic
+// directory is dir/dynamic and the static config is written to dir/traefik.yml.
+func WithDir(dir string) Option { return func(o *options) { o.dir = dir } }
+
+// WithPorts fixes the three ports of [Config] instead of picking free ones. It is
+// for tests whose other processes must know the ports before Traefik starts
+// (Pebble dials the entry points). Because they were chosen earlier (see
+// [FreePorts]) a lost port race is not retried and fails the test.
+func WithPorts(http, https, api int) Option {
+	return func(o *options) { o.ports = []int{http, https, api} }
+}
+
+// FreePorts asks the kernel for n distinct free loopback ports. There is a small
+// window before the caller binds them.
+func FreePorts(t testing.TB, n int) []int {
+	t.Helper()
+	return freePorts(t, n)
 }
 
 // WithStaticConfig replaces the harness's minimal static config with the output
@@ -82,9 +104,12 @@ func Start(t testing.TB, opts ...Option) *Traefik {
 		t.Skipf("traefik binary unavailable, skipping (set %s=1 to fail instead): %v", RequireEnv, err)
 	}
 
-	dir := t.TempDir()
+	dir := o.dir
+	if dir == "" {
+		dir = t.TempDir()
+	}
 	dynDir := filepath.Join(dir, "dynamic")
-	if err := os.Mkdir(dynDir, 0o755); err != nil {
+	if err := os.MkdirAll(dynDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// The free ports are chosen before Traefik binds them, so another process
@@ -95,7 +120,7 @@ func Start(t testing.TB, opts ...Option) *Traefik {
 		if err == nil {
 			return tr
 		}
-		if attempt == startAttempts || !strings.Contains(err.Error(), "address already in use") {
+		if o.ports != nil || attempt == startAttempts || !strings.Contains(err.Error(), "address already in use") {
 			t.Fatal(err)
 		}
 		t.Logf("start attempt %d lost a port race, retrying: %v", attempt, err)
@@ -109,7 +134,10 @@ const startAttempts = 5
 // the test ends, or at once when the start fails.
 func startOnce(t testing.TB, bin, dir, dynDir string, o options) (*Traefik, error) {
 	t.Helper()
-	ports := freePorts(t, 3)
+	ports := o.ports
+	if ports == nil {
+		ports = freePorts(t, 3)
+	}
 	cfg := Config{HTTPPort: ports[0], HTTPSPort: ports[1], APIPort: ports[2], DynamicDir: dynDir}
 
 	gen := o.staticConfig

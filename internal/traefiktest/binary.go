@@ -89,13 +89,33 @@ type installer struct {
 	wantSHA string // hex sha256 of the tarball
 	dir     string
 	client  *http.Client
+
+	// name is the installed file name and member its path inside the tarball.
+	// Both default to "traefik" (a top-level file); Pebble's tarballs nest the
+	// binary in directories.
+	name   string
+	member string
+}
+
+func (in installer) binName() string {
+	if in.name == "" {
+		return "traefik"
+	}
+	return in.name
+}
+
+func (in installer) memberPath() string {
+	if in.member == "" {
+		return in.binName()
+	}
+	return in.member
 }
 
 // ensure returns the cached binary or installs it. A lock file serialises
 // concurrent test processes (go test runs one process per package), and the binary
 // appears by atomic rename, so nobody sees a half-written file.
 func (in installer) ensure(ctx context.Context) (string, error) {
-	bin := filepath.Join(in.dir, "traefik")
+	bin := filepath.Join(in.dir, in.binName())
 	if cachedOK(bin) {
 		return bin, nil
 	}
@@ -119,13 +139,13 @@ func (in installer) ensure(ctx context.Context) (string, error) {
 	}
 	defer os.Remove(tarball)
 
-	binHash, err := installBinary(tarball, bin)
+	binHash, err := installBinary(tarball, bin, in.memberPath())
 	if err != nil {
 		return "", err
 	}
 	// The sidecar is written last: a crash before this point leaves a cache miss,
 	// never a binary that looks verified.
-	if err := writeFileAtomic(in.dir, "traefik.sha256", []byte(binHash+"\n"), 0o644); err != nil {
+	if err := writeFileAtomic(in.dir, in.binName()+".sha256", []byte(binHash+"\n"), 0o644); err != nil {
 		return "", err
 	}
 	return bin, nil
@@ -216,10 +236,10 @@ func hashFile(file string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// installBinary extracts only the top-level "traefik" file from the tarball and
+// installBinary extracts only the regular file at path member from the tarball and
 // renames it to dest, returning its sha256. Every other entry (license, readme) is
 // ignored, so nothing from the archive is written under a path it chose.
-func installBinary(tarball, dest string) (string, error) {
+func installBinary(tarball, dest, member string) (string, error) {
 	f, err := os.Open(tarball)
 	if err != nil {
 		return "", err
@@ -234,12 +254,12 @@ func installBinary(tarball, dest string) (string, error) {
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return "", errors.New("tarball has no traefik binary")
+			return "", fmt.Errorf("tarball has no %s binary", path.Base(member))
 		}
 		if err != nil {
 			return "", fmt.Errorf("read tarball: %w", err)
 		}
-		if hdr.Typeflag != tar.TypeReg || path.Clean(hdr.Name) != "traefik" {
+		if hdr.Typeflag != tar.TypeReg || path.Clean(hdr.Name) != member {
 			continue
 		}
 		return writeExecutable(dest, io.LimitReader(tr, maxBinaryBytes+1))

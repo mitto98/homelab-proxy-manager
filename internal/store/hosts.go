@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 )
 
 // DomainTakenError reports that a domain already belongs to another host. It
@@ -32,7 +33,10 @@ type dbtx interface {
 // are all stored, or none are. The apply pipeline ([2.5]) renders Traefik config
 // from the same transaction and returns an error from the WithTx callback to
 // roll everything back when validation fails.
-type Tx struct{ q dbtx }
+type Tx struct {
+	q      dbtx
+	cipher secrets.Cipher
+}
 
 // WithTx runs fn in a transaction, committing if it returns nil and rolling
 // back otherwise. The store has one database connection, so fn must use only
@@ -42,7 +46,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(*Tx) error) error {
 	if err != nil {
 		return err
 	}
-	if err := fn(&Tx{q: sqlTx}); err != nil {
+	if err := fn(&Tx{q: sqlTx, cipher: s.cipher}); err != nil {
 		sqlTx.Rollback()
 		return err
 	}
@@ -57,12 +61,15 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkResolver(ctx, h.ACMEResolverID); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkCertificate(ctx, h.CustomCertificateID, h.Domains); err != nil {
+		return model.Host{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO hosts (kind, enabled, upstream_scheme, upstream_host, upstream_port, upstream_skip_tls_verify,
-		                    acme_resolver_id, force_https, hsts_enabled, hsts_include_subdomains)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                    acme_resolver_id, custom_certificate_id, force_https, hsts_enabled, hsts_include_subdomains)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.Kind, h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
-		h.ACMEResolverID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
+		h.ACMEResolverID, h.CustomCertificateID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -85,13 +92,16 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkResolver(ctx, h.ACMEResolverID); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkCertificate(ctx, h.CustomCertificateID, h.Domains); err != nil {
+		return model.Host{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
 		`UPDATE hosts SET enabled = ?, upstream_scheme = ?, upstream_host = ?, upstream_port = ?,
-		        upstream_skip_tls_verify = ?, acme_resolver_id = ?, force_https = ?, hsts_enabled = ?,
+		        upstream_skip_tls_verify = ?, acme_resolver_id = ?, custom_certificate_id = ?, force_https = ?, hsts_enabled = ?,
 		        hsts_include_subdomains = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ?`,
 		h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
-		h.ACMEResolverID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID)
+		h.ACMEResolverID, h.CustomCertificateID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -158,11 +168,11 @@ func (s *Store) DeleteHost(ctx context.Context, id int64) error {
 }
 
 func (s *Store) GetHost(ctx context.Context, id int64) (model.Host, error) {
-	return (&Tx{q: s.db}).GetHost(ctx, id)
+	return (&Tx{q: s.db, cipher: s.cipher}).GetHost(ctx, id)
 }
 
 func (s *Store) ListHosts(ctx context.Context) ([]model.Host, error) {
-	return (&Tx{q: s.db}).ListHosts(ctx)
+	return (&Tx{q: s.db, cipher: s.cipher}).ListHosts(ctx)
 }
 
 // checkResolver returns a *model.ValidationError on field acmeResolverId when
@@ -178,6 +188,28 @@ func (t *Tx) checkResolver(ctx context.Context, id *int64) error {
 	}
 	if n == 0 {
 		return &model.ValidationError{Field: "acmeResolverId", Message: fmt.Sprintf("certificate resolver %d does not exist", *id)}
+	}
+	return nil
+}
+
+// checkCertificate returns a *model.ValidationError on field customCertificateId
+// when id names no certificate, or one whose names do not cover every domain of
+// the host. A host the certificate does not cover would load and then be served
+// Traefik's default certificate, which is never what an admin who picked a
+// certificate meant.
+func (t *Tx) checkCertificate(ctx context.Context, id *int64, domains []string) error {
+	if id == nil {
+		return nil
+	}
+	c, err := t.GetCertificate(ctx, *id)
+	if errors.Is(err, ErrNotFound) {
+		return &model.ValidationError{Field: "customCertificateId", Message: fmt.Sprintf("custom certificate %d does not exist", *id)}
+	}
+	if err != nil {
+		return err
+	}
+	if un := model.UncoveredDomains(c.Domains, domains); len(un) > 0 {
+		return model.CoverageError(c.Name, c.Domains, un[0])
 	}
 	return nil
 }
@@ -220,8 +252,8 @@ func (t *Tx) insertDomains(ctx context.Context, hostID int64, domains []string) 
 func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.Host, error) {
 	rows, err := t.q.QueryContext(ctx,
 		`SELECT h.id, h.kind, h.enabled, COALESCE(h.upstream_scheme, ''), COALESCE(h.upstream_host, ''),
-		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify, h.acme_resolver_id, h.force_https,
-		        h.hsts_enabled, h.hsts_include_subdomains, h.created_at, h.updated_at
+		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify, h.acme_resolver_id, h.custom_certificate_id,
+		        h.force_https, h.hsts_enabled, h.hsts_include_subdomains, h.created_at, h.updated_at
 		   FROM hosts h `+where+` ORDER BY h.id`, args...)
 	if err != nil {
 		return nil, err
@@ -233,8 +265,8 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		var h model.Host
 		var created, updated string
 		if err := rows.Scan(&h.ID, &h.Kind, &h.Enabled, &h.UpstreamScheme, &h.UpstreamHost,
-			&h.UpstreamPort, &h.UpstreamSkipTLSVerify, &h.ACMEResolverID, &h.ForceHTTPS,
-			&h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
+			&h.UpstreamPort, &h.UpstreamSkipTLSVerify, &h.ACMEResolverID, &h.CustomCertificateID,
+			&h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
 			return nil, err
 		}
 		if h.CreatedAt, err = time.Parse(timeLayout, created); err != nil {

@@ -221,17 +221,17 @@ func (s *Store) DeleteSessionsForUser(ctx context.Context, userID int64, keep st
 }
 
 func (s *Store) GetUser(ctx context.Context, id int64) (User, error) {
-	return (&Tx{q: s.db}).GetUser(ctx, id)
+	return (&Tx{q: s.db, cipher: s.cipher}).GetUser(ctx, id)
 }
 
 func (s *Store) UserByUsername(ctx context.Context, username string) (User, error) {
-	return (&Tx{q: s.db}).UserByUsername(ctx, username)
+	return (&Tx{q: s.db, cipher: s.cipher}).UserByUsername(ctx, username)
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	return (&Tx{q: s.db}).ListUsers(ctx)
+	return (&Tx{q: s.db, cipher: s.cipher}).ListUsers(ctx)
 }
 
 func (s *Store) CountAdmins(ctx context.Context) (int, error) {
-	return (&Tx{q: s.db}).CountAdmins(ctx)
+	return (&Tx{q: s.db, cipher: s.cipher}).CountAdmins(ctx)
 }

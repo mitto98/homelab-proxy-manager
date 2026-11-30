@@ -491,6 +491,133 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResolverInUse" }
         "500": { $ref: "#/components/responses/Error" }
+  /custom-certificates:
+    get:
+      operationId: listCustomCertificates
+      summary: List all custom certificates, oldest first
+      description: |
+        Never includes private keys. `domains` and `notAfter` are read from the
+        certificate itself.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The certificates
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CustomCertificate" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createCustomCertificate
+      summary: Upload a certificate and its private key
+      description: |
+        The chain must start with the server certificate, the private key must
+        match it and be unencrypted, and the certificate must not be expired
+        (`400` with `field: certificatePem` or `privateKey`). The server derives
+        the names (`domains`) and the expiry from the certificate. The key is
+        stored encrypted and never returned. Hosts pick the certificate with
+        `customCertificateId`; nothing is renewed automatically.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomCertificateCreate" }
+      responses:
+        "201":
+          description: The stored certificate
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Another certificate has the name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+  /custom-certificates/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getCustomCertificate
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The certificate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateCustomCertificate
+      summary: Replace a certificate (and optionally its key) under the same id
+      description: |
+        Hosts keep their reference. Omit `privateKey` to keep the stored key; the
+        new certificate must then match it. The same checks as an upload apply.
+        If hosts use the certificate and the new certificate does not cover all
+        of their domains, nothing is changed and the answer is `409` with the
+        uncovered `domains`.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomCertificateUpdate" }
+      responses:
+        "200":
+          description: The updated certificate
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The name is taken, or the new certificate leaves domains of hosts that use it uncovered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteCustomCertificate
+      summary: Delete a certificate that no host uses
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Hosts still use the certificate; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateConflict" }
+        "500": { $ref: "#/components/responses/Error" }
   /settings:
     get:
       operationId: getSettings
@@ -632,6 +759,15 @@ components:
             The ACME resolver that obtains this host's certificate, or `null`
             (the default) to serve plain HTTP only. It must exist (`400` with
             `field: acmeResolverId` otherwise).
+        customCertificateId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            A custom certificate to serve instead of an ACME one, or `null`. It
+            must exist and cover every domain of the host, wildcard names
+            included (`400` with `field: customCertificateId` otherwise). At
+            most one of `acmeResolverId` and `customCertificateId` may be set.
         forceHttps:
           type: boolean
           default: false
@@ -646,7 +782,7 @@ components:
           description: Add `includeSubDomains` to the HSTS header. Needs `hstsEnabled`.
     Host:
       type: object
-      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, forceHttps, hstsEnabled, hstsIncludeSubdomains, createdAt, updatedAt]
+      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, customCertificateId, forceHttps, hstsEnabled, hstsIncludeSubdomains, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         kind: { type: string, enum: [proxy] }
@@ -659,6 +795,7 @@ components:
         upstreamPort: { type: integer }
         upstreamSkipTlsVerify: { type: boolean }
         acmeResolverId: { type: integer, format: int64, nullable: true }
+        customCertificateId: { type: integer, format: int64, nullable: true }
         forceHttps: { type: boolean }
         hstsEnabled: { type: boolean }
         hstsIncludeSubdomains: { type: boolean }
@@ -752,6 +889,59 @@ components:
           type: array
           items: { type: string }
           description: The first domain of every host that uses the resolver
+    CustomCertificateCreate:
+      description: |
+        A certificate chain and its private key, both PEM. The names and expiry
+        are read from the certificate; the client cannot set them.
+      type: object
+      required: [name, certificatePem, privateKey]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64, description: Unique, ignoring case }
+        certificatePem:
+          type: string
+          description: The server certificate followed by its intermediates, PEM
+        privateKey:
+          type: string
+          writeOnly: true
+          description: The unencrypted private key, PEM. Never returned.
+    CustomCertificateUpdate:
+      type: object
+      required: [name, certificatePem]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        certificatePem: { type: string }
+        privateKey:
+          type: string
+          writeOnly: true
+          description: A new private key; omit to keep the stored one. Never returned.
+    CustomCertificate:
+      type: object
+      required: [id, name, domains, certificatePem, notAfter, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+          description: The DNS names (SANs) of the certificate, wildcards included
+        certificatePem: { type: string }
+        notAfter: { type: string, format: date-time, description: When the certificate expires }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CertificateConflict:
+      description: |
+        A `409` about a custom certificate: the name is taken (`field: name`), a
+        deletion is refused because hosts use it (`domains`: the first domain of
+        each host), or a replacement leaves domains of hosts that use it
+        uncovered (`field: certificatePem`, `domains`: the uncovered domains).
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        field: { type: string }
+        domains:
+          type: array
+          items: { type: string }
     SettingsInput:
       description: |
         The settings an admin can change in this version. `defaultAcmeEmail` is

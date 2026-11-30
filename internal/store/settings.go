@@ -45,7 +45,7 @@ func (t *Tx) UpdateSettings(ctx context.Context, s model.Settings) error {
 // GetSettings and UpdateSettings on the Store each run in their own transaction.
 
 func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
-	return (&Tx{q: s.db}).GetSettings(ctx)
+	return (&Tx{q: s.db, cipher: s.cipher}).GetSettings(ctx)
 }
 
 func (s *Store) UpdateSettings(ctx context.Context, v model.Settings) error {

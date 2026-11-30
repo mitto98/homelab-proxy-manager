@@ -9,6 +9,8 @@
 package render
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -50,21 +52,76 @@ type Input struct {
 	// certificates. All resolvers share it: Traefik keys the entries by
 	// resolver name inside the file.
 	ACMEStorage string
+	// Certificates holds the content of the custom certificates hosts may use.
+	// Only those an enabled host references are rendered.
+	Certificates []Certificate
+	// CertsDir is the absolute path of the directory the certificate files are
+	// written to, a sibling of DynamicDir (see [CertFileName]).
+	CertsDir string
+}
+
+// Certificate is a custom certificate as the renderer needs it. Combined is the
+// certificate chain followed by the private key, as one PEM: the content of the
+// file Traefik reads. The renderer never sees the encrypted key; decrypting is
+// the apply pipeline's job. An empty Combined means the key could not be read
+// (for example secret.key was replaced): the certificate is then left out and
+// Traefik serves its default certificate for the host, instead of the Panel
+// failing to publish anything.
+type Certificate struct {
+	ID       int64
+	Combined []byte
+}
+
+// CertFile is a file the apply pipeline must write under CertsDir before it
+// writes the dynamic file.
+type CertFile struct {
+	Name    string
+	Content []byte
+}
+
+// CertFileName is the name of a custom certificate's file: its id and the first
+// 8 hex digits of the sha256 of the content. Traefik reads certificate files
+// only while it rebuilds its configuration, and only events in the dynamic
+// directory trigger that, so a replaced certificate must change the text of
+// panel.yml; the hash in the name does that (docs/architecture.md section 7.3).
+func CertFileName(id int64, content []byte) string {
+	sum := sha256.Sum256(content)
+	return strconv.FormatInt(id, 10) + "-" + hex.EncodeToString(sum[:4]) + ".pem"
 }
 
 // Model is the rendered configuration as typed values, before it becomes YAML.
 type Model struct {
 	Dynamic Dynamic
 	Static  Static
+	// CertFiles are the certificate files Dynamic.TLS refers to, by name.
+	CertFiles []CertFile
 
 	// duplicateRouters records router names produced twice. The maps cannot hold
 	// both, so Build notes it here and Validate reports it.
 	duplicateRouters []string
+	// missingCerts records custom certificate ids an enabled host references
+	// that the input does not hold.
+	missingCerts []int64
 }
 
 // Dynamic is the content of dynamic/panel.yml.
 type Dynamic struct {
 	HTTP HTTP `yaml:"http,omitempty"`
+	// TLS lists the custom certificates. Omitted when there are none, so a
+	// Panel without custom certificates writes the same bytes as before.
+	TLS *TLS `yaml:"tls,omitempty"`
+}
+
+// TLS is Traefik's "tls" section of the dynamic configuration.
+type TLS struct {
+	Certificates []TLSCertificate `yaml:"certificates"`
+}
+
+// TLSCertificate names the files of one certificate. CertFile and KeyFile are
+// the same combined PEM: Traefik finds each block by type (spike 4.2).
+type TLSCertificate struct {
+	CertFile string `yaml:"certFile"`
+	KeyFile  string `yaml:"keyFile"`
 }
 
 // HTTP is Traefik's "http" section. Empty maps are omitted, and with no enabled
@@ -89,9 +146,11 @@ type Router struct {
 }
 
 // RouterTLS turns on TLS for a router. CertResolver names an entry of the
-// static config's certificatesResolvers ([ResolverName]).
+// static config's certificatesResolvers ([ResolverName]); it is empty for a
+// router that uses a custom certificate, which Traefik picks by SNI from the
+// certificates of the "tls" section ("tls: {}").
 type RouterTLS struct {
-	CertResolver string `yaml:"certResolver"`
+	CertResolver string `yaml:"certResolver,omitempty"`
 }
 
 // Middleware is one middleware; exactly one field is set.
@@ -268,6 +327,7 @@ func Build(in Input) Model {
 
 	var http HTTP
 	var dups []string
+	usedCerts := map[int64]bool{}
 	for _, h := range hosts {
 		// Disabled hosts are left out entirely; so are kinds the renderer does not
 		// know yet (Redirection Hosts arrive in stage 5).
@@ -287,12 +347,19 @@ func Build(in Input) Model {
 		}
 		rule := strings.Join(rules, " || ")
 		httpRouter := Router{Rule: rule, EntryPoints: []string{EntryPointWeb}, Service: serviceName(h.ID)}
-		if h.ACMEResolverID != nil {
+		if h.ACMEResolverID != nil || h.CustomCertificateID != nil {
 			// A host with a certificate is also served on websecure, with the
-			// resolver that obtains it.
+			// resolver that obtains it or the custom certificate Traefik finds
+			// by name.
+			tlsCfg := &RouterTLS{}
+			if h.ACMEResolverID != nil {
+				tlsCfg.CertResolver = ResolverName(*h.ACMEResolverID)
+			} else {
+				usedCerts[*h.CustomCertificateID] = true
+			}
 			httpsRouter := Router{
 				Rule: rule, EntryPoints: []string{EntryPointWebsecure}, Service: serviceName(h.ID),
-				TLS: &RouterTLS{CertResolver: ResolverName(*h.ACMEResolverID)},
+				TLS: tlsCfg,
 			}
 			if h.HSTSEnabled {
 				if http.Middlewares == nil {
@@ -333,9 +400,13 @@ func Build(in Input) Model {
 		http.Services[serviceName(h.ID)] = Service{LoadBalancer: lb}
 	}
 
+	tlsSection, certFiles, missing := customCertificates(in, usedCerts)
+
 	return Model{
 		duplicateRouters: dups,
-		Dynamic:          Dynamic{HTTP: http},
+		missingCerts:     missing,
+		CertFiles:        certFiles,
+		Dynamic:          Dynamic{HTTP: http, TLS: tlsSection},
 		Static: Static{
 			Global: Global{},
 			EntryPoints: map[string]EntryPoint{
@@ -353,6 +424,45 @@ func Build(in Input) Model {
 	}
 }
 
+// customCertificates renders the "tls" section for the certificates in use, in
+// id order, and the files it refers to. A used id the input does not hold is
+// returned in missing; one with no content is skipped (see [Certificate]).
+func customCertificates(in Input, used map[int64]bool) (*TLS, []CertFile, []int64) {
+	if len(used) == 0 {
+		return nil, nil, nil
+	}
+	byID := make(map[int64]Certificate, len(in.Certificates))
+	for _, c := range in.Certificates {
+		byID[c.ID] = c
+	}
+	ids := make([]int64, 0, len(used))
+	for id := range used {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	var t TLS
+	var files []CertFile
+	var missing []int64
+	for _, id := range ids {
+		c, ok := byID[id]
+		if !ok {
+			missing = append(missing, id)
+			continue
+		}
+		if len(c.Combined) == 0 {
+			continue
+		}
+		name := CertFileName(id, c.Combined)
+		path := filepath.Join(in.CertsDir, name)
+		t.Certificates = append(t.Certificates, TLSCertificate{CertFile: path, KeyFile: path})
+		files = append(files, CertFile{Name: name, Content: c.Combined})
+	}
+	if len(t.Certificates) == 0 {
+		return nil, nil, missing
+	}
+	return &t, files, missing
+}
+
 // upstreamURL joins scheme, host and port; JoinHostPort brackets IPv6 literals.
 func upstreamURL(h model.Host) string {
 	return h.UpstreamScheme + "://" + net.JoinHostPort(h.UpstreamHost, strconv.Itoa(h.UpstreamPort))
@@ -368,6 +478,12 @@ func (m Model) Validate() error {
 	if len(m.duplicateRouters) > 0 {
 		return fmt.Errorf("router %q is defined more than once", m.duplicateRouters[0])
 	}
+	if len(m.missingCerts) > 0 {
+		return fmt.Errorf("a host refers to custom certificate %d, which does not exist", m.missingCerts[0])
+	}
+	if m.Dynamic.TLS != nil && !filepath.IsAbs(m.Dynamic.TLS.Certificates[0].CertFile) {
+		return fmt.Errorf("custom certificate file %q is not an absolute path", m.Dynamic.TLS.Certificates[0].CertFile)
+	}
 	for _, name := range sortedKeys(h.Routers) {
 		r := h.Routers[name]
 		if strings.TrimSpace(r.Rule) == "" {
@@ -381,7 +497,7 @@ func (m Model) Validate() error {
 				return fmt.Errorf("router %q refers to middleware %q, which does not exist", name, mw)
 			}
 		}
-		if r.TLS != nil {
+		if r.TLS != nil && r.TLS.CertResolver != "" {
 			// A router naming a resolver that is not in traefik.yml would load
 			// and then never get a certificate.
 			if _, ok := m.Static.CertificatesResolvers[r.TLS.CertResolver]; !ok {

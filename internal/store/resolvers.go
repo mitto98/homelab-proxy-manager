@@ -175,9 +175,9 @@ func (s *Store) DeleteResolver(ctx context.Context, id int64) error {
 }
 
 func (s *Store) GetResolver(ctx context.Context, id int64) (model.Resolver, error) {
-	return (&Tx{q: s.db}).GetResolver(ctx, id)
+	return (&Tx{q: s.db, cipher: s.cipher}).GetResolver(ctx, id)
 }
 
 func (s *Store) ListResolvers(ctx context.Context) ([]model.Resolver, error) {
-	return (&Tx{q: s.db}).ListResolvers(ctx)
+	return (&Tx{q: s.db, cipher: s.cipher}).ListResolvers(ctx)
 }

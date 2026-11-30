@@ -14,19 +14,29 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go driver, registers "sqlite"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/migrations"
 )
 
 // Store wraps the database handle.
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	cipher secrets.Cipher
 }
+
+// Option customises Open.
+type Option func(*Store)
+
+// WithCipher gives the store the cipher it encrypts secrets with (custom
+// certificate keys). Without one, a store refuses to write or read a secret
+// with [ErrNoCipher] instead of ever storing it in the clear.
+func WithCipher(c secrets.Cipher) Option { return func(s *Store) { s.cipher = c } }
 
 // timeLayout is a fixed-width UTC format, so string comparison matches time order.
 const timeLayout = "2006-01-02T15:04:05Z"
 
 // Open opens (creating if needed) the database at path and applies migrations.
-func Open(ctx context.Context, path string) (*Store, error) {
+func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	dsn := "file:" + path +
 		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
@@ -36,6 +46,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// One connection serialises writes and avoids SQLITE_BUSY; the panel is low traffic.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
+	for _, o := range opts {
+		o(s)
+	}
 	if err := s.migrate(ctx, migrations.FS); err != nil {
 		db.Close()
 		return nil, err
@@ -99,6 +112,9 @@ var (
 	ErrSetupDone = errors.New("setup already completed")
 	ErrNotFound  = errors.New("not found")
 	ErrConflict  = errors.New("already exists")
+	// ErrNoCipher is returned when a secret is read or written on a store that
+	// was opened without [WithCipher].
+	ErrNoCipher = errors.New("the store has no cipher for secrets")
 	// ErrLastAdmin is returned when a change would leave the Panel without an
 	// admin: deleting or demoting the only one. It matches ErrConflict.
 	ErrLastAdmin = fmt.Errorf("the last admin cannot be deleted or demoted: %w", ErrConflict)

@@ -53,12 +53,9 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// No consumer yet: slices 4.3 (custom certificate keys) and 4.4 (DNS
-	// credentials) will pass it to the store.
-	_ = sec
 	slog.Info("secret key ready", "file", filepath.Join(dataDir, secrets.KeyFileName))
 
-	st, err := store.Open(ctx, filepath.Join(dataDir, "panel.db"))
+	st, err := store.Open(ctx, filepath.Join(dataDir, "panel.db"), store.WithCipher(sec))
 	if err != nil {
 		return err
 	}

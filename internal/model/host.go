@@ -29,10 +29,11 @@ type Host struct {
 	UpstreamHost          string
 	UpstreamPort          int
 	UpstreamSkipTLSVerify bool
-	// ACMEResolverID is the resolver that obtains this host's certificate, nil
-	// for a host served over plain HTTP. Custom certificates (stage 4) will be a
-	// second way to have a certificate; a host references at most one.
-	ACMEResolverID *int64
+	// ACMEResolverID is the resolver that obtains this host's certificate and
+	// CustomCertificateID an uploaded certificate to serve instead. A host
+	// references at most one; with neither it is served over plain HTTP.
+	ACMEResolverID      *int64
+	CustomCertificateID *int64
 	// ForceHTTPS redirects HTTP requests to HTTPS. HSTSEnabled makes browsers
 	// remember to use HTTPS, HSTSIncludeSubdomains extends that to subdomains.
 	// All three need a certificate (see Validate).
@@ -72,8 +73,8 @@ func (h *Host) Normalize() {
 }
 
 // HasCertificate reports whether the host has a certificate to serve HTTPS
-// with. Stage 4 widens this to custom certificates.
-func (h *Host) HasCertificate() bool { return h.ACMEResolverID != nil }
+// with: from a resolver, or an uploaded one.
+func (h *Host) HasCertificate() bool { return h.ACMEResolverID != nil || h.CustomCertificateID != nil }
 
 // Validate checks a normalized Proxy Host and returns a *ValidationError for
 // the first problem found.
@@ -106,12 +107,18 @@ func (h *Host) Validate() error {
 	if h.ACMEResolverID != nil && *h.ACMEResolverID < 1 {
 		return invalid("acmeResolverId", "certificate resolver id must be a positive number")
 	}
+	if h.CustomCertificateID != nil && *h.CustomCertificateID < 1 {
+		return invalid("customCertificateId", "custom certificate id must be a positive number")
+	}
+	if h.ACMEResolverID != nil && h.CustomCertificateID != nil {
+		return invalid("customCertificateId", "choose either a certificate resolver or a custom certificate, not both")
+	}
 	// Without a certificate there is no HTTPS to force or to pin with HSTS.
 	if h.ForceHTTPS && !h.HasCertificate() {
-		return invalid("forceHttps", "force HTTPS needs a certificate: choose a certificate resolver")
+		return invalid("forceHttps", "force HTTPS needs a certificate: choose a certificate resolver or a custom certificate")
 	}
 	if h.HSTSEnabled && !h.HasCertificate() {
-		return invalid("hstsEnabled", "HSTS needs a certificate: choose a certificate resolver")
+		return invalid("hstsEnabled", "HSTS needs a certificate: choose a certificate resolver or a custom certificate")
 	}
 	if h.HSTSIncludeSubdomains && !h.HSTSEnabled {
 		return invalid("hstsIncludeSubdomains", "including subdomains needs HSTS to be enabled")

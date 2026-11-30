@@ -11,6 +11,7 @@ export function host(over: Partial<Host> & { id: number }): Host {
     upstreamPort: 8080,
     upstreamSkipTlsVerify: false,
     acmeResolverId: null,
+    customCertificateId: null,
     forceHttps: false,
     hstsEnabled: false,
     hstsIncludeSubdomains: false,

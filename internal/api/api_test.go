@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
 )
@@ -25,7 +27,7 @@ func newServer(t *testing.T) *httptest.Server {
 // "none" controller. It also returns the store for assertions.
 func newServerAt(t *testing.T, dataDir string, opts ...apply.Option) (*httptest.Server, *store.Store) {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), store.WithCipher(testCipher(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,4 +129,14 @@ func TestSPAFallback(t *testing.T) {
 	if got := do(t, http.DefaultClient, "GET", ts.URL+"/api/nope", "").StatusCode; got != 404 {
 		t.Fatalf("unknown api route: %d", got)
 	}
+}
+
+// testCipher is the cipher the test Panels encrypt custom certificate keys with.
+func testCipher(t *testing.T) *secrets.Service {
+	t.Helper()
+	c, err := secrets.New(bytes.Repeat([]byte{9}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

@@ -298,6 +298,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/custom-certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all custom certificates, oldest first
+         * @description Never includes private keys. `domains` and `notAfter` are read from the
+         *     certificate itself.
+         */
+        get: operations["listCustomCertificates"];
+        put?: never;
+        /**
+         * Upload a certificate and its private key
+         * @description The chain must start with the server certificate, the private key must
+         *     match it and be unencrypted, and the certificate must not be expired
+         *     (`400` with `field: certificatePem` or `privateKey`). The server derives
+         *     the names (`domains`) and the expiry from the certificate. The key is
+         *     stored encrypted and never returned. Hosts pick the certificate with
+         *     `customCertificateId`; nothing is renewed automatically.
+         */
+        post: operations["createCustomCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-certificates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getCustomCertificate"];
+        /**
+         * Replace a certificate (and optionally its key) under the same id
+         * @description Hosts keep their reference. Omit `privateKey` to keep the stored key; the
+         *     new certificate must then match it. The same checks as an upload apply.
+         *     If hosts use the certificate and the new certificate does not cover all
+         *     of their domains, nothing is changed and the answer is `409` with the
+         *     uncovered `domains`.
+         */
+        put: operations["updateCustomCertificate"];
+        post?: never;
+        /** Delete a certificate that no host uses */
+        delete: operations["deleteCustomCertificate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -387,6 +444,14 @@ export interface components {
              */
             acmeResolverId?: number | null;
             /**
+             * Format: int64
+             * @description A custom certificate to serve instead of an ACME one, or `null`. It
+             *     must exist and cover every domain of the host, wildcard names
+             *     included (`400` with `field: customCertificateId` otherwise). At
+             *     most one of `acmeResolverId` and `customCertificateId` may be set.
+             */
+            customCertificateId?: number | null;
+            /**
              * @description Redirect HTTP requests to HTTPS. Needs a certificate.
              * @default false
              */
@@ -416,6 +481,8 @@ export interface components {
             upstreamSkipTlsVerify: boolean;
             /** Format: int64 */
             acmeResolverId: number | null;
+            /** Format: int64 */
+            customCertificateId: number | null;
             forceHttps: boolean;
             hstsEnabled: boolean;
             hstsIncludeSubdomains: boolean;
@@ -498,6 +565,52 @@ export interface components {
             error: string;
             /** @description The first domain of every host that uses the resolver */
             domains: string[];
+        };
+        /**
+         * @description A certificate chain and its private key, both PEM. The names and expiry
+         *     are read from the certificate; the client cannot set them.
+         */
+        CustomCertificateCreate: {
+            /** @description Unique */
+            name: string;
+            /** @description The server certificate followed by its intermediates, PEM */
+            certificatePem: string;
+            /** @description The unencrypted private key, PEM. Never returned. */
+            privateKey: string;
+        };
+        CustomCertificateUpdate: {
+            name: string;
+            certificatePem: string;
+            /** @description A new private key; omit to keep the stored one. Never returned. */
+            privateKey?: string;
+        };
+        CustomCertificate: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description The DNS names (SANs) of the certificate, wildcards included */
+            domains: string[];
+            certificatePem: string;
+            /**
+             * Format: date-time
+             * @description When the certificate expires
+             */
+            notAfter: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /**
+         * @description A `409` about a custom certificate: the name is taken (`field: name`), a
+         *     deletion is refused because hosts use it (`domains`: the first domain of
+         *     each host), or a replacement leaves domains of hosts that use it
+         *     uncovered (`field: certificatePem`, `domains`: the uncovered domains).
+         */
+        CertificateConflict: {
+            error: string;
+            field?: string;
+            domains?: string[];
         };
         /**
          * @description The settings an admin can change in this version. `defaultAcmeEmail` is
@@ -1186,6 +1299,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolverInUse"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    listCustomCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The certificates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomCertificate"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createCustomCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomCertificateCreate"];
+            };
+        };
+        responses: {
+            /** @description The stored certificate */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomCertificate"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description Another certificate has the name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateConflict"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    getCustomCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The certificate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomCertificate"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateCustomCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomCertificateUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated certificate */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomCertificate"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The name is taken, or the new certificate leaves domains of hosts that use it uncovered */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateConflict"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteCustomCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Hosts still use the certificate; nothing was deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateConflict"];
                 };
             };
             500: components["responses"]["Error"];

@@ -31,6 +31,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/model"
 	"github.com/mitto98/homelab-proxy-manager/internal/render"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
@@ -41,6 +42,11 @@ const (
 	StaticFile  = "traefik.yml"
 	DynamicDir  = "dynamic"
 	DynamicFile = "panel.yml"
+	// CertsDir holds the custom certificate files (certificate chain and private
+	// key in one PEM, mode 0600). It is a sibling of DynamicDir on purpose: a
+	// file inside the watched directory is a stray file to the status warning,
+	// and a subdirectory is not watched at all (docs/architecture.md 7.3).
+	CertsDir = "certs"
 	// ACMEFile is written by Traefik, never by the Panel; the static config only
 	// points at it.
 	ACMEFile = "acme.json"
@@ -67,12 +73,13 @@ type Result struct {
 
 // Applier runs the pipeline. Create it with [New]; it is safe for concurrent use.
 type Applier struct {
-	st      *store.Store
-	ctrl    traefik.Controller
-	staticP string // <data>/traefik.yml
-	acmeP   string // <data>/acme.json
-	dynDir  string // <data>/dynamic
-	log     *slog.Logger
+	st       *store.Store
+	ctrl     traefik.Controller
+	staticP  string // <data>/traefik.yml
+	acmeP    string // <data>/acme.json
+	dynDir   string // <data>/dynamic
+	certsDir string // <data>/certs
+	log      *slog.Logger
 
 	// validate checks the rendered model; tests replace it to force failures.
 	validate func(render.Model) error
@@ -112,6 +119,7 @@ func New(st *store.Store, ctrl traefik.Controller, dataDir string, opts ...Optio
 		staticP:  filepath.Join(abs, StaticFile),
 		acmeP:    filepath.Join(abs, ACMEFile),
 		dynDir:   filepath.Join(abs, DynamicDir),
+		certsDir: filepath.Join(abs, CertsDir),
 		log:      slog.Default(),
 		validate: render.Model.Validate,
 		now:      time.Now,
@@ -167,6 +175,7 @@ func (a *Applier) DynamicDir() string { return a.dynDir }
 
 func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result, error) {
 	var dynamic, static []byte
+	var certFiles []render.CertFile
 	err := a.st.WithTx(ctx, func(tx *store.Tx) error {
 		// 1. Apply the change.
 		if change != nil {
@@ -187,9 +196,14 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		if err != nil {
 			return fmt.Errorf("read resolvers: %w", err)
 		}
+		certs, err := a.loadCertificates(ctx, tx, hosts)
+		if err != nil {
+			return err
+		}
 		m := render.Build(render.Input{
 			Settings: settings, Hosts: hosts, Resolvers: resolvers,
 			DynamicDir: a.dynDir, ACMEStorage: a.acmeP,
+			Certificates: certs, CertsDir: a.certsDir,
 		})
 		// 3. Validate; returning an error rolls the transaction back.
 		if err := a.validate(m); err != nil {
@@ -208,6 +222,7 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		if static, err = m.StaticYAML(); err != nil {
 			return err
 		}
+		certFiles = m.CertFiles
 		return nil
 		// 4. WithTx commits when this function returns nil.
 	})
@@ -216,7 +231,7 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 	}
 
 	// 5. Write the files.
-	res, err := a.publish(dynamic, static)
+	res, err := a.publish(dynamic, static, certFiles)
 	if err != nil {
 		return res, err
 	}
@@ -234,7 +249,7 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 // publish writes the dynamic file first, then the static one. Files are only
 // replaced when their content differs, which also keeps Traefik's file watcher
 // quiet for changes that do not alter a file.
-func (a *Applier) publish(dynamic, static []byte) (res Result, err error) {
+func (a *Applier) publish(dynamic, static []byte, certFiles []render.CertFile) (res Result, err error) {
 	// Record the time even when a later write fails: the dynamic file may
 	// already have changed, and Traefik is then reloading.
 	defer func() {
@@ -247,11 +262,51 @@ func (a *Applier) publish(dynamic, static []byte) (res Result, err error) {
 			return res, fmt.Errorf("create %s: %w (the change is stored; files are rewritten by the next apply or start)", d, err)
 		}
 	}
+	// Certificate files first: panel.yml names them, and Traefik reads them when
+	// it reloads because panel.yml changed.
+	if err := a.writeCertFiles(certFiles); err != nil {
+		return res, fmt.Errorf("%w (the change is stored; files are rewritten by the next apply or start)", err)
+	}
 	if res.DynamicChanged, err = a.writeIfChanged(a.dynDir, DynamicFile, dynamic); err != nil {
 		return res, fmt.Errorf("write dynamic config: %w (the change is stored; files are rewritten by the next apply or start)", err)
+	}
+	if err := a.removeStaleCertFiles(certFiles); err != nil {
+		return res, fmt.Errorf("remove old certificate files: %w", err)
 	}
 	if res.StaticChanged, err = a.writeIfChanged(filepath.Dir(a.staticP), StaticFile, static); err != nil {
 		return res, fmt.Errorf("write static config: %w (the change is stored; files are rewritten by the next apply or start)", err)
 	}
 	return res, nil
+}
+
+// loadCertificates reads the custom certificates that enabled Proxy Hosts use
+// and decrypts their keys into the combined PEM the renderer writes to disk. A
+// key that cannot be decrypted (secret.key was replaced or the value is
+// damaged) is logged and left out, not an error: failing here would make every
+// later change, and the Panel's start, impossible until the certificate is
+// uploaded again, and it can only be uploaded again through the Panel.
+func (a *Applier) loadCertificates(ctx context.Context, tx *store.Tx, hosts []model.Host) ([]render.Certificate, error) {
+	seen := map[int64]bool{}
+	var out []render.Certificate
+	for _, h := range hosts {
+		if !h.Enabled || h.Kind != model.KindProxy || h.CustomCertificateID == nil || seen[*h.CustomCertificateID] {
+			continue
+		}
+		id := *h.CustomCertificateID
+		seen[id] = true
+		c, err := tx.GetCertificate(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("read custom certificate %d: %w", id, err)
+		}
+		key, err := tx.CertificatePrivateKey(ctx, id)
+		if err != nil {
+			a.log.Error("custom certificate skipped: its private key cannot be read; upload the certificate again",
+				"certificate", id, "name", c.Name, "error", err)
+			out = append(out, render.Certificate{ID: id})
+			continue
+		}
+		combined := append([]byte(c.CertificatePEM), key...)
+		out = append(out, render.Certificate{ID: id, Combined: combined})
+	}
+	return out, nil
 }

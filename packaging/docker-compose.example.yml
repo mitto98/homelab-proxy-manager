@@ -1,0 +1,38 @@
+# Example Docker Compose file for homelab-proxy-manager.
+#
+#   docker compose -f docker-compose.example.yml up -d
+#
+# Open http://<this host>:81 and create the administrator account (the first
+# visit asks for it). Proxy Hosts you create there are served by Traefik on
+# ports 80 and 443.
+services:
+  homelab-proxy-manager:
+    # Published by the release pipeline (slice 7.2); until then build it from a
+    # checkout of the repository: replace `image:` with
+    #   build: { context: .., dockerfile: packaging/Dockerfile }
+    image: ghcr.io/mitto98/homelab-proxy-manager:latest
+    restart: unless-stopped
+    ports:
+      - "80:80" # HTTP: Traefik, the proxied sites
+      - "443:443" # HTTPS: Traefik, the proxied sites
+      # The Panel (UI and API). It has a login but no TLS of its own: do not
+      # expose it to the internet. To keep it on this machine only, use
+      # "127.0.0.1:81:81" and reach it through an SSH tunnel or a Proxy Host.
+      - "81:81"
+    volumes:
+      # Everything the Panel keeps: database, secret key, generated Traefik
+      # config and certificates (acme.json). A copy of this volume is a complete
+      # backup. Use a named volume, as here, or a directory: a directory is
+      # re-owned to the container's unprivileged user (uid 10001) on start.
+      - hpm-data:/data
+    # Containers on the same Compose network can be proxied by service name:
+    # put the upstream in this file (or attach this service to its network) and
+    # use its service name and port as the Proxy Host's upstream host and port.
+    #
+    # Do not add `cap_drop: [ALL]` or `security_opt: [no-new-privileges:true]`
+    # without reading "Privileged ports" in docs/development.md: Traefik needs
+    # the file capability cap_net_bind_service to bind ports 80 and 443 as a
+    # non-root user.
+
+volumes:
+  hpm-data:

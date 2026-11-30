@@ -67,13 +67,14 @@ func (s *Server) lastApply() time.Time {
 func (s *Server) hostStatus(h model.Host, snap *traefik.Snapshot, lastApply, now time.Time) HostStatus {
 	st := traefik.HostStatus(traefik.StatusInput{
 		Host: h,
-		// EXTENSION POINT (slice 3.2): once hosts have an ACME resolver and an
-		// HTTPS router, set HTTPS from the host's TLS setting and
-		// WantsCertificate from acme_resolver_id != nil. Slice 6.2 adds
-		// Upstream from the probe cache here.
-		Snapshot:  snap,
-		LastApply: lastApply,
-		Now:       now,
+		// A host with an ACME resolver is also served by a "-https" router and
+		// needs a certificate (internal/render). Slice 6.2 adds Upstream from
+		// the probe cache here.
+		HTTPS:            h.ACMEResolverID != nil,
+		WantsCertificate: h.ACMEResolverID != nil,
+		Snapshot:         snap,
+		LastApply:        lastApply,
+		Now:              now,
 	})
 	return HostStatus{HostId: h.ID, State: HostStatusState(st.State), Message: st.Message, Applying: st.Applying}
 }

@@ -74,8 +74,46 @@ func createKey(dataDir, path string) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("secrets: write %s: %w", KeyFileName, err)
 	}
-	if err := os.Link(tmp.Name(), path); err != nil && !errors.Is(err, fs.ErrExist) {
+	switch err := linkFile(tmp.Name(), path); {
+	case err == nil, errors.Is(err, fs.ErrExist):
+		return nil
+	default:
+		// Not every file system supports hard links (SMB/CIFS shares and some
+		// FUSE mounts do not), and /data on a NAS is a normal homelab setup.
+		// Fall back to creating the final file exclusively.
+		return createKeyExclusive(path, key)
+	}
+}
+
+// linkFile is os.Link; tests replace it to simulate a file system without
+// hard links.
+var linkFile = os.Link
+
+// createKeyExclusive is the fallback of createKey. O_EXCL means it can never
+// replace an existing key, but unlike the hard-link path the file is visible
+// while it is being written: a crash in between leaves a file of the wrong size,
+// which readKey rejects with a clear error instead of using it. A concurrent
+// first start by another process could read that partial file and refuse to
+// start; the Panel is a single process per data directory, so that is accepted
+// for the fallback.
+func createKeyExclusive(path string, key []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil // another start won; the caller reads its key back
+	}
+	if err != nil {
 		return fmt.Errorf("secrets: install %s: %w", KeyFileName, err)
+	}
+	_, werr := f.Write(key)
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		os.Remove(path) // never leave a partial key behind after a failed write
+		return fmt.Errorf("secrets: write %s: %w", KeyFileName, werr)
 	}
 	return nil
 }

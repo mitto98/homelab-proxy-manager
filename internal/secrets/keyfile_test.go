@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -200,5 +201,67 @@ func TestStrictModeDoesNotWarn(t *testing.T) {
 	}
 	if buf.Len() != 0 {
 		t.Fatalf("unexpected log output: %q", buf.String())
+	}
+}
+
+// noHardLinks makes the hard-link install fail like it does on SMB/CIFS shares
+// and some FUSE mounts.
+func noHardLinks(t *testing.T) {
+	t.Helper()
+	old := linkFile
+	linkFile = func(string, string) error {
+		return &os.LinkError{Op: "link", Err: errors.New("operation not supported")}
+	}
+	t.Cleanup(func() { linkFile = old })
+}
+
+func TestKeyIsCreatedOnFileSystemsWithoutHardLinks(t *testing.T) {
+	noHardLinks(t)
+	dir := t.TempDir()
+	key, err := LoadOrCreateKey(dir, quietLogger())
+	if err != nil {
+		t.Fatalf("a file system without hard links must not stop startup: %v", err)
+	}
+	if len(key) != KeySize {
+		t.Fatalf("key is %d bytes", len(key))
+	}
+	fi, err := os.Stat(filepath.Join(dir, KeyFileName))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("key file: %v, %v", fi, err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("only %s may remain in the data directory (no temp file), found %d entries", KeyFileName, len(entries))
+	}
+	again, err := LoadOrCreateKey(dir, quietLogger())
+	if err != nil || !bytes.Equal(again, key) {
+		t.Fatalf("the next start must read the same key back: %v", err)
+	}
+}
+
+func TestExclusiveFallbackNeverOverwritesAnExistingKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, KeyFileName)
+	want := testKey(9)
+	if err := os.WriteFile(path, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := createKeyExclusive(path, testKey(1)); err != nil {
+		t.Fatalf("an existing key means another start won, not an error: %v", err)
+	}
+	got, _ := os.ReadFile(path)
+	if !bytes.Equal(got, want) {
+		t.Fatal("the fallback overwrote the existing key")
+	}
+}
+
+func TestExclusiveFallbackLeavesNoPartialKeyOnWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	// A path inside a directory that does not exist makes the create itself fail.
+	if err := createKeyExclusive(filepath.Join(dir, "missing", KeyFileName), testKey(1)); err == nil {
+		t.Fatal("want an error")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("nothing may be left behind, found %d entries", len(entries))
 	}
 }

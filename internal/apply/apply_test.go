@@ -495,3 +495,37 @@ func TestMutexCoversTheFileWrites(t *testing.T) {
 		}
 	}
 }
+
+// LastApply moves only when a file was written: the status model's "applying"
+// window must not restart for a change that left every file as it was.
+func TestLastApplyTracksFileWrites(t *testing.T) {
+	e := setup(t)
+	clock := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	e.a.now = func() time.Time { return clock }
+
+	if !e.a.LastApply().IsZero() {
+		t.Fatal("a fresh Applier has no last apply")
+	}
+	if e.a.DynamicDir() != filepath.Join(e.data, DynamicDir) {
+		t.Errorf("DynamicDir = %q", e.a.DynamicDir())
+	}
+	e.create(t, "a.example.com")
+	if got := e.a.LastApply(); !got.Equal(clock) {
+		t.Fatalf("after a write LastApply = %v, want %v", got, clock)
+	}
+
+	// Start with nothing changed on disk writes nothing and keeps the time.
+	clock = clock.Add(time.Hour)
+	if err := e.a.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.a.LastApply(); !got.Equal(clock.Add(-time.Hour)) {
+		t.Errorf("an apply that wrote nothing moved LastApply to %v", got)
+	}
+
+	// A change that alters the dynamic file moves it.
+	e.create(t, "b.example.com")
+	if got := e.a.LastApply(); !got.Equal(clock) {
+		t.Errorf("LastApply = %v, want %v", got, clock)
+	}
+}

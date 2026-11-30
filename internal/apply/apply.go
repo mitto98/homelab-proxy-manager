@@ -26,6 +26,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/render"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
@@ -75,6 +77,11 @@ type Applier struct {
 	// afterTempWritten, set by tests, runs while the temporary file exists.
 	afterTempWritten func(dir string)
 
+	// lastApply is the unix-nano time files were last written, 0 if never in
+	// this run. Atomic so readers (the status API) never wait for the writer lock.
+	lastApply atomic.Int64
+	now       func() time.Time
+
 	mu sync.Mutex // the single writer lock: one pipeline run at a time
 }
 
@@ -105,6 +112,7 @@ func New(st *store.Store, ctrl traefik.Controller, dataDir string, opts ...Optio
 		dynDir:   filepath.Join(abs, DynamicDir),
 		log:      slog.Default(),
 		validate: render.Model.Validate,
+		now:      time.Now,
 	}
 	for _, o := range opts {
 		o(a)
@@ -137,6 +145,23 @@ func (a *Applier) Start(ctx context.Context) error {
 	a.log.Info("traefik config written", "static_changed", res.StaticChanged, "dynamic_changed", res.DynamicChanged)
 	return nil
 }
+
+// LastApply returns when the pipeline last wrote a generated file, or the zero
+// time if it has not in this run. The status model uses it: Traefik needs a
+// couple of seconds to load a change, and a router missing right after an apply
+// is "applying", not failed. It is kept in memory on purpose; after a Panel
+// restart there is nothing to wait for that the Panel started.
+func (a *Applier) LastApply() time.Time {
+	n := a.lastApply.Load()
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n)
+}
+
+// DynamicDir is the directory Traefik's file provider watches. The system
+// status looks in it for files the Panel does not own.
+func (a *Applier) DynamicDir() string { return a.dynDir }
 
 func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result, error) {
 	var dynamic, static []byte
@@ -200,14 +225,19 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 // publish writes the dynamic file first, then the static one. Files are only
 // replaced when their content differs, which also keeps Traefik's file watcher
 // quiet for changes that do not alter a file.
-func (a *Applier) publish(dynamic, static []byte) (Result, error) {
-	var res Result
+func (a *Applier) publish(dynamic, static []byte) (res Result, err error) {
+	// Record the time even when a later write fails: the dynamic file may
+	// already have changed, and Traefik is then reloading.
+	defer func() {
+		if res.DynamicChanged || res.StaticChanged {
+			a.lastApply.Store(a.now().UnixNano())
+		}
+	}()
 	for _, d := range []string{filepath.Dir(a.staticP), a.dynDir} {
 		if err := os.MkdirAll(d, dirMode); err != nil {
 			return res, fmt.Errorf("create %s: %w (the change is stored; files are rewritten by the next apply or start)", d, err)
 		}
 	}
-	var err error
 	if res.DynamicChanged, err = a.writeIfChanged(a.dynDir, DynamicFile, dynamic); err != nil {
 		return res, fmt.Errorf("write dynamic config: %w (the change is stored; files are rewritten by the next apply or start)", err)
 	}

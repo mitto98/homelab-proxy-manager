@@ -197,6 +197,15 @@ built), and `internal/api/status_traefik_test.go` uses a real Traefik through `i
 To make Traefik reject a host's router, store the host without the pipeline and write a router named
 `host-<id>-http` with a missing middleware into a second dynamic file.
 
+### The upstream probe
+
+`internal/probe` (architecture 7.7) dials each enabled host's upstream over TCP and caches the
+result; `api.WithUpstreamProbe` feeds it into `traefik.StatusInput.Upstream`. `main.go` starts it
+and stops it on shutdown. Tests use `probe.WithDialer` (a fake dialer, or a real local listener and
+a released port for open and refused), `WithTimeout` and `WithParallelism`, and call the unexported
+`cycle` directly instead of waiting for the 30 s tick. In API tests pass
+`newStatusEnv(t, func(st *store.Store) Option {...})` to wire a probe; without one hosts are not probed.
+
 ### `web/dist` and the placeholder
 
 `go build` needs at least one file under `web/dist` (`//go:embed all:dist`), so

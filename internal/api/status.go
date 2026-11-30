@@ -68,13 +68,14 @@ func (s *Server) hostStatus(h model.Host, snap *traefik.Snapshot, lastApply, now
 	st := traefik.HostStatus(traefik.StatusInput{
 		Host: h,
 		// A host with an ACME resolver is also served by a "-https" router and
-		// needs a certificate (internal/render). Slice 6.2 adds Upstream from
-		// the probe cache here.
+		// needs a certificate (internal/render). Upstream comes from the probe
+		// cache; reading it never dials.
 		HTTPS:            h.ACMEResolverID != nil,
 		WantsCertificate: h.ACMEResolverID != nil,
 		Snapshot:         snap,
 		LastApply:        lastApply,
 		Now:              now,
+		Upstream:         s.upstreamHealth(h),
 	})
 	return HostStatus{HostId: h.ID, State: HostStatusState(st.State), Message: st.Message, Applying: st.Applying}
 }
@@ -142,4 +143,29 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 		}
 	}
 	return GetSystemStatus200JSONResponse(out), nil
+}
+
+// UpstreamProbe is what the API needs from internal/probe: cached results (never
+// a dial) and a nudge to re-probe soon. *probe.Prober implements it.
+type UpstreamProbe interface {
+	Health(model.Host) *traefik.UpstreamHealth
+	Refresh()
+}
+
+// WithUpstreamProbe sets the probe whose cache feeds host statuses. Without
+// one, hosts are simply not probed.
+func WithUpstreamProbe(p UpstreamProbe) Option { return func(s *Server) { s.probe = p } }
+
+func (s *Server) upstreamHealth(h model.Host) *traefik.UpstreamHealth {
+	if s.probe == nil {
+		return nil
+	}
+	return s.probe.Health(h)
+}
+
+// hostsChanged tells the probe the set of upstreams may have changed.
+func (s *Server) hostsChanged() {
+	if s.probe != nil {
+		s.probe.Refresh()
+	}
 }

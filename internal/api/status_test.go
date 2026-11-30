@@ -77,7 +77,7 @@ type statusEnv struct {
 
 // newStatusEnv serves the API against a fake Traefik API. The fake is reached
 // whatever the api_port setting says, as the factory ignores the port.
-func newStatusEnv(t *testing.T) *statusEnv {
+func newStatusEnv(t *testing.T, extra ...func(*store.Store) Option) *statusEnv {
 	t.Helper()
 	fake := &fakeTraefik{version: "3.7.19"}
 	fakeSrv := httptest.NewServer(fake)
@@ -95,8 +95,12 @@ func newStatusEnv(t *testing.T) *statusEnv {
 	}
 	ap := &stampedApplier{Applier: real, last: time.Now().Add(-time.Hour)}
 	port := &atomic.Int64{}
-	h, err := New(st, ap, fstest.MapFS{"index.html": {Data: []byte("x")}},
-		WithTraefikClient(func(p int) *traefik.Client { port.Store(int64(p)); return traefik.NewClient(fakeSrv.URL) }))
+	opts := []Option{
+		WithTraefikClient(func(p int) *traefik.Client { port.Store(int64(p)); return traefik.NewClient(fakeSrv.URL) })}
+	for _, f := range extra {
+		opts = append(opts, f(st))
+	}
+	h, err := New(st, ap, fstest.MapFS{"index.html": {Data: []byte("x")}}, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

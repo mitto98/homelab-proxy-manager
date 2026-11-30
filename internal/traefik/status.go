@@ -46,6 +46,9 @@ const (
 	MsgCertificatePending = "Certificate not issued yet; ACME failure reasons appear only in Traefik's logs"
 	MsgUnknown            = "Traefik's API is unreachable"
 	MsgDisabled           = "Switched off"
+	// MsgUpstreamUnreachable starts the message of a failed upstream probe; the
+	// probe appends ": <dial error>".
+	MsgUpstreamUnreachable = "upstream not reachable"
 )
 
 // Status is the computed status of one host.
@@ -165,9 +168,9 @@ type StatusInput struct {
 	LastApply time.Time
 	// Now is the current time.
 	Now time.Time
-	// Upstream is the upstream probe result, nil when not probed. EXTENSION
-	// POINT for slice 6.2: an unreachable upstream on an otherwise active host
-	// becomes StateWarning with its Message.
+	// Upstream is the upstream probe result (internal/probe), nil when not
+	// probed. An unreachable upstream on an otherwise active host becomes
+	// StateWarning with its Message.
 	Upstream *UpstreamHealth
 }
 
@@ -230,7 +233,7 @@ func HostStatus(in StatusInput) Status {
 	if in.Upstream != nil && !in.Upstream.Reachable {
 		msg := in.Upstream.Message
 		if msg == "" {
-			msg = "Upstream is not reachable"
+			msg = MsgUpstreamUnreachable
 		}
 		warnings = appendUnique(warnings, msg)
 	}

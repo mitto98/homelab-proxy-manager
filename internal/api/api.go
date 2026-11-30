@@ -51,6 +51,8 @@ type Server struct {
 	// traefikClient builds the client for Traefik's loopback API from the
 	// api_port setting (see status.go).
 	traefikClient ClientFactory
+	// probe supplies cached upstream reachability (nil: hosts are not probed).
+	probe UpstreamProbe
 	// dummyHash is compared against when a username is unknown, so login timing
 	// does not reveal which usernames exist.
 	dummyHash string

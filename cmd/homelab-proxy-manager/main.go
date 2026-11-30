@@ -14,6 +14,7 @@ import (
 	"github.com/mitto98/homelab-proxy-manager/internal/api"
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/lock"
+	"github.com/mitto98/homelab-proxy-manager/internal/probe"
 	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
@@ -90,7 +91,18 @@ func run(ctx context.Context) error {
 		traefik.CheckVersion(ctx, traefik.NewClient(traefik.LoopbackURL(settings.APIPort)), slog.Default(), 5, 2*time.Second)
 	}()
 
-	handler, err := api.New(st, applier, web.Dist())
+	// Probe each enabled host's upstream in the background (architecture 7.7).
+	// The status endpoints read its cache only. On the way out, stop it and wait
+	// until its in-flight dials have ended.
+	prober := probe.New(st.ListHosts, probe.WithErrorHandler(func(err error) {
+		slog.Warn("upstream probe: cannot list hosts", "error", err)
+	}))
+	probeCtx, stopProbe := context.WithCancel(ctx)
+	probeDone := make(chan struct{})
+	go func() { defer close(probeDone); prober.Run(probeCtx) }()
+	defer func() { stopProbe(); <-probeDone }()
+
+	handler, err := api.New(st, applier, web.Dist(), api.WithUpstreamProbe(prober))
 	if err != nil {
 		return err
 	}

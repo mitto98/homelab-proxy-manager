@@ -107,6 +107,7 @@ func (s *Server) CreateHost(ctx context.Context, req CreateHostRequestObject) (C
 	if err != nil {
 		return nil, err
 	}
+	s.hostsChanged()
 	return CreateHost201JSONResponse{Body: toHost(created),
 		Headers: CreateHost201ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }
@@ -144,6 +145,7 @@ func (s *Server) UpdateHost(ctx context.Context, req UpdateHostRequestObject) (U
 	case err != nil:
 		return nil, err
 	}
+	s.hostsChanged()
 	return UpdateHost200JSONResponse{Body: toHost(updated),
 		Headers: UpdateHost200ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }
@@ -156,5 +158,6 @@ func (s *Server) DeleteHost(ctx context.Context, req DeleteHostRequestObject) (D
 	if err != nil {
 		return nil, err
 	}
+	s.hostsChanged()
 	return DeleteHost204Response{Headers: DeleteHost204ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }

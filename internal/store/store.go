@@ -99,15 +99,10 @@ var (
 	ErrSetupDone = errors.New("setup already completed")
 	ErrNotFound  = errors.New("not found")
 	ErrConflict  = errors.New("already exists")
+	// ErrLastAdmin is returned when a change would leave the Panel without an
+	// admin: deleting or demoting the only one. It matches ErrConflict.
+	ErrLastAdmin = fmt.Errorf("the last admin cannot be deleted or demoted: %w", ErrConflict)
 )
-
-// User is a Panel user.
-type User struct {
-	ID           int64
-	Username     string
-	PasswordHash string
-	Role         string
-}
 
 // CountUsers returns how many users exist.
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
@@ -136,38 +131,7 @@ func (s *Store) CreateFirstUser(ctx context.Context, username, passwordHash stri
 	if err != nil {
 		return User{}, err
 	}
-	return User{ID: id, Username: username, PasswordHash: passwordHash, Role: "admin"}, nil
-}
-
-// CreateUser adds a user with the given role ("admin" or "viewer"; the database
-// rejects anything else). It returns ErrConflict when the username is taken.
-func (s *Store) CreateUser(ctx context.Context, username, passwordHash, role string) (User, error) {
-	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)`,
-		username, passwordHash, role)
-	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return User{}, ErrConflict
-		}
-		return User{}, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return User{}, err
-	}
-	return User{ID: id, Username: username, PasswordHash: passwordHash, Role: role}, nil
-}
-
-// UserByUsername looks a user up by login name (case-insensitive).
-func (s *Store) UserByUsername(ctx context.Context, username string) (User, error) {
-	var u User
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, role FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
-	if errors.Is(err, sql.ErrNoRows) {
-		return User{}, ErrNotFound
-	}
-	return u, err
+	return s.GetUser(ctx, id)
 }
 
 // CreateSession stores a session by the hash of its token.
@@ -180,13 +144,11 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash string, userID int6
 
 // SessionUser returns the user owning an unexpired session.
 func (s *Store) SessionUser(ctx context.Context, tokenHash string, now time.Time) (User, error) {
-	var u User
-	err := s.db.QueryRowContext(ctx,
-		`SELECT u.id, u.username, u.password_hash, u.role
+	u, err := scanUser(s.db.QueryRowContext(ctx,
+		`SELECT `+userColumns("u")+`
 		   FROM sessions s JOIN users u ON u.id = s.user_id
 		  WHERE s.token_hash = ? AND s.expires_at > ?`,
-		tokenHash, now.UTC().Format(timeLayout)).
-		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
+		tokenHash, now.UTC().Format(timeLayout)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}

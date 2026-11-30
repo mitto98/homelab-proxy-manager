@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/auth"
+	"github.com/mitto98/homelab-proxy-manager/internal/model"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/version"
 )
@@ -33,14 +34,15 @@ func (s *Server) GetStatus(ctx context.Context, _ GetStatusRequestObject) (GetSt
 
 func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupResponseObject, error) {
 	in := *req.Body
-	in.Username = strings.TrimSpace(in.Username)
-	if in.Username == "" || len(in.Username) > 64 {
-		return Setup400JSONResponse{errorBody("username must be 1 to 64 characters")}, nil
+	in.Username = model.NormalizeUsername(in.Username)
+	if err := model.ValidateUsername(in.Username); err != nil {
+		return Setup400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	}
-	if len(in.Password) < auth.MinPasswordLength || len(in.Password) > 72 {
-		return Setup400JSONResponse{errorBody("password must be 8 to 72 characters")}, nil
+	hash, err := auth.HashNewPassword("password", in.Password)
+	var ve *model.ValidationError
+	if errors.As(err, &ve) {
+		return Setup400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	}
-	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
 		return nil, err
 	}

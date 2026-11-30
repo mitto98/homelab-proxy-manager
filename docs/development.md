@@ -195,8 +195,11 @@ section 7) with the pure functions in `internal/render`.
 
 - `HPM_DATA_DIR` (default `./data`) holds `panel.db` and the generated files.
 - `HPM_TRAEFIK_CONTROLLER` selects how Traefik is restarted when `traefik.yml`
-  changes. Only `none` exists so far (the default); the Panel runs without Traefik
-  installed.
+  changes: `none` (the default; the Panel runs without Traefik installed) or `s6`
+  (the Docker image; runs `s6-svc -r /run/service/traefik`, directory overridable
+  with `HPM_S6_SERVICE_DIR`). An unknown value stops the Panel at start. The `s6`
+  controller is unit tested against a fake `s6-svc` on `PATH`
+  (`internal/traefik/controller_test.go`).
 - To try the output with a real Traefik, run the Panel and point Traefik at the
   file: `traefik --configFile=data/traefik.yml`.
 - Renderer golden files live in `internal/render/testdata`. After an intended
@@ -204,3 +207,105 @@ section 7) with the pure functions in `internal/render`.
 - `internal/api/traefik_test.go` creates hosts through the API and sends requests
   through a real Traefik (skipped without the binary, failing under
   `HPM_REQUIRE_TRAEFIK=1`).
+
+## The Docker image (`packaging/`)
+
+| Path | What it is |
+|---|---|
+| `packaging/Dockerfile` | Multi-stage build; the context is the repository root |
+| `packaging/rootfs/` | Copied to `/` in the image: the s6-rc service definitions and one script |
+| `packaging/docker-compose.example.yml` | The compose file users start from |
+| `packaging/test/smoke.sh`, `flow.sh` | The image smoke test (CI runs it) |
+| `.dockerignore` | Keeps `.git`, `node_modules`, `web/dist`, docs and the CI files out of the context |
+
+### Build, run and smoke-test
+
+```bash
+docker build -f packaging/Dockerfile -t homelab-proxy-manager:dev .        # VERSION=1.2.3 via --build-arg
+docker run --rm -p 80:80 -p 443:443 -p 81:81 -v hpm-data:/data homelab-proxy-manager:dev
+packaging/test/smoke.sh homelab-proxy-manager:dev                           # needs Docker and curl
+docker buildx build --platform linux/amd64,linux/arm64 -f packaging/Dockerfile .   # no push
+```
+
+Stages: `web` (`npm ci && npm run build`, on the build machine), `panel`
+(`CGO_ENABLED=0 go build -trimpath`, cross-compiled with `TARGETARCH` so arm64 is
+not built under emulation, version set with `-X .../internal/version.Version`),
+`traefik` (the official image, only for its binary), `s6` (downloads and verifies
+s6-overlay) and the final Alpine image. `smoke.sh` starts the image on a fresh
+volume, creates the admin and a Proxy Host that points at a `traefik/whoami`
+container, requests it through port 80, appends a line to `traefik.yml`, restarts
+only the Panel's s6 service and checks that the Panel restarted Traefik through
+s6 (new pid), then disables the host and expects a 404. It also asserts that
+both processes run as `hpm` and that Traefik has its capability. `flow.sh` is
+its curl half; it can be pointed at any Panel and Traefik. Ports are mapped by
+Docker on `127.0.0.1`, so nothing needs a fixed free port. Everything is removed on exit.
+
+### Pinned versions and how to bump them
+
+Every pin is an `ARG` at the top of `packaging/Dockerfile`, a base image by tag
+**and** digest. Look the digest up for the multi-arch **index**, not one platform
+(`docker buildx imagetools inspect <image>:<tag>` prints it as `Digest:`).
+
+| Pin | Bump |
+|---|---|
+| `TRAEFIK_IMAGE` | The one Traefik line. Change it together with `Version` and the hashes in `internal/traefiktest/pin.go`; CI fails if the two versions differ. |
+| `ALPINE_IMAGE`, `NODE_IMAGE`, `GO_IMAGE` | Tag and digest. The Go tag must stay at or above the `go` line in `go.mod`; Node follows `web/` and CI (22). |
+| `S6_OVERLAY_VERSION` and the three `S6_OVERLAY_SHA256_*` | Take the hashes from the release's `s6-overlay-noarch.tar.xz.sha256`, `...-x86_64...` and `...-aarch64...`, and confirm them against a second download. The hashes are in the Dockerfile on purpose: the `.sha256` files sit next to the tarballs, so they detect corruption but not a replaced release. |
+| `WHOAMI_IMAGE` in `smoke.sh` | Tag and digest of `traefik/whoami`. |
+
+### How the container is supervised
+
+`/init` (s6-overlay) runs as root and starts, in order: the oneshot `init-data`
+(`chown -R hpm:hpm /data`), the longrun `traefik`, then the longrun `panel`
+(depends on `traefik`). Both longruns drop to the user `hpm` (uid and gid 10001)
+with `s6-setuidgid`. `S6_KEEP_ENV=1` gives them the image's `HPM_*` variables.
+Service definitions live in `packaging/rootfs/etc/s6-overlay/s6-rc.d/<name>/` and
+are listed in the `user` bundle (`user-bundles.d/user/contents.d/`, the layout of
+s6-overlay 3.2.3.2); at runtime the service directories are `/run/service/<name>`.
+
+- **Traefik waits for its config.** `traefik/run` loops with a log line every 30
+  seconds until `/data/traefik.yml` exists (the Panel writes it atomically at
+  start), so it never crash-loops before the Panel has run.
+- **Readiness means "controllable".** `traefik/run` signals readiness through
+  `notification-fd` right after it set the permissions below, not when Traefik is
+  listening. If it waited for the file, the Panel (which depends on it and writes
+  the file) would deadlock.
+- **Restarts.** With `HPM_TRAEFIK_CONTROLLER=s6` (set by the image) the Panel runs
+  `s6-svc -r /run/service/traefik`. Only root may control a service by default, so
+  `traefik/run` runs `s6-svperms -G hpm /run/service/traefik`, granting control of
+  that one service to group `hpm`. This was exercised against the real
+  s6-overlay 3.2.3.2 binaries (a user in the group could `s6-svc -r`, a user
+  without the grant got "Permission denied").
+- **Not generated yet:** `traefik.env` (DNS credentials, architecture 7.2) does not
+  exist until a later slice; that slice must make `traefik/run` read it.
+
+### Privileged ports without root (the capability decision)
+
+Traefik binds 80 and 443 as uid 10001. The Dockerfile runs
+`setcap cap_net_bind_service=+ep /usr/local/bin/traefik` (Alpine packages
+`libcap-setcap` and `libcap-getcap`, as listed for Alpine 3.24).
+File capabilities are applied when the binary is executed, so they survive the
+uid change that `s6-setuidgid` makes; only Traefik has the capability, not the
+Panel and not the shell scripts. Alternatives considered: running Traefik as root
+(rejected: it parses untrusted requests), `net.ipv4.ip_unprivileged_port_start=0`
+in the container (Docker 20.10 and later already sets it for containers on the
+default network, so ports 80 and 443 usually work even without the capability, but
+the image should not depend on a runtime default), and ambient capabilities
+(`s6-setuidgid` does not set them). Consequences: a container started with
+`cap_drop: [ALL]` cannot exec Traefik (the kernel refuses a file capability that is
+outside the bounding set), and `no-new-privileges` ignores the file capability.
+For those, keep `NET_BIND_SERVICE` (`cap_add`) or move the published ports.
+s6-overlay's own init stays root; the Panel and Traefik do not.
+
+### What was and was not verified (slice 2.8)
+
+The image was **never built or run** when slice 2.8 was written: its authoring
+environment had no Docker daemon. What was verified: the Go controller (unit
+tests, with mutations); `sh -n` on every script; the Dockerfile with BuildKit's
+own parser; the s6 service definitions with `s6-rc-compile` from the pinned
+tarball; the restart permission grant with the real `s6-supervise`/`s6-svc`; the
+web and Go stages' commands with the Dockerfile's exact COPY set for amd64 and
+arm64; `flow.sh` against a Panel and a real Traefik; `smoke.sh`'s control flow
+against a fake `docker`; every pinned digest and sha256 against the registry and
+the release. The CI job in `pending-workflows/2.8.jobs.yml` is what builds and
+tests the real image.

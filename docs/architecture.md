@@ -288,9 +288,11 @@ The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and tal
 **Targets.** Debian 12+, Ubuntu 22.04+, Fedora (current) and RHEL-family 9+, all with systemd, on amd64 and arm64.
 
 **Docker image**
-- Multi-stage build: build the Panel, copy `/usr/local/bin/traefik` from a pinned official `traefik` image, and assemble a final Alpine image with s6-overlay. The Traefik version is one pinned line in the Dockerfile.
+- Multi-stage build (`packaging/Dockerfile`): build the frontend and the Panel (Go with CGO off, cross-compiled per target architecture), copy `/usr/local/bin/traefik` from the official `traefik` image pinned by tag and digest, and assemble a final Alpine image with s6-overlay (pinned, tarballs verified by sha256). The Traefik version is one pinned `ARG` line in the Dockerfile.
+- s6-rc services: a root oneshot that hands `/data` to the `hpm` user, `traefik`, and `panel` (which depends on `traefik`). Traefik waits, without crash-looping, until the Panel has written `/data/traefik.yml`. Both run as `hpm` (uid 10001); s6-overlay's own init is root. Traefik gets `cap_net_bind_service` as a file capability to bind 80 and 443. The `traefik` service grants group `hpm` control of itself with `s6-svperms`, which lets the Panel's `s6` controller run `s6-svc -r`.
 - One `/data` volume holds the database, `secret.key`, generated config and `acme.json`, so a copy of that volume is a complete backup.
-- Ports 80, 443 and 81. A compose example ships with the project.
+- Ports 80, 443 and 81. A compose example ships with the project. `HEALTHCHECK` requests `/api/status` on the Panel.
+- CI builds the image, runs `packaging/test/smoke.sh` against it and builds amd64 and arm64 without pushing. Tags and pushing belong to the release pipeline.
 
 **Packages**
 - A dedicated system user; units `homelab-proxy-manager.service`, `homelab-proxy-manager-traefik.service` and a path unit that restarts Traefik when `traefik.yml` or `traefik.env` change.

@@ -87,6 +87,28 @@ func Start(t testing.TB, opts ...Option) *Traefik {
 	if err := os.Mkdir(dynDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The free ports are chosen before Traefik binds them, so another process
+	// (a parallel test package) can take one in between. Traefik then reports
+	// "address already in use"; start again on fresh ports a few times.
+	for attempt := 1; ; attempt++ {
+		tr, err := startOnce(t, bin, dir, dynDir, o)
+		if err == nil {
+			return tr
+		}
+		if attempt == startAttempts || !strings.Contains(err.Error(), "address already in use") {
+			t.Fatal(err)
+		}
+		t.Logf("start attempt %d lost a port race, retrying: %v", attempt, err)
+	}
+}
+
+// startAttempts bounds the retries after a lost port race.
+const startAttempts = 5
+
+// startOnce starts Traefik on freshly chosen ports. The process is killed when
+// the test ends, or at once when the start fails.
+func startOnce(t testing.TB, bin, dir, dynDir string, o options) (*Traefik, error) {
+	t.Helper()
 	ports := freePorts(t, 3)
 	cfg := Config{HTTPPort: ports[0], HTTPSPort: ports[1], APIPort: ports[2], DynamicDir: dynDir}
 
@@ -96,7 +118,7 @@ func Start(t testing.TB, opts ...Option) *Traefik {
 	}
 	cfgPath := filepath.Join(dir, "traefik.yml")
 	if err := os.WriteFile(cfgPath, []byte(gen(cfg)), 0o600); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 
 	tr := &Traefik{
@@ -117,15 +139,18 @@ func Start(t testing.TB, opts ...Option) *Traefik {
 	cmd.Stdout = tr.out
 	cmd.Stderr = tr.out
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("start traefik: %v", err)
+		return nil, fmt.Errorf("start traefik: %v", err)
 	}
 	go func() {
 		tr.err = cmd.Wait()
 		close(tr.done)
 	}()
-	t.Cleanup(func() {
+	kill := func() {
 		_ = cmd.Process.Kill()
 		<-tr.done
+	}
+	t.Cleanup(func() {
+		kill()
 		// Traefik's log is the first thing needed when a test fails.
 		if t.Failed() || testing.Verbose() {
 			t.Logf("traefik output:\n%s", tr.out.String())
@@ -136,9 +161,17 @@ func Start(t testing.TB, opts ...Option) *Traefik {
 		_, err := tr.APIGet("/api/version")
 		return err
 	}); err != nil {
-		t.Fatalf("traefik did not become ready: %v\ntraefik output:\n%s", err, tr.out.String())
+		kill()
+		return nil, fmt.Errorf("traefik did not become ready: %v\ntraefik output:\n%s", err, tr.out.String())
 	}
-	return tr
+	// The API port answering does not prove the other entry points bound:
+	// Traefik logs a failed entry point and keeps running.
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(tr.out.String(), "address already in use") {
+		kill()
+		return nil, fmt.Errorf("an entry point lost a port race\ntraefik output:\n%s", tr.out.String())
+	}
+	return tr, nil
 }
 
 // defaultStaticConfig is deliberately minimal. Entry points listen on loopback

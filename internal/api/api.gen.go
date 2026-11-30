@@ -21,6 +21,42 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AcmeResolverChallenge.
+const (
+	AcmeResolverChallengeHttp AcmeResolverChallenge = "http"
+	AcmeResolverChallengeTls  AcmeResolverChallenge = "tls"
+)
+
+// Valid indicates whether the value is a known member of the AcmeResolverChallenge enum.
+func (e AcmeResolverChallenge) Valid() bool {
+	switch e {
+	case AcmeResolverChallengeHttp:
+		return true
+	case AcmeResolverChallengeTls:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AcmeResolverInputChallenge.
+const (
+	AcmeResolverInputChallengeHttp AcmeResolverInputChallenge = "http"
+	AcmeResolverInputChallengeTls  AcmeResolverInputChallenge = "tls"
+)
+
+// Valid indicates whether the value is a known member of the AcmeResolverInputChallenge enum.
+func (e AcmeResolverInputChallenge) Valid() bool {
+	switch e {
+	case AcmeResolverInputChallengeHttp:
+		return true
+	case AcmeResolverInputChallengeTls:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HostKind.
 const (
 	Proxy HostKind = "proxy"
@@ -90,6 +126,36 @@ func (e UserRole) Valid() bool {
 	}
 }
 
+// AcmeResolver defines model for AcmeResolver.
+type AcmeResolver struct {
+	Challenge  AcmeResolverChallenge `json:"challenge"`
+	CreatedAt  time.Time             `json:"createdAt"`
+	Email      string                `json:"email"`
+	Id         int64                 `json:"id"`
+	Name       string                `json:"name"`
+	UpdatedAt  time.Time             `json:"updatedAt"`
+	UseStaging bool                  `json:"useStaging"`
+}
+
+// AcmeResolverChallenge defines model for AcmeResolver.Challenge.
+type AcmeResolverChallenge string
+
+// AcmeResolverInput The editable fields of an ACME Resolver. `name` must be unique (ignoring
+// case). The `dns` challenge is not accepted yet.
+type AcmeResolverInput struct {
+	Challenge AcmeResolverInputChallenge `json:"challenge"`
+
+	// Email Contact address for the ACME account, a bare address such as `admin@example.com`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+
+	// UseStaging Use Let's Encrypt's staging CA, whose certificates browsers do not trust
+	UseStaging *bool `json:"useStaging,omitempty"`
+}
+
+// AcmeResolverInputChallenge defines model for AcmeResolverInput.Challenge.
+type AcmeResolverInputChallenge string
+
 // Credentials defines model for Credentials.
 type Credentials struct {
 	Password string `json:"password"`
@@ -142,6 +208,28 @@ type HostInput struct {
 // HostInputUpstreamScheme defines model for HostInput.UpstreamScheme.
 type HostInputUpstreamScheme string
 
+// ResolverInUse The error body of a refused resolver deletion
+type ResolverInUse struct {
+	// Domains The first domain of every host that uses the resolver
+	Domains []string `json:"domains"`
+	Error   string   `json:"error"`
+}
+
+// Settings defines model for Settings.
+type Settings struct {
+	DefaultAcmeEmail  string `json:"defaultAcmeEmail"`
+	DefaultResolverId *int64 `json:"defaultResolverId"`
+}
+
+// SettingsInput The settings an admin can change in this version. `defaultAcmeEmail` is
+// pre-filled in new resolvers (empty means none) and `defaultResolverId`
+// is pre-selected for new hosts (`null` means none). Neither changes any
+// generated file.
+type SettingsInput struct {
+	DefaultAcmeEmail  string `json:"defaultAcmeEmail"`
+	DefaultResolverId *int64 `json:"defaultResolverId"`
+}
+
 // Status defines model for Status.
 type Status struct {
 	SetupRequired bool   `json:"setupRequired"`
@@ -158,6 +246,12 @@ type User struct {
 // UserRole defines model for User.Role.
 type UserRole string
 
+// CreateAcmeResolverJSONRequestBody defines body for CreateAcmeResolver for application/json ContentType.
+type CreateAcmeResolverJSONRequestBody = AcmeResolverInput
+
+// UpdateAcmeResolverJSONRequestBody defines body for UpdateAcmeResolver for application/json ContentType.
+type UpdateAcmeResolverJSONRequestBody = AcmeResolverInput
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = Credentials
 
@@ -167,11 +261,29 @@ type CreateHostJSONRequestBody = HostInput
 // UpdateHostJSONRequestBody defines body for UpdateHost for application/json ContentType.
 type UpdateHostJSONRequestBody = HostInput
 
+// UpdateSettingsJSONRequestBody defines body for UpdateSettings for application/json ContentType.
+type UpdateSettingsJSONRequestBody = SettingsInput
+
 // SetupJSONRequestBody defines body for Setup for application/json ContentType.
 type SetupJSONRequestBody = Credentials
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAcmeResolvers List all ACME Resolvers, oldest first
+	// (GET /acme-resolvers)
+	ListAcmeResolvers(w http.ResponseWriter, r *http.Request)
+	// CreateAcmeResolver Create an ACME Resolver
+	// (POST /acme-resolvers)
+	CreateAcmeResolver(w http.ResponseWriter, r *http.Request)
+	// DeleteAcmeResolver Delete a resolver that no host uses
+	// (DELETE /acme-resolvers/{id})
+	DeleteAcmeResolver(w http.ResponseWriter, r *http.Request, id int64)
+
+	// (GET /acme-resolvers/{id})
+	GetAcmeResolver(w http.ResponseWriter, r *http.Request, id int64)
+	// UpdateAcmeResolver Replace a resolver's fields
+	// (PUT /acme-resolvers/{id})
+	UpdateAcmeResolver(w http.ResponseWriter, r *http.Request, id int64)
 
 	// (POST /auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -196,6 +308,12 @@ type ServerInterface interface {
 	// UpdateHost Replace a host's fields and domains
 	// (PUT /hosts/{id})
 	UpdateHost(w http.ResponseWriter, r *http.Request, id int64)
+	// GetSettings The instance settings the Panel exposes
+	// (GET /settings)
+	GetSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateSettings Replace the settings
+	// (PUT /settings)
+	UpdateSettings(w http.ResponseWriter, r *http.Request)
 	// Setup Create the first admin; only allowed while no user exists
 	// (POST /setup)
 	Setup(w http.ResponseWriter, r *http.Request)
@@ -212,6 +330,112 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAcmeResolvers operation middleware
+func (siw *ServerInterfaceWrapper) ListAcmeResolvers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAcmeResolvers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAcmeResolver operation middleware
+func (siw *ServerInterfaceWrapper) CreateAcmeResolver(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAcmeResolver(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAcmeResolver operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAcmeResolver(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAcmeResolver(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAcmeResolver operation middleware
+func (siw *ServerInterfaceWrapper) GetAcmeResolver(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAcmeResolver(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAcmeResolver operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAcmeResolver(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAcmeResolver(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
@@ -352,6 +576,34 @@ func (siw *ServerInterfaceWrapper) UpdateHost(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateHost(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -519,11 +771,484 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/hosts/{id}", wrapper.DeleteHost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{id}", wrapper.GetHost)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/hosts/{id}", wrapper.UpdateHost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/acme-resolvers", wrapper.ListAcmeResolvers)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/acme-resolvers", wrapper.CreateAcmeResolver)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/acme-resolvers/{id}", wrapper.DeleteAcmeResolver)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/acme-resolvers/{id}", wrapper.GetAcmeResolver)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/acme-resolvers/{id}", wrapper.UpdateAcmeResolver)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.UpdateSettings)
 
 	return m
 }
 
 type ErrorJSONResponse Error
+
+type ListAcmeResolversRequestObject struct {
+}
+
+type ListAcmeResolversResponseObject interface {
+	VisitListAcmeResolversResponse(w http.ResponseWriter) error
+}
+
+type ListAcmeResolvers200JSONResponse []AcmeResolver
+
+func (response ListAcmeResolvers200JSONResponse) VisitListAcmeResolversResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAcmeResolvers401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListAcmeResolvers401JSONResponse) VisitListAcmeResolversResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAcmeResolvers403JSONResponse Error
+
+func (response ListAcmeResolvers403JSONResponse) VisitListAcmeResolversResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAcmeResolvers500JSONResponse Error
+
+func (response ListAcmeResolvers500JSONResponse) VisitListAcmeResolversResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAcmeResolverRequestObject struct {
+	Body *CreateAcmeResolverJSONRequestBody
+}
+
+type CreateAcmeResolverResponseObject interface {
+	VisitCreateAcmeResolverResponse(w http.ResponseWriter) error
+}
+
+type CreateAcmeResolver201ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type CreateAcmeResolver201JSONResponse struct {
+	Body    AcmeResolver
+	Headers CreateAcmeResolver201ResponseHeaders
+}
+
+func (response CreateAcmeResolver201JSONResponse) VisitCreateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAcmeResolver400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateAcmeResolver400JSONResponse) VisitCreateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAcmeResolver401JSONResponse Error
+
+func (response CreateAcmeResolver401JSONResponse) VisitCreateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAcmeResolver403JSONResponse Error
+
+func (response CreateAcmeResolver403JSONResponse) VisitCreateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAcmeResolver409JSONResponse Error
+
+func (response CreateAcmeResolver409JSONResponse) VisitCreateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAcmeResolver500JSONResponse Error
+
+func (response CreateAcmeResolver500JSONResponse) VisitCreateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAcmeResolverRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type DeleteAcmeResolverResponseObject interface {
+	VisitDeleteAcmeResolverResponse(w http.ResponseWriter) error
+}
+
+type DeleteAcmeResolver204ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type DeleteAcmeResolver204Response struct {
+	Headers DeleteAcmeResolver204ResponseHeaders
+}
+
+func (response DeleteAcmeResolver204Response) VisitDeleteAcmeResolverResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAcmeResolver401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteAcmeResolver401JSONResponse) VisitDeleteAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAcmeResolver403JSONResponse Error
+
+func (response DeleteAcmeResolver403JSONResponse) VisitDeleteAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAcmeResolver404JSONResponse Error
+
+func (response DeleteAcmeResolver404JSONResponse) VisitDeleteAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAcmeResolver409JSONResponse ResolverInUse
+
+func (response DeleteAcmeResolver409JSONResponse) VisitDeleteAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAcmeResolver500JSONResponse Error
+
+func (response DeleteAcmeResolver500JSONResponse) VisitDeleteAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAcmeResolverRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type GetAcmeResolverResponseObject interface {
+	VisitGetAcmeResolverResponse(w http.ResponseWriter) error
+}
+
+type GetAcmeResolver200JSONResponse AcmeResolver
+
+func (response GetAcmeResolver200JSONResponse) VisitGetAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAcmeResolver401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetAcmeResolver401JSONResponse) VisitGetAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAcmeResolver403JSONResponse Error
+
+func (response GetAcmeResolver403JSONResponse) VisitGetAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAcmeResolver404JSONResponse Error
+
+func (response GetAcmeResolver404JSONResponse) VisitGetAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAcmeResolver500JSONResponse Error
+
+func (response GetAcmeResolver500JSONResponse) VisitGetAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAcmeResolverRequestObject struct {
+	Id   int64 `json:"id"`
+	Body *UpdateAcmeResolverJSONRequestBody
+}
+
+type UpdateAcmeResolverResponseObject interface {
+	VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error
+}
+
+type UpdateAcmeResolver200ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type UpdateAcmeResolver200JSONResponse struct {
+	Body    AcmeResolver
+	Headers UpdateAcmeResolver200ResponseHeaders
+}
+
+func (response UpdateAcmeResolver200JSONResponse) VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAcmeResolver400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateAcmeResolver400JSONResponse) VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAcmeResolver401JSONResponse Error
+
+func (response UpdateAcmeResolver401JSONResponse) VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAcmeResolver403JSONResponse Error
+
+func (response UpdateAcmeResolver403JSONResponse) VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAcmeResolver404JSONResponse Error
+
+func (response UpdateAcmeResolver404JSONResponse) VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAcmeResolver409JSONResponse Error
+
+func (response UpdateAcmeResolver409JSONResponse) VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAcmeResolver500JSONResponse Error
+
+func (response UpdateAcmeResolver500JSONResponse) VisitUpdateAcmeResolverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type LoginRequestObject struct {
 	Body *LoginJSONRequestBody
@@ -782,15 +1507,29 @@ type CreateHostResponseObject interface {
 	VisitCreateHostResponse(w http.ResponseWriter) error
 }
 
-type CreateHost201JSONResponse Host
+type CreateHost201ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type CreateHost201JSONResponse struct {
+	Body    Host
+	Headers CreateHost201ResponseHeaders
+}
 
 func (response CreateHost201JSONResponse) VisitCreateHostResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
 	w.WriteHeader(201)
 	_, err := buf.WriteTo(w)
 	return err
@@ -874,10 +1613,22 @@ type DeleteHostResponseObject interface {
 	VisitDeleteHostResponse(w http.ResponseWriter) error
 }
 
+type DeleteHost204ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
 type DeleteHost204Response struct {
+	Headers DeleteHost204ResponseHeaders
 }
 
 func (response DeleteHost204Response) VisitDeleteHostResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
 	w.WriteHeader(204)
 	return nil
 }
@@ -1025,15 +1776,29 @@ type UpdateHostResponseObject interface {
 	VisitUpdateHostResponse(w http.ResponseWriter) error
 }
 
-type UpdateHost200JSONResponse Host
+type UpdateHost200ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type UpdateHost200JSONResponse struct {
+	Body    Host
+	Headers UpdateHost200ResponseHeaders
+}
 
 func (response UpdateHost200JSONResponse) VisitUpdateHostResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
@@ -1112,6 +1877,161 @@ func (response UpdateHost409JSONResponse) VisitUpdateHostResponse(w http.Respons
 type UpdateHost500JSONResponse Error
 
 func (response UpdateHost500JSONResponse) VisitUpdateHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSettingsRequestObject struct {
+}
+
+type GetSettingsResponseObject interface {
+	VisitGetSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetSettings200JSONResponse Settings
+
+func (response GetSettings200JSONResponse) VisitGetSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSettings401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSettings401JSONResponse) VisitGetSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSettings403JSONResponse Error
+
+func (response GetSettings403JSONResponse) VisitGetSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSettings500JSONResponse Error
+
+func (response GetSettings500JSONResponse) VisitGetSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSettingsRequestObject struct {
+	Body *UpdateSettingsJSONRequestBody
+}
+
+type UpdateSettingsResponseObject interface {
+	VisitUpdateSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateSettings200ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type UpdateSettings200JSONResponse struct {
+	Body    Settings
+	Headers UpdateSettings200ResponseHeaders
+}
+
+func (response UpdateSettings200JSONResponse) VisitUpdateSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSettings400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateSettings400JSONResponse) VisitUpdateSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSettings401JSONResponse Error
+
+func (response UpdateSettings401JSONResponse) VisitUpdateSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSettings403JSONResponse Error
+
+func (response UpdateSettings403JSONResponse) VisitUpdateSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSettings500JSONResponse Error
+
+func (response UpdateSettings500JSONResponse) VisitUpdateSettingsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -1240,6 +2160,21 @@ func (response GetStatus500JSONResponse) VisitGetStatusResponse(w http.ResponseW
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListAcmeResolvers List all ACME Resolvers, oldest first
+	// (GET /acme-resolvers)
+	ListAcmeResolvers(ctx context.Context, request ListAcmeResolversRequestObject) (ListAcmeResolversResponseObject, error)
+	// CreateAcmeResolver Create an ACME Resolver
+	// (POST /acme-resolvers)
+	CreateAcmeResolver(ctx context.Context, request CreateAcmeResolverRequestObject) (CreateAcmeResolverResponseObject, error)
+	// DeleteAcmeResolver Delete a resolver that no host uses
+	// (DELETE /acme-resolvers/{id})
+	DeleteAcmeResolver(ctx context.Context, request DeleteAcmeResolverRequestObject) (DeleteAcmeResolverResponseObject, error)
+
+	// (GET /acme-resolvers/{id})
+	GetAcmeResolver(ctx context.Context, request GetAcmeResolverRequestObject) (GetAcmeResolverResponseObject, error)
+	// UpdateAcmeResolver Replace a resolver's fields
+	// (PUT /acme-resolvers/{id})
+	UpdateAcmeResolver(ctx context.Context, request UpdateAcmeResolverRequestObject) (UpdateAcmeResolverResponseObject, error)
 
 	// (POST /auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -1264,6 +2199,12 @@ type StrictServerInterface interface {
 	// UpdateHost Replace a host's fields and domains
 	// (PUT /hosts/{id})
 	UpdateHost(ctx context.Context, request UpdateHostRequestObject) (UpdateHostResponseObject, error)
+	// GetSettings The instance settings the Panel exposes
+	// (GET /settings)
+	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
+	// UpdateSettings Replace the settings
+	// (PUT /settings)
+	UpdateSettings(ctx context.Context, request UpdateSettingsRequestObject) (UpdateSettingsResponseObject, error)
 	// Setup Create the first admin; only allowed while no user exists
 	// (POST /setup)
 	Setup(ctx context.Context, request SetupRequestObject) (SetupResponseObject, error)
@@ -1312,6 +2253,146 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListAcmeResolvers operation middleware
+func (sh *strictHandler) ListAcmeResolvers(w http.ResponseWriter, r *http.Request) {
+	var request ListAcmeResolversRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAcmeResolvers(ctx, request.(ListAcmeResolversRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAcmeResolvers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAcmeResolversResponseObject); ok {
+		if err := validResponse.VisitListAcmeResolversResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAcmeResolver operation middleware
+func (sh *strictHandler) CreateAcmeResolver(w http.ResponseWriter, r *http.Request) {
+	var request CreateAcmeResolverRequestObject
+
+	var body CreateAcmeResolverJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateAcmeResolver(ctx, request.(CreateAcmeResolverRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAcmeResolver")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAcmeResolverResponseObject); ok {
+		if err := validResponse.VisitCreateAcmeResolverResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAcmeResolver operation middleware
+func (sh *strictHandler) DeleteAcmeResolver(w http.ResponseWriter, r *http.Request, id int64) {
+	var request DeleteAcmeResolverRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteAcmeResolver(ctx, request.(DeleteAcmeResolverRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAcmeResolver")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAcmeResolverResponseObject); ok {
+		if err := validResponse.VisitDeleteAcmeResolverResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAcmeResolver operation middleware
+func (sh *strictHandler) GetAcmeResolver(w http.ResponseWriter, r *http.Request, id int64) {
+	var request GetAcmeResolverRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAcmeResolver(ctx, request.(GetAcmeResolverRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAcmeResolver")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAcmeResolverResponseObject); ok {
+		if err := validResponse.VisitGetAcmeResolverResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAcmeResolver operation middleware
+func (sh *strictHandler) UpdateAcmeResolver(w http.ResponseWriter, r *http.Request, id int64) {
+	var request UpdateAcmeResolverRequestObject
+
+	request.Id = id
+
+	var body UpdateAcmeResolverJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateAcmeResolver(ctx, request.(UpdateAcmeResolverRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAcmeResolver")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAcmeResolverResponseObject); ok {
+		if err := validResponse.VisitUpdateAcmeResolverResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // Login operation middleware
@@ -1533,6 +2614,61 @@ func (sh *strictHandler) UpdateHost(w http.ResponseWriter, r *http.Request, id i
 	}
 }
 
+// GetSettings operation middleware
+func (sh *strictHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSettings(ctx, request.(GetSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSettingsResponseObject); ok {
+		if err := validResponse.VisitGetSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSettings operation middleware
+func (sh *strictHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var request UpdateSettingsRequestObject
+
+	var body UpdateSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateSettings(ctx, request.(UpdateSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdateSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Setup operation middleware
 func (sh *strictHandler) Setup(w http.ResponseWriter, r *http.Request) {
 	var request SetupRequestObject
@@ -1593,35 +2729,52 @@ func (sh *strictHandler) GetStatus(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"aCRKGd28u/lvAAAA//8=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

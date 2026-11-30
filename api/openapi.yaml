@@ -127,6 +127,8 @@ paths:
       responses:
         "201":
           description: The created host
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Host" }
@@ -168,6 +170,8 @@ paths:
       responses:
         "200":
           description: The updated host
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Host" }
@@ -182,10 +186,159 @@ paths:
       security: [{ session: [] }]
       x-role: admin
       responses:
-        "204": { description: Deleted }
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /acme-resolvers:
+    get:
+      operationId: listAcmeResolvers
+      summary: List all ACME Resolvers, oldest first
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The resolvers
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AcmeResolver" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAcmeResolver
+      summary: Create an ACME Resolver
+      description: |
+        A resolver is static Traefik configuration, so creating one restarts
+        Traefik (see `X-Traefik-Restarted`).
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcmeResolverInput" }
+      responses:
+        "201":
+          description: The created resolver
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcmeResolver" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /acme-resolvers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getAcmeResolver
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The resolver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcmeResolver" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateAcmeResolver
+      summary: Replace a resolver's fields
+      description: |
+        Changing the email, the challenge or the staging flag changes
+        `traefik.yml` and restarts Traefik; renaming does not.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcmeResolverInput" }
+      responses:
+        "200":
+          description: The updated resolver
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcmeResolver" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAcmeResolver
+      summary: Delete a resolver that no host uses
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Hosts still use the resolver; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResolverInUse" }
+        "500": { $ref: "#/components/responses/Error" }
+  /settings:
+    get:
+      operationId: getSettings
+      summary: The instance settings the Panel exposes
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateSettings
+      summary: Replace the settings
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsInput" }
+      responses:
+        "200":
+          description: The stored settings
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -193,6 +346,16 @@ components:
       type: apiKey
       in: cookie
       name: hpm_session
+  headers:
+    TraefikRestarted:
+      description: |
+        Whether this request made the Panel restart Traefik because the static
+        configuration (`traefik.yml`) changed, for example after a change to an
+        ACME Resolver. `false` for changes that Traefik applies without a
+        restart, such as host changes. Sent on every successful mutation so the
+        UI can show one notice for any present or future slice.
+      required: true
+      schema: { type: boolean }
   responses:
     Error:
       description: Error
@@ -255,6 +418,60 @@ components:
         upstreamSkipTlsVerify: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    AcmeResolverInput:
+      description: |
+        The editable fields of an ACME Resolver. `name` must be unique (ignoring
+        case). The `dns` challenge is not accepted yet.
+      type: object
+      required: [name, email, challenge]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        email:
+          type: string
+          description: Contact address for the ACME account, a bare address such as `admin@example.com`
+        challenge: { type: string, enum: [http, tls] }
+        useStaging:
+          type: boolean
+          default: false
+          description: Use Let's Encrypt's staging CA, whose certificates browsers do not trust
+    AcmeResolver:
+      type: object
+      required: [id, name, email, challenge, useStaging, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        email: { type: string }
+        challenge: { type: string, enum: [http, tls] }
+        useStaging: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ResolverInUse:
+      description: The error body of a refused resolver deletion
+      type: object
+      required: [error, domains]
+      properties:
+        error: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+          description: The first domain of every host that uses the resolver
+    SettingsInput:
+      description: |
+        The settings an admin can change in this version. `defaultAcmeEmail` is
+        pre-filled in new resolvers (empty means none) and `defaultResolverId`
+        is pre-selected for new hosts (`null` means none). Neither changes any
+        generated file.
+      type: object
+      required: [defaultAcmeEmail, defaultResolverId]
+      properties:
+        defaultAcmeEmail: { type: string }
+        defaultResolverId: { type: integer, format: int64, nullable: true }
+    Settings:
+      type: object
+      required: [defaultAcmeEmail, defaultResolverId]
+      properties:
+        defaultAcmeEmail: { type: string }
+        defaultResolverId: { type: integer, format: int64, nullable: true }
     Error:
       type: object
       required: [error]

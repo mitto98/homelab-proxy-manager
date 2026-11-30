@@ -55,6 +55,11 @@ func invalidBody(err error) Error {
 		field := "domains"
 		return Error{Error: taken.Error(), Field: &field}
 	}
+	var nameTaken *store.ResolverNameTakenError
+	if errors.As(err, &nameTaken) {
+		field := "name"
+		return Error{Error: nameTaken.Error(), Field: &field}
+	}
 	return Error{Error: err.Error()}
 }
 
@@ -78,7 +83,7 @@ func (s *Server) CreateHost(ctx context.Context, req CreateHostRequestObject) (C
 		return CreateHost400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	}
 	var created model.Host
-	_, err = s.applier.Apply(ctx, func(tx *store.Tx) (e error) {
+	res, err := s.applier.Apply(ctx, func(tx *store.Tx) (e error) {
 		created, e = tx.CreateHost(ctx, h)
 		return e
 	})
@@ -89,7 +94,8 @@ func (s *Server) CreateHost(ctx context.Context, req CreateHostRequestObject) (C
 	if err != nil {
 		return nil, err
 	}
-	return CreateHost201JSONResponse(toHost(created)), nil
+	return CreateHost201JSONResponse{Body: toHost(created),
+		Headers: CreateHost201ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }
 
 func (s *Server) GetHost(ctx context.Context, req GetHostRequestObject) (GetHostResponseObject, error) {
@@ -109,7 +115,7 @@ func (s *Server) UpdateHost(ctx context.Context, req UpdateHostRequestObject) (U
 		return UpdateHost400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	}
 	var updated model.Host
-	_, err = s.applier.Apply(ctx, func(tx *store.Tx) (e error) {
+	res, err := s.applier.Apply(ctx, func(tx *store.Tx) (e error) {
 		updated, e = tx.UpdateHost(ctx, h)
 		return e
 	})
@@ -122,16 +128,17 @@ func (s *Server) UpdateHost(ctx context.Context, req UpdateHostRequestObject) (U
 	case err != nil:
 		return nil, err
 	}
-	return UpdateHost200JSONResponse(toHost(updated)), nil
+	return UpdateHost200JSONResponse{Body: toHost(updated),
+		Headers: UpdateHost200ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }
 
 func (s *Server) DeleteHost(ctx context.Context, req DeleteHostRequestObject) (DeleteHostResponseObject, error) {
-	_, err := s.applier.Apply(ctx, func(tx *store.Tx) error { return tx.DeleteHost(ctx, req.Id) })
+	res, err := s.applier.Apply(ctx, func(tx *store.Tx) error { return tx.DeleteHost(ctx, req.Id) })
 	if errors.Is(err, store.ErrNotFound) {
 		return DeleteHost404JSONResponse(hostNotFound), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return DeleteHost204Response{}, nil
+	return DeleteHost204Response{Headers: DeleteHost204ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }

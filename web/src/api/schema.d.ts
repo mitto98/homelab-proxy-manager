@@ -124,6 +124,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acme-resolvers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all ACME Resolvers, oldest first */
+        get: operations["listAcmeResolvers"];
+        put?: never;
+        /**
+         * Create an ACME Resolver
+         * @description A resolver is static Traefik configuration, so creating one restarts
+         *     Traefik (see `X-Traefik-Restarted`).
+         */
+        post: operations["createAcmeResolver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acme-resolvers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getAcmeResolver"];
+        /**
+         * Replace a resolver's fields
+         * @description Changing the email, the challenge or the staging flag changes
+         *     `traefik.yml` and restarts Traefik; renaming does not.
+         */
+        put: operations["updateAcmeResolver"];
+        post?: never;
+        /** Delete a resolver that no host uses */
+        delete: operations["deleteAcmeResolver"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The instance settings the Panel exposes */
+        get: operations["getSettings"];
+        /** Replace the settings */
+        put: operations["updateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -178,6 +242,57 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /**
+         * @description The editable fields of an ACME Resolver. `name` must be unique (ignoring
+         *     case). The `dns` challenge is not accepted yet.
+         */
+        AcmeResolverInput: {
+            name: string;
+            /** @description Contact address for the ACME account, a bare address such as `admin@example.com` */
+            email: string;
+            /** @enum {string} */
+            challenge: "http" | "tls";
+            /**
+             * @description Use Let's Encrypt's staging CA, whose certificates browsers do not trust
+             * @default false
+             */
+            useStaging: boolean;
+        };
+        AcmeResolver: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            email: string;
+            /** @enum {string} */
+            challenge: "http" | "tls";
+            useStaging: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description The error body of a refused resolver deletion */
+        ResolverInUse: {
+            error: string;
+            /** @description The first domain of every host that uses the resolver */
+            domains: string[];
+        };
+        /**
+         * @description The settings an admin can change in this version. `defaultAcmeEmail` is
+         *     pre-filled in new resolvers (empty means none) and `defaultResolverId`
+         *     is pre-selected for new hosts (`null` means none). Neither changes any
+         *     generated file.
+         */
+        SettingsInput: {
+            defaultAcmeEmail: string;
+            /** Format: int64 */
+            defaultResolverId: number | null;
+        };
+        Settings: {
+            defaultAcmeEmail: string;
+            /** Format: int64 */
+            defaultResolverId: number | null;
+        };
         Error: {
             error: string;
             /** @description For validation errors, the request field the message is about (for example `domains` or `upstreamPort`) */
@@ -197,7 +312,16 @@ export interface components {
     };
     parameters: never;
     requestBodies: never;
-    headers: never;
+    headers: {
+        /**
+         * @description Whether this request made the Panel restart Traefik because the static
+         *     configuration (`traefik.yml`) changed, for example after a change to an
+         *     ACME Resolver. `false` for changes that Traefik applies without a
+         *     restart, such as host changes. Sent on every successful mutation so the
+         *     UI can show one notice for any present or future slice.
+         */
+        TraefikRestarted: boolean;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -364,6 +488,7 @@ export interface operations {
             /** @description The created host */
             201: {
                 headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -421,6 +546,7 @@ export interface operations {
             /** @description The updated host */
             200: {
                 headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -449,6 +575,7 @@ export interface operations {
             /** @description Deleted */
             204: {
                 headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -456,6 +583,204 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listAcmeResolvers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The resolvers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcmeResolver"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createAcmeResolver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcmeResolverInput"];
+            };
+        };
+        responses: {
+            /** @description The created resolver */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcmeResolver"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getAcmeResolver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The resolver */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcmeResolver"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateAcmeResolver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcmeResolverInput"];
+            };
+        };
+        responses: {
+            /** @description The updated resolver */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcmeResolver"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteAcmeResolver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Hosts still use the resolver; nothing was deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolverInUse"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The stored settings */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

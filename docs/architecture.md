@@ -414,10 +414,18 @@ The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and tal
 - CI builds the image, runs `packaging/test/smoke.sh` against it and builds amd64 and arm64 without pushing. Tags and pushing belong to the release pipeline.
 
 **Packages**
-- A dedicated system user; units `homelab-proxy-manager.service`, `homelab-proxy-manager-traefik.service` and a path unit that restarts Traefik when `traefik.yml` or `traefik.env` change.
-- The Traefik unit has `CAP_NET_BIND_SERVICE` so it can bind 80 and 443 without root.
-- No distro or official Traefik package exists, so the package declares no `Depends:` on one. The Traefik binary path defaults to `/usr/local/bin/traefik` and is set in an environment file. The Traefik unit fails with a clear message if the binary is missing, and the post-install script prints install instructions.
-- Config files keep local edits on upgrade. Migrations run when the Panel starts, never in package scripts. Removing the package keeps `/var/lib/homelab-proxy-manager`.
+Built by nfpm through GoReleaser's `nfpms:` block in `.goreleaser.yaml`; sources in `packaging/linux/`. Verified facts: `docs/research/packaging-ci.md` (branch `research/packaging-ci`). This section corrects the earlier "three units" design.
+
+- **Four units** in `/usr/lib/systemd/system/`, binary in `/usr/bin`:
+  - `homelab-proxy-manager.service`: the Panel as the dedicated user `homelab-proxy-manager`, with `StateDirectory=homelab-proxy-manager` and `StateDirectoryMode=0750`.
+  - `homelab-proxy-manager-traefik.service`: Traefik as the same user, `AmbientCapabilities=CAP_NET_BIND_SERVICE` (binds 80 and 443 without root), `ConditionPathExists` on `traefik.yml` (inactive, not failed, until the Panel has written it), `EnvironmentFile=` for the package env file and, optional, the DNS `traefik.env`. systemd forbids a variable as the program, so `ExecStart=/bin/sh -c 'exec "$TRAEFIK_BIN" ...'`; an `ExecStartPre` prints a clear message if `$TRAEFIK_BIN` is missing.
+  - `homelab-proxy-manager-traefik.path`: `PathChanged=` on `traefik.yml` and `traefik.env`. It activates the fourth unit, not Traefik: starting an already running service is a no-op, so a path unit pointing at it never restarts it.
+  - `homelab-proxy-manager-traefik-restart.service`: a oneshot running `systemctl try-restart homelab-proxy-manager-traefik.service` (a stopped Traefik stays stopped). The Panel's controller stays `none` under systemd.
+- **Env file** `/etc/homelab-proxy-manager/homelab-proxy-manager.env` (`HPM_DATA_DIR`, `HPM_LISTEN`, `TRAEFIK_BIN`, the last defaulting to `/usr/local/bin/traefik`) is `type: config|noreplace`. An upgrade can leave `.dpkg-dist` or `.rpmnew` files next to it, so **the Panel never globs `/etc/homelab-proxy-manager/*`**.
+- **The package does not own `/var/lib/homelab-proxy-manager`.** A packaged directory is removed by `dpkg -r` and, because the user is created in `postinstall` after unpacking, was created `root:root`. `StateDirectory=` creates it with the right owner. Removal (and purge) keeps `/var/lib`; `/etc` stays until purge; the system user is never deleted.
+- **Maintainer scripts** (`postinstall`, `preremove`, `postremove`; nfpm copies them verbatim, so each handles both conventions: deb `$1` is `configure`/`remove`/`upgrade`, rpm `$1` is the number of instances left). `postinstall` creates the user guarded by `getent`, enables the units but does not start them on first install (Traefik is not there yet) and prints Traefik install instructions; on upgrade it `try-restart`s running units. `preremove` stops and disables only on real removal.
+- No distro or official Traefik package exists, so the package declares **no `Depends:`** on one (`docs/research/traefik-distro-packages.md`). The instructions point to the upstream release tarball, never to `apt install traefik`.
+- Docs shipped: `changelog` (a pointer to the release notes; the deb gets a revision, `-1`, so it is non-native) and `README.Traefik` in both formats, `copyright` in the deb (its license is `UNSPECIFIED` until the project picks one); lintian runs non-blocking in CI and rpmlint is informational. Migrations run when the Panel starts, never in package scripts.
 
 ### Backup and signing
 

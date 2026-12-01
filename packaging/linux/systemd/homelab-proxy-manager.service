@@ -1,0 +1,28 @@
+[Unit]
+Description=homelab-proxy-manager (web panel for Traefik)
+Documentation=https://github.com/mitto98/homelab-proxy-manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homelab-proxy-manager
+Group=homelab-proxy-manager
+# HPM_DATA_DIR, HPM_LISTEN and TRAEFIK_BIN. The Panel does not restart Traefik
+# itself here (HPM_TRAEFIK_CONTROLLER stays unset, meaning "none"): the path
+# unit homelab-proxy-manager-traefik.path does.
+EnvironmentFile=/etc/homelab-proxy-manager/homelab-proxy-manager.env
+# systemd creates /var/lib/homelab-proxy-manager, owned by User=, when the unit
+# starts. The package must not ship that directory (docs/architecture.md, 10).
+StateDirectory=homelab-proxy-manager
+StateDirectoryMode=0750
+ExecStart=/usr/bin/homelab-proxy-manager serve
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

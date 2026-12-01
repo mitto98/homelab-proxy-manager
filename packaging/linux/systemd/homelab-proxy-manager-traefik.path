@@ -1,0 +1,13 @@
+[Unit]
+Description=Restart Traefik when homelab-proxy-manager rewrites its static config
+
+[Path]
+# Fires on in-place writes, on rename-into-place and on first creation.
+PathChanged=/var/lib/homelab-proxy-manager/traefik.yml
+PathChanged=/var/lib/homelab-proxy-manager/traefik.env
+# Activating the Traefik unit itself would do nothing while it runs (starting an
+# active unit is a no-op), so the path unit triggers a oneshot that restarts it.
+Unit=homelab-proxy-manager-traefik-restart.service
+
+[Install]
+WantedBy=multi-user.target

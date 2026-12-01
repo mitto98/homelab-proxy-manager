@@ -768,4 +768,31 @@ locally, put a `cosign` wrapper that adds `--key`, `--use-signing-config=false` 
 `goreleaser release --snapshot --clean --skip=publish`. Keyless signing end to end
 has not run anywhere: the first tag is its first proof.
 
-**Not in this slice:** `.deb` and `.rpm` packages (nfpm) and systemd units.
+## Linux packages (slice 7.3)
+
+The `nfpms:` block of `.goreleaser.yaml` (nfpm v2.49.0, vendored by GoReleaser v2.20.3)
+builds `homelab-proxy-manager_<version>_<arch>.deb` and `.rpm` for amd64 and arm64
+in the same run as the archives. The design is in `docs/architecture.md` section 10.
+
+| Path | What it is |
+|---|---|
+| `packaging/linux/systemd/` | The four units (Panel, Traefik, path, restart oneshot) |
+| `packaging/linux/homelab-proxy-manager.env` | Installed as `/etc/homelab-proxy-manager/homelab-proxy-manager.env`, `config\|noreplace` |
+| `packaging/linux/scripts/` | `postinstall.sh`, `preremove.sh`, `postremove.sh` (deb and rpm argument conventions both) |
+| `packaging/linux/copyright`, `changelog`, `README.Traefik` | Documentation files (the changelog is gzipped by a `before` hook into the git-ignored `packaging/linux/changelog.gz`) |
+| `pending-workflows/7.3.jobs.yml` | Job `packages` for `ci.yml` (not run on GitHub yet): snapshot, `scripts/check-packages.sh`, non-blocking lintian and rpmlint |
+| `scripts/check-packages.sh` | Unpacks every package in `dist/` and checks contents, modes, scripts and units |
+
+Try it: `goreleaser release --snapshot --clean --skip=publish,sign`, then
+`scripts/check-packages.sh`, `lintian dist/*.deb`, `rpmlint dist/*.rpm`.
+`dpkg-deb -c`/`-I` and `rpm -qplv --scripts` show contents and scripts.
+
+Things that bit before, so they are tested rather than remembered: the state directory
+must not be in the package; a path unit must activate the restart oneshot, not Traefik;
+`dpkg -i` over a modified conffile with a changed default fails without a terminal
+unless `--force-confold` is given (slice 7.4 tests install, upgrade and removal on
+real systems; 7.3 only checks the built files); never glob `/etc/homelab-proxy-manager/*`.
+Lintian reports nothing today (three tags are overridden in `.goreleaser.yaml` with a
+reason each); the `copyright` file says `UNSPECIFIED` until the project picks a license.
+`rpmlint` is informational only and was not run locally (its Python `rpm` module is
+missing on the dev sandbox).

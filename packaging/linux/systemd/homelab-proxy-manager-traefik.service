@@ -1,0 +1,32 @@
+[Unit]
+Description=Traefik for homelab-proxy-manager
+Documentation=https://github.com/mitto98/homelab-proxy-manager
+After=network-online.target
+Wants=network-online.target
+# The Panel writes traefik.yml when it first starts. Until then this unit is
+# skipped (inactive, not failed).
+ConditionPathExists=/var/lib/homelab-proxy-manager/traefik.yml
+
+[Service]
+Type=simple
+User=homelab-proxy-manager
+Group=homelab-proxy-manager
+WorkingDirectory=/var/lib/homelab-proxy-manager
+# TRAEFIK_BIN comes from the first file; the DNS provider credentials the Panel
+# writes (mode 0600) from the second. The "-" makes the second optional.
+EnvironmentFile=/etc/homelab-proxy-manager/homelab-proxy-manager.env
+EnvironmentFile=-/var/lib/homelab-proxy-manager/traefik.env
+ExecStartPre=/bin/sh -c 'test -x "$TRAEFIK_BIN" || { echo "homelab-proxy-manager: Traefik not found or not executable at $TRAEFIK_BIN. Install it (see /usr/share/doc/homelab-proxy-manager/README.Traefik) or set TRAEFIK_BIN in /etc/homelab-proxy-manager/homelab-proxy-manager.env" >&2; exit 1; }'
+# systemd does not allow a variable as the program, hence the shell and exec.
+ExecStart=/bin/sh -c 'exec "$TRAEFIK_BIN" --configFile=/var/lib/homelab-proxy-manager/traefik.yml'
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

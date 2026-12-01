@@ -35,7 +35,8 @@ test('manage Proxy Hosts end to end', async ({ page }) => {
   await expect(sheet).toBeHidden()
   await expect(row('app.example.com')).toContainText('+1')
   await expect(row('app.example.com')).toContainText('http://192.168.1.20:8080')
-  await expect(row('app.example.com')).toContainText('active')
+  // The real status (this upstream does not exist, so it ends as a warning) is spec 06's subject.
+  await expect(row('app.example.com').getByTestId('status-badge')).toBeVisible()
 
   // Edit: change the port and disable the host; the table follows without a reload.
   await row('app.example.com').getByRole('button', { name: 'Edit' }).click()

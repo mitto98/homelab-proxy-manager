@@ -28,31 +28,44 @@ function freePort() {
   })
 }
 
-async function waitReady(url) {
+async function waitFor(url, what) {
   for (let i = 0; i < 100; i++) {
     try {
-      if ((await fetch(`${url}/api/status`)).ok) return
+      if ((await fetch(url)).ok) return
     } catch {
       // not listening yet
     }
     await new Promise((r) => setTimeout(r, 100))
   }
-  throw new Error('the Panel did not start')
+  throw new Error(`${what} did not start`)
 }
 
 let panel
+let fakeTraefik
 let code = 1
 try {
   run('npm', ['run', 'build'], web)
   const bin = join(tmp, 'homelab-proxy-manager')
   run('go', ['build', '-o', bin, './cmd/homelab-proxy-manager'], root)
 
+  // Stand-in Traefik API on the Panel's default API port (see fake-traefik.mjs).
+  const traefikUrl = 'http://127.0.0.1:8899'
+  fakeTraefik = spawn('node', [join(web, 'e2e', 'fake-traefik.mjs')], {
+    env: {
+      ...process.env,
+      FAKE_TRAEFIK_DIR: join(tmp, 'data', 'dynamic'),
+      FAKE_TRAEFIK_PORT: '8899',
+    },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  })
+  await waitFor(`${traefikUrl}/api/version`, 'the fake Traefik API (is port 8899 in use?)')
+
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const env = { ...process.env, HPM_DATA_DIR: join(tmp, 'data'), HPM_LISTEN: `127.0.0.1:${port}` }
   delete env.HPM_TRAEFIK_CONTROLLER
   panel = spawn(bin, [], { env, stdio: ['ignore', 'inherit', 'inherit'] })
-  await waitReady(url)
+  await waitFor(`${url}/api/status`, 'the Panel')
 
   const args = ['playwright', 'test', ...process.argv.slice(2)]
   if (!process.env.CI) args.push('--trace', 'off')
@@ -60,12 +73,13 @@ try {
     spawnSync('npx', args, {
       cwd: web,
       stdio: 'inherit',
-      env: { ...process.env, HPM_E2E_URL: url },
+      env: { ...process.env, HPM_E2E_URL: url, HPM_E2E_TRAEFIK: traefikUrl },
     }).status ?? 1
 } catch (e) {
   console.error(e.message)
 } finally {
   panel?.kill()
+  fakeTraefik?.kill()
   rmSync(tmp, { recursive: true, force: true })
 }
 process.exit(code)

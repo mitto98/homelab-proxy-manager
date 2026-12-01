@@ -130,8 +130,8 @@ to add or edit one.
 
 - **Table.** TanStack Table for Vue, v9: a table declares the features it uses
   (`tableFeatures`), here only global filtering. The search box filters on a
-  Domains column whose text is all the host's domains. Status is `active` or
-  `disabled` from `enabled`; Traefik status arrives in stage 6.
+  Domains column whose text is all the host's domains. Status comes from
+  Traefik (see "Host status in the UI" below).
 - **Server data.** `hosts/queries.ts` holds the query and the create, update and
   delete mutations; each invalidates `['hosts']`, so the table refetches. The form
   works on its own copy of the host and never writes to the cache.
@@ -163,6 +163,32 @@ to add or edit one.
   `fetch`. The form keeps a field's value when its input is unmounted
   (`keepValuesOnUnmount`): the skip-TLS-verify switch is only rendered for
   `https`, and dropping its value would make the schema reject the host.
+
+### Host status in the UI
+
+- **Polling.** `status/queries.ts` has `useHostStatusesQuery` (`GET /hosts/status`, only while the
+  Hosts page is mounted) and `useSystemStatusQuery` (`GET /system/status`, used by
+  `components/SystemBanner.vue` in the app shell, so on every page). Both poll every 10 s (the
+  upstream probe refreshes every 30 s), every 2 s while a host is `applying`, back off
+  exponentially to 60 s after consecutive errors (a per-hook failure counter, because TanStack's
+  own count restarts with every fetch), do not run while the tab is hidden, and refetch on focus
+  (these two queries override the client-wide `refetchOnWindowFocus: false`). Saving, updating or
+  deleting a host invalidates `['host-statuses']` too.
+- **Display.** `hosts/status.ts` (`statusView`) turns a host plus its status into one of
+  `active | applying | warning | failed | disabled | unknown`. Without an answer a disabled host is
+  `disabled` and any other `unknown`, never `active`. `StatusBadge.vue` (amber warning, red failed,
+  grey disabled and unknown, spinner for applying), an icon with the message as tooltip on
+  warning and failed rows, and `StatusBox.vue` at the top of the slide-over showing Traefik's
+  error strings unchanged (`whitespace-pre-line`, text interpolation only). A failed status call
+  keeps the last data and shows no error of its own.
+- **Polling tests** use fake timers and `mockApi` (`status/queries.test.ts`); unmount what you mount,
+  or a leftover observer polls the next test's fetch mock.
+- **e2e** runs without Traefik, so `e2e/run.mjs` starts `e2e/fake-traefik.mjs`, a stand-in for
+  Traefik's API on `127.0.0.1:8899` (the Panel's default API port, not configurable, so the run
+  fails if that port is taken). Its routers are the `host-<id>-http` keys of `dynamic/panel.yml`; a
+  spec makes a router fail or the API go away through `/__e2e/*` (see the file). The upstream probe
+  is the Panel's real one. `06-status.spec.ts` covers a refused upstream (warning), a router Traefik
+  disables (failed, real strings) and the banner. Real Traefik behaviour is tested in Go.
 
 ### The Certificates page
 
@@ -231,6 +257,7 @@ Resolver (server-side email and name errors, the restart notice, the defaults);
 with force HTTPS and HSTS through the SSL section, checks the summary and the TLS
 indicator, sees the `409` (naming the host) when deleting the resolver in use,
 and cleans up after itself;
+`06-status.spec.ts` checks host status and the system banner (see "Host status in the UI");
 `05-users.spec.ts` creates a viewer through the UI, signs in as them (no Users
 entry, `403` on `GET /api/users`), changes their own password, then as admin
 promotes and deletes them and meets the last-admin `409`s. Add a spec with the next number prefix.

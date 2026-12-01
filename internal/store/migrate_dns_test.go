@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"io/fs"
 	"path/filepath"
-	"strings"
 	"testing"
 	"testing/fstest"
 

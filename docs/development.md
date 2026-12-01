@@ -226,7 +226,7 @@ show on the field they name; a `409` lists the hosts' domains (`ApiError.domains
 `certificates/queries.ts` holds the query (`['custom-certificates']`) and mutations, which
 also refetch the hosts. The host SSL section has one `Certificate` select with two
 optgroups, ACME resolvers (`acme:<id>`) and Custom certificates (`custom:<id>`).
-The e2e spec `06-custom-certificates.spec.ts` needs the `openssl` CLI to make certificates.
+The e2e spec `07-custom-certificates.spec.ts` needs the `openssl` CLI to make certificates.
 
 ### Custom certificates on the backend
 
@@ -286,7 +286,7 @@ and cleans up after itself;
 `05-users.spec.ts` creates a viewer through the UI, signs in as them (no Users
 entry, `403` on `GET /api/users`), changes their own password, then as admin
 promotes and deletes them and meets the last-admin `409`s.
-`06-custom-certificates.spec.ts` uploads a certificate (a non-matching key is refused), uses it from a host (an uncovered domain is refused), meets the in-use and narrowing `409`s and cleans up. Add a spec with the next number prefix.
+`07-custom-certificates.spec.ts` uploads a certificate (a non-matching key is refused), uses it from a host (an uncovered domain is refused), meets the in-use and narrowing `409`s and cleans up. Add a spec with the next number prefix.
 
 - Browser: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium
   (default `/opt/pw-browsers/chromium` when that exists). Otherwise install one

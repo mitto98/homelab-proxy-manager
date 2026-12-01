@@ -11,6 +11,8 @@ declare module 'vue-router' {
     /** Only admins may open it; viewers are sent home. */
     adminOnly?: boolean
     title?: string
+    /** The catch-all 404: reachable signed in or out, and never redirected. */
+    notFound?: boolean
   }
 }
 
@@ -72,8 +74,14 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
           },
         ],
       },
-      // The polished 404 page is slice [6.4]; until then unknown paths go home.
-      { path: '/:pathMatch(.*)*', redirect: '/' },
+      // Unknown paths get a 404 page. It is outside the shell because a
+      // signed-out visitor can land on it too.
+      {
+        path: '/:pathMatch(.*)*',
+        name: 'not-found',
+        component: () => import('@/pages/NotFoundPage.vue'),
+        meta: { notFound: true },
+      },
     ],
   })
 
@@ -83,6 +91,8 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
     // While no user exists the only reachable page is setup.
     if (status.setupRequired) return to.name === 'setup' ? true : { name: 'setup' }
     if (to.name === 'setup') return { path: '/' }
+
+    if (to.meta.notFound) return true
 
     const auth = useAuthStore()
     if (!auth.loaded) auth.setUser(await api.getMe())

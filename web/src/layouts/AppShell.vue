@@ -35,11 +35,16 @@ const changingPassword = ref(false)
 
 // Whoever is signed in can change: a deleted account (no user any more) goes
 // to login, and a user who lost the admin role leaves an admin-only page.
+// A user who is gone because the session expired (a 401) or the account was
+// deleted comes back to this page after signing in; one who signed out does not.
+const signingOut = ref(false)
 watch(
   () => auth.user,
   async (user) => {
-    if (!user) await router.replace({ name: 'login' })
-    else if (route.meta.adminOnly && user.role !== 'admin') await router.replace('/')
+    if (!user) {
+      if (signingOut.value) return
+      await router.replace({ name: 'login', query: { redirect: route.fullPath } })
+    } else if (route.meta.adminOnly && user.role !== 'admin') await router.replace('/')
   },
 )
 
@@ -52,6 +57,7 @@ const themes: { mode: ThemeMode; label: string; icon: Component }[] = [
 const signOut = useMutation({
   mutationFn: api.logout,
   async onSuccess() {
+    signingOut.value = true
     auth.setUser(null)
     qc.clear()
     await router.replace({ name: 'login' })

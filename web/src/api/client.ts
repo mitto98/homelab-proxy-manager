@@ -67,6 +67,21 @@ const jsonContentType: Middleware = {
   },
 }
 
+// Called when any answer is a 401. The app registers one handler (main.ts) that
+// ends the session in the UI; it is a hook rather than an import so this file
+// stays free of the stores. Whether the 401 means "session expired" (a signed-in
+// user) or "wrong password" (login) is the handler's call.
+let unauthorizedHandler: (() => void) | null = null
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler
+}
+const notifyUnauthorized: Middleware = {
+  onResponse({ response }) {
+    if (response.status === 401) unauthorizedHandler?.()
+    return undefined
+  },
+}
+
 export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args)) {
   const client = createClient<paths>({
     // Absolute because Request (in Node, under test) rejects relative URLs.
@@ -75,6 +90,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     fetch: fetchImpl,
   })
   client.use(jsonContentType)
+  client.use(notifyUnauthorized)
 
   /** Resolves with the data or throws an ApiError. */
   async function run<T>(

@@ -80,6 +80,21 @@ const scenarios: { name: string; open: (page: Page) => Promise<void> }[] = [
     },
   },
   {
+    name: 'Redirection Hosts',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Redirection Hosts' }).click()
+      await expect(page.getByRole('row').filter({ hasText: 'a11y-old.example.com' })).toBeVisible()
+    },
+  },
+  {
+    name: 'Redirection Host slide-over',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Redirection Hosts' }).click()
+      await page.getByRole('button', { name: 'Edit a11y-old.example.com' }).click()
+      await expect(dialog(page)).toBeVisible()
+    },
+  },
+  {
     name: 'Access Lists',
     open: async (page) => {
       await nav(page).getByRole('link', { name: 'Access Lists' }).click()
@@ -173,7 +188,7 @@ const scenarios: { name: string; open: (page: Page) => Promise<void> }[] = [
 ]
 
 test.describe('accessibility', () => {
-  const ids: { host?: number; list?: number; resolver?: number } = {}
+  const ids: { host?: number; redirect?: number; list?: number; resolver?: number } = {}
 
   test('seed', async ({ page }) => {
     await signIn(page)
@@ -182,6 +197,10 @@ test.describe('accessibility', () => {
       expect(r.status(), path).toBe(201)
       return ((await r.json()) as { id: number }).id
     }
+    ids.redirect = await seed('/api/redirection-hosts', {
+      domains: ['a11y-old.example.com'],
+      redirectTarget: 'https://a11y-new.example.com',
+    })
     ids.resolver = await seed('/api/acme-resolvers', {
       name: 'a11y-ca',
       email: 'admin@example.com',
@@ -317,7 +336,14 @@ test.describe('accessibility', () => {
   test('layout: no horizontal page scroll from tablet width up', async ({ page }) => {
     await signIn(page)
     const nav = page.getByRole('navigation', { name: 'Main' })
-    const pages = ['/hosts', '/access-lists', '/certificates', '/users', '/settings']
+    const pages = [
+      '/hosts',
+      '/redirection-hosts',
+      '/access-lists',
+      '/certificates',
+      '/users',
+      '/settings',
+    ]
     for (const width of [768, 1024, 1280]) {
       await page.setViewportSize({ width, height: 800 })
       for (const path of pages) {
@@ -332,7 +358,14 @@ test.describe('accessibility', () => {
     // At tablet width the whole navigation is still reachable.
     await page.setViewportSize({ width: 768, height: 800 })
     await page.goto('/hosts')
-    for (const name of ['Proxy Hosts', 'Certificates', 'Access Lists', 'Users', 'Settings']) {
+    for (const name of [
+      'Proxy Hosts',
+      'Redirection Hosts',
+      'Certificates',
+      'Access Lists',
+      'Users',
+      'Settings',
+    ]) {
       await expect(nav.getByRole('link', { name })).toBeVisible()
     }
     // The sidebar is an icon rail there: narrow, with the text kept as accessible names.
@@ -351,6 +384,7 @@ test.describe('accessibility', () => {
     await signIn(page)
     for (const [path, id] of [
       ['/api/hosts', ids.host],
+      ['/api/redirection-hosts', ids.redirect],
       ['/api/access-lists', ids.list],
       ['/api/acme-resolvers', ids.resolver],
     ] as const) {

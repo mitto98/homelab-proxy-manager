@@ -11,6 +11,7 @@ import {
 import { CircleAlert, LockIcon, TriangleAlert } from '@lucide/vue'
 import { computed, h, ref } from 'vue'
 import type { HostStatus, RedirectionHost } from '@/api/client'
+import { useCanWrite } from '@/composables/useCanWrite'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import StatusBadge from '@/components/hosts/StatusBadge.vue'
 import { statusView } from '@/hosts/status'
@@ -28,6 +29,7 @@ import {
 
 // `statuses` is keyed by host id; a host without an entry (not answered yet) shows as unknown.
 const props = defineProps<{ hosts: RedirectionHost[]; statuses?: Record<number, HostStatus> }>()
+const canWrite = useCanWrite()
 const emit = defineEmits<{ add: []; edit: [host: RedirectionHost] }>()
 
 const features = tableFeatures({
@@ -114,10 +116,10 @@ const columns = columnHelper.columns([
         {
           variant: 'ghost',
           size: 'sm',
-          'aria-label': `Edit ${row.original.domains[0]}`,
+          'aria-label': `${canWrite.value ? 'Edit' : 'View'} ${row.original.domains[0]}`,
           onClick: () => emit('edit', row.original),
         },
-        () => 'Edit',
+        () => (canWrite.value ? 'Edit' : 'View'),
       ),
   }),
 ])
@@ -149,7 +151,7 @@ const rows = computed(() => table.getRowModel().rows)
         aria-label="Search domains"
         class="max-w-xs"
       />
-      <Button @click="emit('add')">Add Redirection Host</Button>
+      <Button v-if="canWrite" @click="emit('add')">Add Redirection Host</Button>
     </div>
     <div class="overflow-hidden rounded-lg border">
       <Table>

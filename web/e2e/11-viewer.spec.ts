@@ -38,7 +38,13 @@ async function expectReadOnlySheet(page: Page, name: RegExp) {
 
 test('a viewer reads every page and cannot write; an admin can', async ({ page }) => {
   await signIn(page, admin)
-  const ids: { host?: number; list?: number; resolver?: number; user?: number } = {}
+  const ids: {
+    host?: number
+    redirect?: number
+    list?: number
+    resolver?: number
+    user?: number
+  } = {}
 
   // Seed through the API as admin.
   const seed = async (path: string, data: unknown) => {
@@ -47,6 +53,10 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
     return ((await r.json()) as { id: number }).id
   }
   ids.user = await seed('/api/users', { ...viewer, role: 'viewer' })
+  ids.redirect = await seed('/api/redirection-hosts', {
+    domains: ['viewer-old.example.com'],
+    redirectTarget: 'https://viewer-new.example.com',
+  })
   ids.resolver = await seed('/api/acme-resolvers', {
     name: 'viewer-ca',
     email: 'admin@example.com',
@@ -76,6 +86,8 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
 
   // The admin has the write controls on every page.
   await expect(add('Add Proxy Host')).toBeVisible()
+  await page.goto('/redirection-hosts')
+  await expect(add('Add Redirection Host')).toBeVisible()
   await page.goto('/access-lists')
   await expect(add('Add Access List')).toBeVisible()
   await page.goto('/certificates')
@@ -96,6 +108,12 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
   await expect(add('Add Proxy Host')).toHaveCount(0)
   await page.getByRole('button', { name: 'View viewer.example.com' }).click()
   await expectReadOnlySheet(page, /Proxy Host/)
+
+  await nav.getByRole('link', { name: 'Redirection Hosts' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'viewer-old.example.com' })).toBeVisible()
+  await expect(add('Add Redirection Host')).toHaveCount(0)
+  await page.getByRole('button', { name: 'View viewer-old.example.com' }).click()
+  await expectReadOnlySheet(page, /Redirection Host/)
 
   await nav.getByRole('link', { name: 'Access Lists' }).click()
   await expect(page.getByRole('row').filter({ hasText: 'viewer-list' })).toBeVisible()
@@ -130,6 +148,9 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
   await refused('post', '/api/hosts')
   await refused('put', `/api/hosts/${ids.host}`)
   await refused('delete', `/api/hosts/${ids.host}`)
+  await refused('post', '/api/redirection-hosts')
+  await refused('put', `/api/redirection-hosts/${ids.redirect}`)
+  await refused('delete', `/api/redirection-hosts/${ids.redirect}`)
   await refused('post', '/api/access-lists')
   await refused('put', `/api/access-lists/${ids.list}`)
   await refused('delete', `/api/access-lists/${ids.list}`)
@@ -151,6 +172,7 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
     expect(r.status(), path).toBe(204)
   }
   await gone(`/api/hosts/${ids.host}`)
+  await gone(`/api/redirection-hosts/${ids.redirect}`)
   await gone(`/api/access-lists/${ids.list}`)
   await gone(`/api/acme-resolvers/${ids.resolver}`)
   await gone(`/api/users/${ids.user}`)

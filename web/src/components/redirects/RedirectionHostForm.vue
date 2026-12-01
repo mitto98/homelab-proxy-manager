@@ -9,6 +9,8 @@ import { ApiError, type AcmeResolver, type RedirectionHost } from '@/api/client'
 import { useCertificatesQuery } from '@/certificates/queries'
 import { expiryOf } from '@/certificates/schema'
 import FormSection from '@/components/FormSection.vue'
+import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
+import { useCanWrite } from '@/composables/useCanWrite'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
 import StatusBox from '@/components/hosts/StatusBox.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
@@ -49,6 +51,8 @@ const { handleSubmit, isSubmitting, setFieldError, setFieldValue, meta, values }
   initialValues: redirectToFormValues(props.host),
 })
 
+// Viewers open the form to read it: fields disabled, no Save or Delete.
+const canWrite = useCanWrite()
 const create = useCreateRedirectionHost()
 const update = useUpdateRedirectionHost()
 const remove = useDeleteRedirectionHost()
@@ -152,7 +156,9 @@ defineExpose({ dirty })
 <template>
   <form class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="onSubmit">
     <SheetHeader class="border-b p-6 pr-12">
-      <SheetTitle>{{ host ? 'Edit Redirection Host' : 'Add Redirection Host' }}</SheetTitle>
+      <SheetTitle>{{
+        !canWrite ? 'Redirection Host' : host ? 'Edit Redirection Host' : 'Add Redirection Host'
+      }}</SheetTitle>
       <SheetDescription>
         {{
           host
@@ -162,7 +168,7 @@ defineExpose({ dirty })
       </SheetDescription>
     </SheetHeader>
 
-    <div class="bg-muted/40 flex-1 space-y-5 overflow-y-auto p-6">
+    <ReadOnlyFieldset class="bg-muted/40 flex-1 space-y-5 overflow-y-auto p-6">
       <StatusBox v-if="host && status" :status="status" />
       <FormSection
         title="Details"
@@ -335,11 +341,11 @@ defineExpose({ dirty })
       </FormSection>
 
       <p v-if="formError" role="alert" class="text-destructive text-sm">{{ formError }}</p>
-    </div>
+    </ReadOnlyFieldset>
 
     <div class="flex items-center gap-2 border-t p-4">
       <Button
-        v-if="host"
+        v-if="host && canWrite"
         type="button"
         variant="outline"
         class="text-destructive hover:text-destructive"
@@ -357,10 +363,10 @@ defineExpose({ dirty })
         Unsaved changes
       </span>
       <div class="ml-auto flex gap-2">
-        <Button type="button" variant="outline" :disabled="busy" @click="emit('close')"
-          >Cancel</Button
-        >
-        <Button type="submit" :disabled="!dirty || busy">Save</Button>
+        <Button type="button" variant="outline" :disabled="busy" @click="emit('close')">{{
+          canWrite ? 'Cancel' : 'Close'
+        }}</Button>
+        <Button v-if="canWrite" type="submit" :disabled="!dirty || busy">Save</Button>
       </div>
     </div>
 

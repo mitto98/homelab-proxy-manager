@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AccessList, AcmeResolver, CustomCertificate } from '@/api/client'
 import { admin, json, mockApi, mountApp, settle, viewer } from '@/test/helpers'
-import { host } from '@/test/hosts'
+import { host, redirectionHost } from '@/test/hosts'
 
 // A signed-in viewer sees every page read-only: no Add, no Save, no Delete, and
 // the slide-overs open with disabled fields. The server enforces the role (403);
@@ -39,6 +39,7 @@ const api = (user: typeof admin | typeof viewer) => ({
   'GET /api/system/status': () =>
     json(200, { traefikReachable: true, version: 'v3', warnings: [] }),
   'GET /api/hosts': () => json(200, [host({ id: 1 })]),
+  'GET /api/redirection-hosts': () => json(200, [redirectionHost({ id: 2 })]),
   'GET /api/hosts/status': () => json(200, []),
   'GET /api/acme-resolvers': () => json(200, [resolver]),
   'GET /api/custom-certificates': () => json(200, [certificate]),
@@ -79,6 +80,17 @@ describe('a viewer', () => {
     expect(wrapper.text()).toContain('app.example.com')
     expect(labels()).not.toContain('Add Proxy Host')
     byLabel('View app.example.com').click()
+    await settle()
+    expectReadOnlySheet()
+  })
+
+  it('reads Redirection Hosts without Add, Save or Delete', async () => {
+    mockApi(api(viewer))
+    const { wrapper } = await mountApp('/redirection-hosts')
+    await settle()
+    expect(wrapper.text()).toContain('old.example.com')
+    expect(labels()).not.toContain('Add Redirection Host')
+    byLabel('View old.example.com').click()
     await settle()
     expectReadOnlySheet()
   })

@@ -8,6 +8,7 @@ export const hostStatusesKey = ['host-statuses'] as const
 export const systemStatusKey = ['system-status'] as const
 export const resolversKey = ['acme-resolvers'] as const
 export const certificatesKey = ['custom-certificates'] as const
+export const issuedCertificatesKey = ['issued-certificates'] as const
 export const settingsKey = ['settings'] as const
 export const dnsKey = ['settings', 'dns'] as const
 export const dnsProvidersKey = ['dns-providers'] as const

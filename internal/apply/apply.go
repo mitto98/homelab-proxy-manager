@@ -178,6 +178,10 @@ func (a *Applier) LastApply() time.Time {
 // status looks in it for files the Panel does not own.
 func (a *Applier) DynamicDir() string { return a.dynDir }
 
+// ACMEPath is the absolute path of acme.json. Traefik writes it; the Panel only
+// ever reads it, to list issued certificates.
+func (a *Applier) ACMEPath() string { return a.acmeP }
+
 func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result, error) {
 	var dynamic, static, envFile []byte
 	var certFiles []render.CertFile

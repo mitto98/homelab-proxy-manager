@@ -355,6 +355,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/certificates/issued": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Certificates Traefik has issued, read from acme.json
+         * @description Best effort and read-only: the Panel never writes `acme.json`, and its
+         *     format is Traefik's own. This never fails because of the file. A missing
+         *     file is `status: missing`, one that cannot be read or parsed is
+         *     `status: unreadable`, and both give an empty list. A certificate whose
+         *     leaf cannot be decoded is listed with `notAfter: null` (unknown). The list
+         *     is ordered by expiry, soonest first, unknown last.
+         */
+        get: operations["listIssuedCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -672,6 +697,27 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        IssuedCertificates: {
+            /**
+             * @description Whether acme.json could be read. Anything but `ok` means the list is empty because the file could not be read, not because nothing was issued.
+             * @enum {string}
+             */
+            status: "ok" | "missing" | "unreadable";
+            certificates: components["schemas"]["IssuedCertificate"][];
+        };
+        IssuedCertificate: {
+            /** @description The resolver's key in acme.json (`resolver-<id>` for the Panel's resolvers) */
+            resolver: string;
+            /** @description The name of the ACME Resolver with that id, or null if it no longer exists */
+            resolverName: string | null;
+            main: string;
+            sans: string[];
+            /**
+             * Format: date-time
+             * @description When the certificate expires; null (unknown) if the certificate could not be decoded
+             */
+            notAfter: string | null;
         };
         /**
          * @description A `409` about a custom certificate: the name is taken (`field: name`), a
@@ -1535,6 +1581,29 @@ export interface operations {
                     "application/json": components["schemas"]["CertificateConflict"];
                 };
             };
+            500: components["responses"]["Error"];
+        };
+    };
+    listIssuedCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The issued certificates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedCertificates"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

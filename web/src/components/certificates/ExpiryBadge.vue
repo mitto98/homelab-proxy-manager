@@ -3,8 +3,9 @@ import { computed } from 'vue'
 import { expiryOf } from '@/certificates/schema'
 import { Badge } from '@/components/ui/badge'
 
-const props = defineProps<{ notAfter: string }>()
-const expiry = computed(() => expiryOf(props.notAfter))
+// null is an expiry that could not be read (an issued certificate's leaf).
+const props = defineProps<{ notAfter: string | null }>()
+const expiry = computed(() => (props.notAfter ? expiryOf(props.notAfter) : null))
 
 const classes = {
   expired: 'border-destructive/40 bg-destructive/10 text-destructive',
@@ -14,7 +15,11 @@ const classes = {
 </script>
 
 <template>
-  <Badge variant="outline" :class="classes[expiry.state]" data-testid="expiry-badge">
-    {{ expiry.label }}
+  <Badge
+    variant="outline"
+    :class="expiry ? classes[expiry.state] : 'text-muted-foreground'"
+    data-testid="expiry-badge"
+  >
+    {{ expiry ? expiry.label : 'unknown' }}
   </Badge>
 </template>

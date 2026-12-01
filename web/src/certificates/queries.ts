@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, type CustomCertificateCreate, type CustomCertificateUpdate } from '@/api/client'
-import { certificatesKey, hostsKey } from '@/query'
+import { certificatesKey, hostsKey, issuedCertificatesKey } from '@/query'
 import { useNoticesStore } from '@/stores/notices'
+
+/** What Traefik has issued (acme.json), read on demand: it changes without the Panel doing anything. */
+export function useIssuedCertificatesQuery() {
+  return useQuery({ queryKey: issuedCertificatesKey, queryFn: api.listIssuedCertificates })
+}
 
 /** All custom certificates, oldest first (the server's order). */
 export function useCertificatesQuery() {

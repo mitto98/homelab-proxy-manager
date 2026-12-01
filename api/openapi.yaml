@@ -618,6 +618,28 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CertificateConflict" }
         "500": { $ref: "#/components/responses/Error" }
+  /certificates/issued:
+    get:
+      operationId: listIssuedCertificates
+      summary: Certificates Traefik has issued, read from acme.json
+      description: |
+        Best effort and read-only: the Panel never writes `acme.json`, and its
+        format is Traefik's own. This never fails because of the file. A missing
+        file is `status: missing`, one that cannot be read or parsed is
+        `status: unreadable`, and both give an empty list. A certificate whose
+        leaf cannot be decoded is listed with `notAfter: null` (unknown). The list
+        is ordered by expiry, soonest first, unknown last.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The issued certificates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IssuedCertificates" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /settings:
     get:
       operationId: getSettings
@@ -1031,6 +1053,37 @@ components:
         notAfter: { type: string, format: date-time, description: When the certificate expires }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    IssuedCertificates:
+      type: object
+      required: [status, certificates]
+      properties:
+        status:
+          type: string
+          enum: [ok, missing, unreadable]
+          description: Whether acme.json could be read. Anything but `ok` means the list is empty because the file could not be read, not because nothing was issued.
+        certificates:
+          type: array
+          items: { $ref: "#/components/schemas/IssuedCertificate" }
+    IssuedCertificate:
+      type: object
+      required: [resolver, resolverName, main, sans, notAfter]
+      properties:
+        resolver:
+          type: string
+          description: The resolver's key in acme.json (`resolver-<id>` for the Panel's resolvers)
+        resolverName:
+          type: string
+          nullable: true
+          description: The name of the ACME Resolver with that id, or null if it no longer exists
+        main: { type: string }
+        sans:
+          type: array
+          items: { type: string }
+        notAfter:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the certificate expires; null (unknown) if the certificate could not be decoded
     CertificateConflict:
       description: |
         A `409` about a custom certificate: the name is taken (`field: name`), a

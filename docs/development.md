@@ -228,6 +228,15 @@ also refetch the hosts. The host SSL section has one `Certificate` select with t
 optgroups, ACME resolvers (`acme:<id>`) and Custom certificates (`custom:<id>`).
 The e2e spec `07-custom-certificates.spec.ts` needs the `openssl` CLI to make certificates.
 
+### The Issued tab
+
+`components/certificates/IssuedTab.vue` lists what Traefik issued, from
+`GET /certificates/issued` (query `['issued-certificates']`, no mutations). It reuses
+`ExpiryBadge.vue`, which shows a neutral "unknown" for a `null` expiry, and explains a
+`missing` or `unreadable` `acme.json` in a notice. The backend side is one helper,
+`internal/traefik/acme.go`; its tests build `acme.json` fixtures with `internal/testcert`,
+so no Traefik or ACME server is needed. Do not write to `acme.json` from the Panel.
+
 ### Custom certificates on the backend
 
 - Parsing and coverage rules: `internal/model/certificate.go`. Storage (the store encrypts

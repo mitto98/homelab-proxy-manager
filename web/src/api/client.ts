@@ -17,6 +17,8 @@ export type AcmeResolverInput = components['schemas']['AcmeResolverInput']
 export type CustomCertificate = components['schemas']['CustomCertificate']
 export type CustomCertificateCreate = components['schemas']['CustomCertificateCreate']
 export type CustomCertificateUpdate = components['schemas']['CustomCertificateUpdate']
+export type IssuedCertificates = components['schemas']['IssuedCertificates']
+export type IssuedCertificate = components['schemas']['IssuedCertificate']
 export type Settings = components['schemas']['Settings']
 export type SettingsInput = components['schemas']['SettingsInput']
 export type DnsSettings = components['schemas']['DnsSettings']
@@ -149,6 +151,8 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       runApplied(client.PUT('/custom-certificates/{id}', { params: { path: { id } }, body })),
     deleteCertificate: (id: number) =>
       runApplied(client.DELETE('/custom-certificates/{id}', { params: { path: { id } } })),
+    /** Certificates Traefik issued, from acme.json (best effort; never an error for the file). */
+    listIssuedCertificates: () => run(client.GET('/certificates/issued')),
     getSettings: () => run(client.GET('/settings')),
     updateSettings: (body: SettingsInput) => runApplied(client.PUT('/settings', { body })),
     getDnsSettings: () => run(client.GET('/settings/dns')),

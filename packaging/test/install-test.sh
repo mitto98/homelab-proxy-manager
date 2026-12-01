@@ -140,15 +140,28 @@ await_restart() {
 }
 
 install_packages_for_test() {
-	# curl (to talk to the Panel and Traefik) and nothing else: the packages under
-	# test declare no dependencies, so this is the only thing added to the image.
-	if command -v curl >/dev/null 2>&1; then return 0; fi
+	# curl (to talk to the Panel and Traefik) and, on rpm systems, runuser from
+	# util-linux (the Fedora image does not ship it); nothing else: the packages
+	# under test declare no dependencies, so this is all that is added to the image.
 	if [ "$fmt" = deb ]; then
+		# Minimal Ubuntu images carry a dpkg "path-exclude" for /usr/share/doc, which
+		# would silently drop README.Traefik and the copyright file from the install.
+		# A real server does not have it, so remove it for the test.
+		rm -f /etc/dpkg/dpkg.cfg.d/excludes
+		command -v curl >/dev/null 2>&1 && return 0
 		apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
-	elif command -v dnf >/dev/null 2>&1; then
-		dnf -y -q install curl
+		return
+	fi
+	need=
+	command -v curl >/dev/null 2>&1 || need="$need curl"
+	command -v runuser >/dev/null 2>&1 || need="$need util-linux"
+	[ -n "$need" ] || return 0
+	if command -v dnf >/dev/null 2>&1; then
+		# shellcheck disable=SC2086 # $need is a list of package names
+		dnf -y -q install $need
 	else
-		microdnf -y install curl
+		# shellcheck disable=SC2086
+		microdnf -y install $need
 	fi
 }
 

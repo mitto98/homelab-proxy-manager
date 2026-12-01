@@ -3,7 +3,7 @@ Upstream-Name: homelab-proxy-manager
 Source: https://github.com/mitto98/homelab-proxy-manager
 
 Files: *
-Copyright: 2026 the homelab-proxy-manager authors
+Copyright: 2026 Mattia Dapino and the homelab-proxy-manager contributors
 License: AGPL-3
 
 License: AGPL-3

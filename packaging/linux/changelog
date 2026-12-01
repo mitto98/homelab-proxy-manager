@@ -4,4 +4,4 @@ homelab-proxy-manager (0.0.0) unstable; urgency=low
     version). The release notes of every version are on
     https://github.com/mitto98/homelab-proxy-manager/releases
 
- -- homelab-proxy-manager maintainers <mattia@dapino.dev>  Sun, 01 Nov 2026 00:00:00 +0000
+ -- Mattia Dapino <mattia@dapino.dev>  Sun, 01 Nov 2026 00:00:00 +0000

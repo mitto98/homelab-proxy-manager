@@ -6,7 +6,7 @@ the code under that license and, if the project ever needs it, under other
 licenses (for example a commercial license or a later version of the AGPL),
 every contributor agrees to the terms below before a contribution is merged.
 
-"Project Owner" means the GitHub user `mitto98`, who maintains this repository.
+"Project Owner" means Mattia Dapino (GitHub user `mitto98`), who maintains this repository.
 "You" means the individual who submits a contribution. If you contribute on
 behalf of an employer or another entity, you confirm that you are authorized to
 agree to these terms for it. "Contribution" means any code, documentation or
@@ -46,15 +46,15 @@ code), in any form.
    merging, remains available under the AGPL-3.0 (or a later free-software
    license approved by the Free Software Foundation or the OSI).
 
-This is a plain-language agreement drafted for this project. It has not been
-reviewed by a lawyer.
-
 ## How to agree
 
-Add this sentence to the description of your first pull request, with your
-GitHub username as signature:
+You agree by opening a pull request: the pull request template has a checkbox,
+and ticking it means you have read this agreement and accept its terms for that
+pull request and all your other contributions to the project.
 
-> I have read the CLA in CLA.md and I agree to its terms for this and all my
-> future contributions to homelab-proxy-manager.
+> - [x] I have read the CLA in CLA.md and I agree to its terms for this and all
+>   my future contributions to homelab-proxy-manager.
 
-A pull request without it is not merged. You only have to do this once.
+A check on every pull request fails until the box is ticked, and a pull request
+is not merged without it. If you edit the description to tick the box, the
+check runs again. You do not have to sign anything else.

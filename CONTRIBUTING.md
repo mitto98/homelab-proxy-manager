@@ -2,9 +2,9 @@
 
 Thank you for helping. A few things to know first:
 
-- **License and CLA.** The project is AGPL-3.0 ([LICENSE](LICENSE)). Contributions
-  need your agreement to the [CLA](CLA.md); the instructions are at the end of
-  that file. Without it a pull request cannot be merged.
+- **License and CLA.** The project is AGPL-3.0 ([LICENSE](LICENSE)). To contribute
+  you accept the [CLA](CLA.md) by ticking the box in the pull request template;
+  a check fails until you do, and a pull request is not merged without it.
 - **Development.** Start with [docs/development.md](docs/development.md): how to
   build, run the tests and run the end-to-end suite. The architecture is in
   [docs/architecture.md](docs/architecture.md) and the vocabulary in

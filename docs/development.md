@@ -257,7 +257,7 @@ add their own sections below it.
   stored variable without `value` to keep it. Nothing the user typed is kept in
   component state once the save succeeded, and no test or spec may log one.
 - **Tests.** `dns/schema.test.ts` (pure), `pages/SettingsPage.test.ts` (Vitest, the
-  mocked API) and `e2e/06-dns-settings.spec.ts` (Playwright, real Panel).
+  mocked API) and `e2e/08-dns-settings.spec.ts` (Playwright, real Panel).
 
 ### Traefik status in tests
 

@@ -4,6 +4,8 @@ import { computed, ref, useId, watch } from 'vue'
 import { ApiError, type DnsSettings } from '@/api/client'
 import { notifyNetworkError } from '@/toasts'
 import FormSection from '@/components/FormSection.vue'
+import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
+import { useCanWrite } from '@/composables/useCanWrite'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,6 +26,7 @@ import {
 const props = defineProps<{ dns: DnsSettings; providers: string[] }>()
 
 const id = useId()
+const canWrite = useCanWrite()
 const choice = ref(choiceFor(props.dns))
 const otherProvider = ref(choiceFor(props.dns) === OTHER ? props.dns.provider : '')
 const rows = ref<Row[]>(buildRows(choice.value, props.dns))
@@ -113,110 +116,114 @@ function onSubmit() {
       The saved credentials cannot be read (the secret key changed). Enter them again.
     </p>
     <form class="space-y-4" novalidate @submit.prevent="onSubmit">
-      <div class="space-y-2">
-        <Label :for="`${id}-provider`">Provider</Label>
-        <NativeSelect
-          :id="`${id}-provider`"
-          :model-value="choice"
-          class="w-full sm:max-w-xs"
-          @update:model-value="(v) => onChoice(String(v))"
-        >
-          <NativeSelectOption :value="NONE">None</NativeSelectOption>
-          <NativeSelectOption v-for="p in presets" :key="p.id" :value="p.id">
-            {{ p.label }}
-          </NativeSelectOption>
-          <NativeSelectOption :value="OTHER">Other</NativeSelectOption>
-        </NativeSelect>
-      </div>
-
-      <div v-if="isOther" class="space-y-2">
-        <Label :for="`${id}-other`">Provider name</Label>
-        <Input
-          :id="`${id}-other`"
-          v-model="otherProvider"
-          type="text"
-          class="sm:max-w-xs"
-          :list="`${id}-providers`"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          placeholder="for example namecheap"
-        />
-        <datalist :id="`${id}-providers`">
-          <option v-for="p in providers" :key="p" :value="p" />
-        </datalist>
-        <p class="text-muted-foreground text-sm">
-          Any provider Traefik supports, by its lego name. The variable names are in the provider's
-          page in the lego documentation.
-        </p>
-      </div>
-
-      <p v-if="isNone" class="text-muted-foreground text-sm">
-        No DNS provider is configured. Hosts can still get certificates with the HTTP or TLS
-        challenge.
-      </p>
-
-      <fieldset v-if="!isNone" class="space-y-3">
-        <legend class="mb-1 text-sm font-medium">Variables</legend>
-        <p class="text-muted-foreground text-sm">
-          Values are write-only: once saved they are never shown again. Leave a saved variable empty
-          to keep its value.
-        </p>
-        <div
-          v-for="r in rows"
-          :key="r.key"
-          class="grid items-start gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]"
-          data-testid="dns-variable"
-        >
-          <div class="space-y-1">
-            <Label v-if="r.fixed" :for="`${id}-v${r.key}`" class="font-mono text-xs">
-              {{ r.name }}
-              <span v-if="!r.required" class="text-muted-foreground font-sans">(optional)</span>
-            </Label>
-            <Input
-              v-else
-              v-model="r.name"
-              type="text"
-              class="font-mono text-xs"
-              aria-label="Variable name"
-              placeholder="NAME"
-              autocomplete="off"
-              autocapitalize="characters"
-              spellcheck="false"
-            />
-          </div>
-          <div class="space-y-1">
-            <Input
-              :id="`${id}-v${r.key}`"
-              v-model="r.value"
-              type="password"
-              :aria-label="r.fixed ? undefined : `Value of ${r.name || 'the variable'}`"
-              autocomplete="new-password"
-              :placeholder="r.stored ? 'Set. Leave empty to keep it' : 'Value'"
-            />
-          </div>
-          <div class="flex h-9 items-center gap-2">
-            <Badge v-if="r.stored" variant="secondary">set</Badge>
-            <Button
-              v-if="r.stored || !r.fixed"
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="`Remove ${r.name || 'variable'}`"
-              @click="removeRow(r)"
-            >
-              <X />
-            </Button>
-          </div>
+      <ReadOnlyFieldset class="space-y-4">
+        <div class="space-y-2">
+          <Label :for="`${id}-provider`">Provider</Label>
+          <NativeSelect
+            :id="`${id}-provider`"
+            :model-value="choice"
+            class="w-full sm:max-w-xs"
+            @update:model-value="(v) => onChoice(String(v))"
+          >
+            <NativeSelectOption :value="NONE">None</NativeSelectOption>
+            <NativeSelectOption v-for="p in presets" :key="p.id" :value="p.id">
+              {{ p.label }}
+            </NativeSelectOption>
+            <NativeSelectOption :value="OTHER">Other</NativeSelectOption>
+          </NativeSelect>
         </div>
-        <Button v-if="isOther" type="button" variant="outline" size="sm" @click="addRow">
-          <Plus /> Add variable
-        </Button>
-      </fieldset>
+
+        <div v-if="isOther" class="space-y-2">
+          <Label :for="`${id}-other`">Provider name</Label>
+          <Input
+            :id="`${id}-other`"
+            v-model="otherProvider"
+            type="text"
+            class="sm:max-w-xs"
+            :list="`${id}-providers`"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="for example namecheap"
+          />
+          <datalist :id="`${id}-providers`">
+            <option v-for="p in providers" :key="p" :value="p" />
+          </datalist>
+          <p class="text-muted-foreground text-sm">
+            Any provider Traefik supports, by its lego name. The variable names are in the
+            provider's page in the lego documentation.
+          </p>
+        </div>
+
+        <p v-if="isNone" class="text-muted-foreground text-sm">
+          No DNS provider is configured. Hosts can still get certificates with the HTTP or TLS
+          challenge.
+        </p>
+
+        <fieldset v-if="!isNone" class="space-y-3">
+          <legend class="mb-1 text-sm font-medium">Variables</legend>
+          <p class="text-muted-foreground text-sm">
+            Values are write-only: once saved they are never shown again. Leave a saved variable
+            empty to keep its value.
+          </p>
+          <div
+            v-for="r in rows"
+            :key="r.key"
+            class="grid items-start gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]"
+            data-testid="dns-variable"
+          >
+            <div class="space-y-1">
+              <Label v-if="r.fixed" :for="`${id}-v${r.key}`" class="font-mono text-xs">
+                {{ r.name }}
+                <span v-if="!r.required" class="text-muted-foreground font-sans">(optional)</span>
+              </Label>
+              <Input
+                v-else
+                v-model="r.name"
+                type="text"
+                class="font-mono text-xs"
+                aria-label="Variable name"
+                placeholder="NAME"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+              />
+            </div>
+            <div class="space-y-1">
+              <Input
+                :id="`${id}-v${r.key}`"
+                v-model="r.value"
+                type="password"
+                :aria-label="r.fixed ? undefined : `Value of ${r.name || 'the variable'}`"
+                autocomplete="new-password"
+                :placeholder="r.stored ? 'Set. Leave empty to keep it' : 'Value'"
+              />
+            </div>
+            <div class="flex h-9 items-center gap-2">
+              <Badge v-if="r.stored" variant="secondary">set</Badge>
+              <Button
+                v-if="r.stored || !r.fixed"
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                :aria-label="`Remove ${r.name || 'variable'}`"
+                @click="removeRow(r)"
+              >
+                <X />
+              </Button>
+            </div>
+          </div>
+          <Button v-if="isOther" type="button" variant="outline" size="sm" @click="addRow">
+            <Plus /> Add variable
+          </Button>
+        </fieldset>
+      </ReadOnlyFieldset>
 
       <p v-if="formError" role="alert" class="text-destructive text-sm">{{ formError }}</p>
       <div class="flex items-center gap-3">
-        <Button type="submit" :disabled="!dirty || update.isPending.value">Save</Button>
+        <Button v-if="canWrite" type="submit" :disabled="!dirty || update.isPending.value"
+          >Save</Button
+        >
         <span
           v-if="dirty"
           role="status"

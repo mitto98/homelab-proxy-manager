@@ -7,6 +7,7 @@ import App from '@/App.vue'
 import { api } from '@/api/client'
 import { createQueryClient } from '@/query'
 import { createAppRouter } from '@/router'
+import { useAuthStore } from '@/stores/auth'
 
 export interface Recorded {
   method: string
@@ -59,6 +60,17 @@ export const viewer = {
   username: 'viewer',
   role: 'viewer' as const,
   createdAt: '2026-01-02T00:00:00Z',
+}
+
+/**
+ * A Pinia with `user` signed in, for components mounted on their own (the
+ * router guard fills the store in `mountApp`). Write controls need an admin.
+ */
+export function signedInPinia(user: typeof admin | typeof viewer = admin) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAuthStore(pinia).setUser(user)
+  return pinia
 }
 
 /** Mounts the whole app on a memory router at `path`. */

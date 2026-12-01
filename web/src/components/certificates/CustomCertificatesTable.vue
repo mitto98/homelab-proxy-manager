@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCanWrite } from '@/composables/useCanWrite'
 import type { CustomCertificate } from '@/api/client'
 import { expiryDate } from '@/certificates/schema'
 import ExpiryBadge from '@/components/certificates/ExpiryBadge.vue'
@@ -15,6 +16,7 @@ import {
 
 defineProps<{ certificates: CustomCertificate[] }>()
 const emit = defineEmits<{ add: []; edit: [certificate: CustomCertificate] }>()
+const canWrite = useCanWrite()
 </script>
 
 <template>
@@ -23,7 +25,7 @@ const emit = defineEmits<{ add: []; edit: [certificate: CustomCertificate] }>()
       <p class="text-muted-foreground text-sm">
         Certificates you upload are never renewed automatically: replace them before they expire.
       </p>
-      <Button @click="emit('add')">Add custom certificate</Button>
+      <Button v-if="canWrite" @click="emit('add')">Add custom certificate</Button>
     </div>
     <div class="overflow-hidden rounded-lg border">
       <Table>
@@ -49,10 +51,10 @@ const emit = defineEmits<{ add: []; edit: [certificate: CustomCertificate] }>()
               <Button
                 variant="ghost"
                 size="sm"
-                :aria-label="`Edit ${c.name}`"
+                :aria-label="`${canWrite ? 'Edit' : 'View'} ${c.name}`"
                 @click="emit('edit', c)"
               >
-                Edit
+                {{ canWrite ? 'Edit' : 'View' }}
               </Button>
             </TableCell>
           </TableRow>

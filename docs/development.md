@@ -113,6 +113,21 @@ in dev.
   Users, is shown to admins only, and its route has `meta.adminOnly` so a viewer
   who types the URL is sent home); a new page adds a route in
   `src/router/index.ts` and an entry there.
+- **Roles in the UI.** A viewer reads every page and changes nothing; the server
+  already refuses their writes with `403` (`x-role`), so this only keeps the UI
+  from offering them. `stores/auth.ts` holds the user and `canWrite` (true for an
+  admin only; with nobody signed in it is false). Components use
+  `useCanWrite()` (`composables/useCanWrite.ts`), never `user.role`, and follow
+  one pattern: hide Add, Save, Delete (and Add user, Remove) with
+  `v-if="canWrite"`, wrap the form fields in `components/ReadOnlyFieldset.vue`
+  (a `<fieldset disabled>` for a viewer, which disables every native control
+  inside it), label the Cancel button Close, and show View instead of Edit on a
+  table row. A new page or form must do the same; a viewer test belongs in
+  `src/pages/Viewer.test.ts` and the Playwright spec `e2e/10-viewer.spec.ts`.
+  Component tests that mount a form on its own need a signed-in admin:
+  `signedInPinia()` in `src/test/helpers.ts`. Users is admin-only (`adminOnly`);
+  Settings is readable by viewers (`GET /settings/dns` is a viewer read) but its
+  form is read-only for them.
 - `src/router/index.ts` has the guard: setup required goes to `/setup`, a
   signed-out visitor goes to `/login?redirect=...`, and a signed-in user is
   redirected away from `/login` and `/setup`.
@@ -362,7 +377,8 @@ and cleans up after itself;
 `05-users.spec.ts` creates a viewer through the UI, signs in as them (no Users
 entry, `403` on `GET /api/users`), changes their own password, then as admin
 promotes and deletes them and meets the last-admin `409`s.
-`07-custom-certificates.spec.ts` uploads a certificate (a non-matching key is refused), uses it from a host (an uncovered domain is refused), meets the in-use and narrowing `409`s and cleans up. Add a spec with the next number prefix.
+`07-custom-certificates.spec.ts` uploads a certificate (a non-matching key is refused), uses it from a host (an uncovered domain is refused), meets the in-use and narrowing `409`s and cleans up.
+`10-viewer.spec.ts` seeds a host, Access List, resolver and viewer through the API, then shows the write controls on every page as admin, a read-only UI as the viewer, and `403` for writes forced past the UI. Add a spec with the next number prefix. The stand-in Traefik of `06-status.spec.ts` listens on the fixed port 8899, so two e2e runs on one machine at the same time collide (`EADDRINUSE`, or a run talking to the other's fake).
 
 - Browser: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium
   (default `/opt/pw-browsers/chromium` when that exists). Otherwise install one

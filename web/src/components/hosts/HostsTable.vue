@@ -14,6 +14,7 @@ import type { Host, HostStatus } from '@/api/client'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import StatusBadge from '@/components/hosts/StatusBadge.vue'
 import { statusView } from '@/hosts/status'
+import { useCanWrite } from '@/composables/useCanWrite'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -29,6 +30,7 @@ import {
 // `statuses` is keyed by host id; a host without an entry (not answered yet) shows as unknown.
 const props = defineProps<{ hosts: Host[]; statuses?: Record<number, HostStatus> }>()
 const emit = defineEmits<{ add: []; edit: [host: Host] }>()
+const canWrite = useCanWrite()
 
 // Only what the table uses is registered (TanStack Table v9 tree-shakes the rest).
 const features = tableFeatures({
@@ -120,10 +122,10 @@ const columns = columnHelper.columns([
         {
           variant: 'ghost',
           size: 'sm',
-          'aria-label': `Edit ${row.original.domains[0]}`,
+          'aria-label': `${canWrite.value ? 'Edit' : 'View'} ${row.original.domains[0]}`,
           onClick: () => emit('edit', row.original),
         },
-        () => 'Edit',
+        () => (canWrite.value ? 'Edit' : 'View'),
       ),
   }),
 ])
@@ -155,7 +157,7 @@ const rows = computed(() => table.getRowModel().rows)
         aria-label="Search domains"
         class="max-w-xs"
       />
-      <Button @click="emit('add')">Add Proxy Host</Button>
+      <Button v-if="canWrite" @click="emit('add')">Add Proxy Host</Button>
     </div>
     <div class="overflow-hidden rounded-lg border">
       <Table>

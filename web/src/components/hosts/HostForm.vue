@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
+import { useCanWrite } from '@/composables/useCanWrite'
 import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
 import { computed, ref } from 'vue'
@@ -42,6 +44,9 @@ const props = defineProps<{ host: Host | null; status?: StatusView | null }>()
 // `close` means "leave the form": after a save, a delete or Cancel. Closing
 // with unsaved input (Esc, overlay) is the sheet's business; it asks first.
 const emit = defineEmits<{ close: [] }>()
+
+// Viewers open the form to read it: fields disabled, no Save or Delete.
+const canWrite = useCanWrite()
 
 const { handleSubmit, isSubmitting, setFieldError, setFieldValue, meta, values } = useForm({
   validationSchema: toTypedSchema(hostFormSchema),
@@ -215,7 +220,9 @@ defineExpose({ dirty })
 <template>
   <form class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="onSubmit">
     <SheetHeader class="border-b p-6 pr-12">
-      <SheetTitle>{{ host ? 'Edit Proxy Host' : 'Add Proxy Host' }}</SheetTitle>
+      <SheetTitle>{{
+        !canWrite ? 'Proxy Host' : host ? 'Edit Proxy Host' : 'Add Proxy Host'
+      }}</SheetTitle>
       <SheetDescription>
         {{
           host
@@ -225,7 +232,7 @@ defineExpose({ dirty })
       </SheetDescription>
     </SheetHeader>
 
-    <div class="bg-muted/40 flex-1 space-y-5 overflow-y-auto p-6">
+    <ReadOnlyFieldset class="bg-muted/40 flex-1 space-y-5 overflow-y-auto p-6">
       <!-- The most important thing about a failing host goes first. -->
       <StatusBox v-if="host && status" :status="status" />
       <FormSection
@@ -501,11 +508,11 @@ defineExpose({ dirty })
       </FormSection>
 
       <p v-if="formError" role="alert" class="text-destructive text-sm">{{ formError }}</p>
-    </div>
+    </ReadOnlyFieldset>
 
     <div class="flex items-center gap-2 border-t p-4">
       <Button
-        v-if="host"
+        v-if="host && canWrite"
         type="button"
         variant="outline"
         class="text-destructive hover:text-destructive"
@@ -523,10 +530,10 @@ defineExpose({ dirty })
         Unsaved changes
       </span>
       <div class="ml-auto flex gap-2">
-        <Button type="button" variant="outline" :disabled="busy" @click="emit('close')"
-          >Cancel</Button
-        >
-        <Button type="submit" :disabled="!dirty || busy">Save</Button>
+        <Button type="button" variant="outline" :disabled="busy" @click="emit('close')">{{
+          canWrite ? 'Cancel' : 'Close'
+        }}</Button>
+        <Button v-if="canWrite" type="submit" :disabled="!dirty || busy">Save</Button>
       </div>
     </div>
 

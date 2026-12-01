@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCanWrite } from '@/composables/useCanWrite'
 import type { AcmeResolver } from '@/api/client'
 import { challengeLabel } from '@/acme/schema'
 import EmptyState from '@/components/feedback/EmptyState.vue'
@@ -15,12 +16,13 @@ import {
 
 defineProps<{ resolvers: AcmeResolver[]; defaultId: number | null }>()
 const emit = defineEmits<{ add: []; edit: [resolver: AcmeResolver] }>()
+const canWrite = useCanWrite()
 </script>
 
 <template>
   <div class="space-y-4">
     <div class="flex items-center justify-end">
-      <Button @click="emit('add')">Add ACME Resolver</Button>
+      <Button v-if="canWrite" @click="emit('add')">Add ACME Resolver</Button>
     </div>
     <div class="overflow-hidden rounded-lg border">
       <Table>
@@ -57,10 +59,10 @@ const emit = defineEmits<{ add: []; edit: [resolver: AcmeResolver] }>()
               <Button
                 variant="ghost"
                 size="sm"
-                :aria-label="`Edit ${r.name}`"
+                :aria-label="`${canWrite ? 'Edit' : 'View'} ${r.name}`"
                 @click="emit('edit', r)"
               >
-                Edit
+                {{ canWrite ? 'Edit' : 'View' }}
               </Button>
             </TableCell>
           </TableRow>

@@ -1,11 +1,10 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { DOMWrapper, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it } from 'vitest'
 import CertificateSheet from './CertificateSheet.vue'
 import type { CustomCertificate } from '@/api/client'
 import { createQueryClient } from '@/query'
-import { json, mockApi, settle } from '@/test/helpers'
+import { json, mockApi, settle, signedInPinia } from '@/test/helpers'
 
 // The sheet and the dialogs render in portals, so look in the whole document.
 const byLabel = (text: string) => {
@@ -40,8 +39,7 @@ const stored = (over: Partial<CustomCertificate> = {}): CustomCertificate => ({
 
 let wrapper: ReturnType<typeof mountSheet>
 function mountSheet(c: CustomCertificate | null) {
-  const pinia = createPinia()
-  setActivePinia(pinia)
+  const pinia = signedInPinia()
   return mount(CertificateSheet, {
     props: { open: true, certificate: c },
     attachTo: document.body,

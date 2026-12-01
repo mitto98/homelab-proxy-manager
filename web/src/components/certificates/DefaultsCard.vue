@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
+import { useCanWrite } from '@/composables/useCanWrite'
 import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
 import { computed, ref, watch } from 'vue'
@@ -33,6 +35,7 @@ watch(
 )
 
 const update = useUpdateSettings()
+const canWrite = useCanWrite()
 const busy = computed(() => isSubmitting.value || update.isPending.value)
 const dirty = computed(() => meta.value.dirty)
 const formError = ref('')
@@ -72,7 +75,7 @@ const onSubmit = handleSubmit((v) => {
     </CardHeader>
     <CardContent>
       <form class="space-y-4" novalidate @submit.prevent="onSubmit" @input="saved = false">
-        <div class="grid gap-4 sm:grid-cols-2">
+        <ReadOnlyFieldset class="grid gap-4 sm:grid-cols-2">
           <FormField v-slot="{ componentField }" name="defaultAcmeEmail">
             <FormItem>
               <FormLabel>Default ACME email</FormLabel>
@@ -110,10 +113,10 @@ const onSubmit = handleSubmit((v) => {
               <FormMessage />
             </FormItem>
           </FormField>
-        </div>
+        </ReadOnlyFieldset>
         <p v-if="formError" role="alert" class="text-destructive text-sm">{{ formError }}</p>
         <div class="flex items-center gap-3">
-          <Button type="submit" :disabled="!dirty || busy">Save defaults</Button>
+          <Button v-if="canWrite" type="submit" :disabled="!dirty || busy">Save defaults</Button>
           <span
             v-if="dirty"
             role="status"

@@ -15,5 +15,6 @@ export const navItems: NavItem[] = [
   { label: 'Certificates', to: '/certificates', icon: ShieldCheck },
   { label: 'Access Lists', to: '/access-lists', icon: KeyRound },
   { label: 'Users', to: '/users', icon: Users, adminOnly: true },
-  { label: 'Settings', to: '/settings', icon: Settings, adminOnly: true },
+  // Viewers may read the settings (GET /settings/dns is a viewer read); the form is read-only.
+  { label: 'Settings', to: '/settings', icon: Settings },
 ]

@@ -1,13 +1,12 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { DOMWrapper, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ResolverSheet from './ResolverSheet.vue'
 import type { AcmeResolver } from '@/api/client'
 import { createQueryClient } from '@/query'
 import { useNoticesStore } from '@/stores/notices'
-import { json, mockApi as baseMockApi, settle } from '@/test/helpers'
+import { json, mockApi as baseMockApi, settle, signedInPinia } from '@/test/helpers'
 
 // The form reads the DNS settings to know whether the DNS challenge is usable;
 // tests that are not about that neither see the request nor have to mock it.
@@ -75,8 +74,7 @@ const restarted = (status: number, body?: unknown) =>
 
 let wrapper: ReturnType<typeof mountSheet>
 function mountSheet(r: AcmeResolver | null, defaultEmail = '') {
-  const pinia = createPinia()
-  setActivePinia(pinia)
+  const pinia = signedInPinia()
   return mount(ResolverSheet, {
     props: { open: true, resolver: r, defaultEmail },
     attachTo: document.body,

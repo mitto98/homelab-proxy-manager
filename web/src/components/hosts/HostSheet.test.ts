@@ -5,7 +5,7 @@ import HostSheet from './HostSheet.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { AccessList, AcmeResolver, CustomCertificate, Host } from '@/api/client'
 import { createQueryClient } from '@/query'
-import { json, mockApi as baseMockApi, settle } from '@/test/helpers'
+import { json, mockApi as baseMockApi, settle, signedInPinia } from '@/test/helpers'
 import { host } from '@/test/hosts'
 import { clearToasts, NETWORK_ERROR_MESSAGE, toasts } from '@/toasts'
 
@@ -88,7 +88,13 @@ function mountSheet(h: Host | null = null) {
   return mount(HostSheet, {
     props: { open: true, host: h },
     attachTo: document.body,
-    global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }], testRouter()] },
+    global: {
+      plugins: [
+        signedInPinia(),
+        [VueQueryPlugin, { queryClient: createQueryClient() }],
+        testRouter(),
+      ],
+    },
   })
 }
 // The "no resolver yet" hint links to the Certificates page.

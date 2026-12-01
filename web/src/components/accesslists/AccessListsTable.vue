@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCanWrite } from '@/composables/useCanWrite'
 import { isUnrestricted } from '@/accesslists/schema'
 import type { AccessList } from '@/api/client'
 import EmptyState from '@/components/feedback/EmptyState.vue'
@@ -15,6 +16,7 @@ import {
 
 defineProps<{ lists: AccessList[] }>()
 const emit = defineEmits<{ add: []; edit: [list: AccessList] }>()
+const canWrite = useCanWrite()
 
 function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`
@@ -24,7 +26,7 @@ function plural(n: number, one: string, many: string) {
 <template>
   <div class="space-y-4">
     <div class="flex items-center justify-end">
-      <Button @click="emit('add')">Add Access List</Button>
+      <Button v-if="canWrite" @click="emit('add')">Add Access List</Button>
     </div>
     <div class="overflow-hidden rounded-lg border">
       <Table>
@@ -58,10 +60,10 @@ function plural(n: number, one: string, many: string) {
               <Button
                 variant="ghost"
                 size="sm"
-                :aria-label="`Edit ${l.name}`"
+                :aria-label="`${canWrite ? 'Edit' : 'View'} ${l.name}`"
                 @click="emit('edit', l)"
               >
-                Edit
+                {{ canWrite ? 'Edit' : 'View' }}
               </Button>
             </TableCell>
           </TableRow>

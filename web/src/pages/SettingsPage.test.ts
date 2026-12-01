@@ -36,20 +36,35 @@ function button(text: string) {
 }
 
 describe('Settings page', () => {
-  it('is in the sidebar for admins only', async () => {
-    mockApi({
-      ...signedIn(),
-      ...providers,
-      'GET /api/hosts': () => json(200, []),
-      'GET /api/settings/dns': () => json(200, noDns),
-    })
-    const { wrapper } = await mountApp('/hosts')
-    expect(wrapper.get('nav a[href="/settings"]').text()).toBe('Settings')
-    document.body.innerHTML = ''
+  it('is in the sidebar for admins and viewers', async () => {
+    for (const user of [admin, viewer]) {
+      mockApi({
+        ...signedIn(user),
+        ...providers,
+        'GET /api/hosts': () => json(200, []),
+        'GET /api/settings/dns': () => json(200, noDns),
+      })
+      const { wrapper } = await mountApp('/hosts')
+      expect(wrapper.get('nav a[href="/settings"]').text()).toBe('Settings')
+      document.body.innerHTML = ''
+    }
+  })
 
-    mockApi({ ...signedIn(viewer), 'GET /api/hosts': () => json(200, []) })
-    const v = await mountApp('/hosts')
-    expect(v.wrapper.find('nav a[href="/settings"]').exists()).toBe(false)
+  it('is read-only for a viewer: fields disabled, no Save', async () => {
+    mockApi({
+      ...signedIn(viewer),
+      ...providers,
+      'GET /api/settings/dns': () =>
+        json(200, {
+          provider: 'cloudflare',
+          variables: [{ name: 'CF_DNS_API_TOKEN', set: true }],
+          credentialsUnreadable: false,
+        }),
+    })
+    await mountApp('/settings')
+    expect(field('Provider').matches(':disabled')).toBe(true)
+    expect(document.body.querySelector('input[type=password]')?.matches(':disabled')).toBe(true)
+    expect(document.body.textContent).not.toContain('Save')
   })
 
   it('saves a Cloudflare preset, sends the typed value once, and shows no value afterwards', async () => {

@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import HostsTable from './HostsTable.vue'
 import type { Host, HostStatus } from '@/api/client'
+import { signedInPinia } from '@/test/helpers'
 import { host } from '@/test/hosts'
 
 const hosts = [
@@ -16,7 +17,8 @@ const hosts = [
   }),
 ]
 
-const mountTable = (list: Host[] = hosts) => mount(HostsTable, { props: { hosts: list } })
+const mountTable = (list: Host[] = hosts) =>
+  mount(HostsTable, { props: { hosts: list }, global: { plugins: [signedInPinia()] } })
 const rowTexts = (w: ReturnType<typeof mountTable>) =>
   w.findAll('tbody tr').map((r) => r.text().replace(/\s+/g, ' '))
 
@@ -65,7 +67,10 @@ describe('HostsTable', () => {
       ...over,
     })
     const first = (s: HostStatus) =>
-      mount(HostsTable, { props: { hosts: [host({ id: 1 })], statuses: { 1: s } } }).get('tbody tr')
+      mount(HostsTable, {
+        props: { hosts: [host({ id: 1 })], statuses: { 1: s } },
+        global: { plugins: [signedInPinia()] },
+      }).get('tbody tr')
 
     it.each([
       ['active', 'active', 'emerald'],

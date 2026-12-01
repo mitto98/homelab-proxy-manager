@@ -1,0 +1,24 @@
+http:
+    routers:
+        host-1-http:
+            rule: Host(`app.example.com`)
+            entryPoints:
+                - web
+            service: host-1
+            middlewares:
+                - access-list-3-ip
+                - access-list-3-auth
+    middlewares:
+        access-list-3-auth:
+            basicAuth:
+                users:
+                    - carol:$2a$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234
+        access-list-3-ip:
+            ipAllowList:
+                sourceRange:
+                    - 10.0.0.0/8
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://192.168.1.10:8080

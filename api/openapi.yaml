@@ -640,6 +640,117 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /access-lists:
+    get:
+      operationId: listAccessLists
+      summary: List all Access Lists, oldest first
+      description: Passwords and hashes are never returned.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The Access Lists
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AccessList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAccessList
+      summary: Create an Access List
+      description: |
+        Every user needs a password. Access Lists are dynamic configuration:
+        no Traefik restart.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessListInput" }
+      responses:
+        "201":
+          description: The created list
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /access-lists/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getAccessList
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The Access List
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateAccessList
+      summary: Replace an Access List's name, users and rules
+      description: |
+        A user already in the list keeps their password when `password` is
+        omitted; a new user needs one (`400` with `field: users`). Users and
+        rules left out of the body are removed.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessListInput" }
+      responses:
+        "200":
+          description: The updated list
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAccessList
+      summary: Delete an Access List that no host uses
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Hosts still use the list; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessListInUse" }
+        "500": { $ref: "#/components/responses/Error" }
   /settings:
     get:
       operationId: getSettings
@@ -855,6 +966,13 @@ components:
             must exist and cover every domain of the host, wildcard names
             included (`400` with `field: customCertificateId` otherwise). At
             most one of `acmeResolverId` and `customCertificateId` may be set.
+        accessListId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            The Access List restricting who may reach this host, or `null` for
+            none. It must exist (`400` with `field: accessListId` otherwise).
         forceHttps:
           type: boolean
           default: false
@@ -869,7 +987,7 @@ components:
           description: Add `includeSubDomains` to the HSTS header. Needs `hstsEnabled`.
     Host:
       type: object
-      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, customCertificateId, forceHttps, hstsEnabled, hstsIncludeSubdomains, createdAt, updatedAt]
+      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, customCertificateId, accessListId, forceHttps, hstsEnabled, hstsIncludeSubdomains, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         kind: { type: string, enum: [proxy] }
@@ -883,6 +1001,7 @@ components:
         upstreamSkipTlsVerify: { type: boolean }
         acmeResolverId: { type: integer, format: int64, nullable: true }
         customCertificateId: { type: integer, format: int64, nullable: true }
+        accessListId: { type: integer, format: int64, nullable: true }
         forceHttps: { type: boolean }
         hstsEnabled: { type: boolean }
         hstsIncludeSubdomains: { type: boolean }
@@ -1014,6 +1133,67 @@ components:
                 type: string
                 writeOnly: true
                 description: Omit to keep the stored value of this variable. Never returned.
+    AccessListUserInput:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Trimmed; unique within the list; no colon, no control characters, no `{{`
+        password:
+          allOf: [{ $ref: "#/components/schemas/NewPassword" }]
+          description: Required for a new user; omit to keep an existing user's password
+    AccessListInput:
+      description: |
+        The editable fields of an Access List. A request must come from an
+        address matching a rule (when there are rules) AND carry a valid
+        username and password (when there are users). A list with neither
+        restricts nothing.
+      type: object
+      required: [name, users, rules]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64, description: Unique ignoring case }
+        users:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/AccessListUserInput" }
+        rules:
+          type: array
+          maxItems: 200
+          items: { type: string }
+          description: |
+            Allowed networks, each a CIDR such as `192.168.0.0/16` or a bare IP
+            address. Stored in canonical form (host bits cleared; a bare address
+            becomes /32 or /128). Allow-only: Traefik has no deny-list.
+    AccessList:
+      type: object
+      required: [id, name, users, rules, hostCount]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        users:
+          type: array
+          items:
+            type: object
+            required: [username]
+            properties:
+              username: { type: string }
+        rules:
+          type: array
+          items: { type: string }
+        hostCount: { type: integer, description: How many hosts use the list }
+    AccessListInUse:
+      description: The error body of a refused Access List deletion
+      type: object
+      required: [error, domains]
+      properties:
+        error: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+          description: The first domain of every host that uses the list
     CustomCertificateCreate:
       description: |
         A certificate chain and its private key, both PEM. The names and expiry

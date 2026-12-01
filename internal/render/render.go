@@ -11,6 +11,7 @@ package render
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -55,6 +56,9 @@ type Input struct {
 	// Certificates holds the content of the custom certificates hosts may use.
 	// Only those an enabled host references are rendered.
 	Certificates []Certificate
+	// AccessLists are the lists hosts may reference. Only those an enabled host
+	// uses are rendered, and a list with no users and no rules renders nothing.
+	AccessLists []model.AccessList
 	// CertsDir is the absolute path of the directory the certificate files are
 	// written to, a sibling of DynamicDir (see [CertFileName]).
 	CertsDir string
@@ -99,6 +103,9 @@ type Model struct {
 	// duplicateRouters records router names produced twice. The maps cannot hold
 	// both, so Build notes it here and Validate reports it.
 	duplicateRouters []string
+	// missingLists records hosts that name an Access List the input lacks. The
+	// host would load without its restriction, so Validate refuses it.
+	missingLists []string
 	// missingCerts records custom certificate ids an enabled host references
 	// that the input does not hold.
 	missingCerts []int64
@@ -157,6 +164,20 @@ type RouterTLS struct {
 type Middleware struct {
 	RedirectScheme *RedirectScheme `yaml:"redirectScheme,omitempty"`
 	Headers        *Headers        `yaml:"headers,omitempty"`
+	IPAllowList    *IPAllowList    `yaml:"ipAllowList,omitempty"`
+	BasicAuth      *BasicAuth      `yaml:"basicAuth,omitempty"`
+}
+
+// IPAllowList lets only the listed networks through (allow-only: Traefik has
+// no deny-list middleware).
+type IPAllowList struct {
+	SourceRange []string `yaml:"sourceRange"`
+}
+
+// BasicAuth asks for credentials. Users are "name:bcrypt-hash" strings, the
+// htpasswd form Traefik reads.
+type BasicAuth struct {
+	Users []string `yaml:"users"`
 }
 
 // RedirectScheme redirects to another scheme (and port), keeping host and path.
@@ -282,6 +303,8 @@ func routerName(id int64) string      { return "host-" + strconv.FormatInt(id, 1
 func httpsRouterName(id int64) string { return "host-" + strconv.FormatInt(id, 10) + "-https" }
 func serviceName(id int64) string     { return "host-" + strconv.FormatInt(id, 10) }
 func redirectName(id int64) string    { return "host-" + strconv.FormatInt(id, 10) + "-redirect-https" }
+func accessIPName(id int64) string    { return "access-list-" + strconv.FormatInt(id, 10) + "-ip" }
+func accessAuthName(id int64) string  { return "access-list-" + strconv.FormatInt(id, 10) + "-auth" }
 func hstsName(id int64) string        { return "host-" + strconv.FormatInt(id, 10) + "-hsts" }
 
 // ResolverName is the name a resolver has in traefik.yml, and the one hosts
@@ -328,6 +351,11 @@ func Build(in Input) Model {
 	var http HTTP
 	var dups []string
 	usedCerts := map[int64]bool{}
+	lists := make(map[int64]model.AccessList, len(in.AccessLists))
+	for _, l := range in.AccessLists {
+		lists[l.ID] = l
+	}
+	var missingLists []string
 	for _, h := range hosts {
 		// Disabled hosts are left out entirely; so are kinds the renderer does not
 		// know yet (Redirection Hosts arrive in stage 5).
@@ -347,6 +375,18 @@ func Build(in Input) Model {
 		}
 		rule := strings.Join(rules, " || ")
 		httpRouter := Router{Rule: rule, EntryPoints: []string{EntryPointWeb}, Service: serviceName(h.ID)}
+		// The Access List middlewares come first, so a request is refused
+		// before anything else (HSTS headers, the upstream) happens.
+		var access []string
+		if h.AccessListID != nil {
+			l, ok := lists[*h.AccessListID]
+			if !ok {
+				missingLists = append(missingLists, fmt.Sprintf("host %d refers to access list %d, which does not exist", h.ID, *h.AccessListID))
+			} else {
+				access = accessMiddlewares(&http, l)
+			}
+		}
+		httpRouter.Middlewares = slices.Clone(access)
 		if h.ACMEResolverID != nil || h.CustomCertificateID != nil {
 			// A host with a certificate is also served on websecure, with the
 			// resolver that obtains it or the custom certificate Traefik finds
@@ -359,7 +399,7 @@ func Build(in Input) Model {
 			}
 			httpsRouter := Router{
 				Rule: rule, EntryPoints: []string{EntryPointWebsecure}, Service: serviceName(h.ID),
-				TLS: tlsCfg,
+				TLS: tlsCfg, Middlewares: slices.Clone(access),
 			}
 			if h.HSTSEnabled {
 				if http.Middlewares == nil {
@@ -368,7 +408,7 @@ func Build(in Input) Model {
 				http.Middlewares[hstsName(h.ID)] = Middleware{Headers: &Headers{
 					STSSeconds: HSTSMaxAgeSeconds, STSIncludeSubdomains: h.HSTSIncludeSubdomains, ForceSTSHeader: true,
 				}}
-				httpsRouter.Middlewares = []string{hstsName(h.ID)}
+				httpsRouter.Middlewares = append(httpsRouter.Middlewares, hstsName(h.ID))
 			}
 			http.Routers[httpsRouterName(h.ID)] = httpsRouter
 
@@ -384,6 +424,9 @@ func Build(in Input) Model {
 					rs.Port = strconv.Itoa(in.Settings.HTTPSPort)
 				}
 				http.Middlewares[redirectName(h.ID)] = Middleware{RedirectScheme: rs}
+				// Only the redirect: it reveals nothing, and asking for a
+				// password on plain HTTP would send it unencrypted. The
+				// restriction applies on the HTTPS router the user lands on.
 				httpRouter.Middlewares = []string{redirectName(h.ID)}
 				httpRouter.Service = NoopService
 			}
@@ -405,6 +448,7 @@ func Build(in Input) Model {
 	return Model{
 		duplicateRouters: dups,
 		missingCerts:     missing,
+		missingLists:     missingLists,
 		CertFiles:        certFiles,
 		Dynamic:          Dynamic{HTTP: http, TLS: tlsSection},
 		Static: Static{
@@ -463,6 +507,32 @@ func customCertificates(in Input, used map[int64]bool) (*TLS, []CertFile, []int6
 	return &t, files, missing
 }
 
+// accessMiddlewares adds the middlewares of an Access List to http (once, however
+// many hosts share it) and returns their names in the order they must run: the
+// address check, then the credentials. A list with no rules has no ip
+// middleware, one with no users no auth middleware, an empty list neither.
+func accessMiddlewares(http *HTTP, l model.AccessList) []string {
+	var names []string
+	add := func(name string, m Middleware) {
+		if http.Middlewares == nil {
+			http.Middlewares = map[string]Middleware{}
+		}
+		http.Middlewares[name] = m
+		names = append(names, name)
+	}
+	if len(l.Rules) > 0 {
+		add(accessIPName(l.ID), Middleware{IPAllowList: &IPAllowList{SourceRange: slices.Clone(l.Rules)}})
+	}
+	if len(l.Users) > 0 {
+		users := make([]string, len(l.Users))
+		for i, u := range l.Users {
+			users[i] = u.Username + ":" + u.PasswordHash
+		}
+		add(accessAuthName(l.ID), Middleware{BasicAuth: &BasicAuth{Users: users}})
+	}
+	return names
+}
+
 // upstreamURL joins scheme, host and port; JoinHostPort brackets IPv6 literals.
 func upstreamURL(h model.Host) string {
 	return h.UpstreamScheme + "://" + net.JoinHostPort(h.UpstreamHost, strconv.Itoa(h.UpstreamPort))
@@ -483,6 +553,9 @@ func (m Model) Validate() error {
 	}
 	if m.Dynamic.TLS != nil && !filepath.IsAbs(m.Dynamic.TLS.Certificates[0].CertFile) {
 		return fmt.Errorf("custom certificate file %q is not an absolute path", m.Dynamic.TLS.Certificates[0].CertFile)
+	}
+	if len(m.missingLists) > 0 {
+		return errors.New(m.missingLists[0])
 	}
 	for _, name := range sortedKeys(h.Routers) {
 		r := h.Routers[name]

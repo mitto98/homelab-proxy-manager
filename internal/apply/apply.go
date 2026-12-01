@@ -205,6 +205,10 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		if err != nil {
 			return fmt.Errorf("read resolvers: %w", err)
 		}
+		accessLists, err := tx.ListAccessLists(ctx)
+		if err != nil {
+			return fmt.Errorf("read access lists: %w", err)
+		}
 		certs, err := a.loadCertificates(ctx, tx, hosts)
 		if err != nil {
 			return err
@@ -212,7 +216,7 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		m := render.Build(render.Input{
 			Settings: settings, Hosts: hosts, Resolvers: resolvers,
 			DynamicDir: a.dynDir, ACMEStorage: a.acmeP,
-			Certificates: certs, CertsDir: a.certsDir,
+			Certificates: certs, AccessLists: accessLists, CertsDir: a.certsDir,
 		})
 		// 3. Validate; returning an error rolls the transaction back.
 		if err := a.validate(m); err != nil {

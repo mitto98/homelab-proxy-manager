@@ -34,6 +34,9 @@ type Host struct {
 	// references at most one; with neither it is served over plain HTTP.
 	ACMEResolverID      *int64
 	CustomCertificateID *int64
+	// AccessListID is the Access List restricting who may reach the host, nil
+	// for none. A host has at most one.
+	AccessListID *int64
 	// ForceHTTPS redirects HTTP requests to HTTPS. HSTSEnabled makes browsers
 	// remember to use HTTPS, HSTSIncludeSubdomains extends that to subdomains.
 	// All three need a certificate (see Validate).
@@ -109,6 +112,9 @@ func (h *Host) Validate() error {
 	}
 	if h.CustomCertificateID != nil && *h.CustomCertificateID < 1 {
 		return invalid("customCertificateId", "custom certificate id must be a positive number")
+	}
+	if h.AccessListID != nil && *h.AccessListID < 1 {
+		return invalid("accessListId", "access list id must be a positive number")
 	}
 	if h.ACMEResolverID != nil && h.CustomCertificateID != nil {
 		return invalid("customCertificateId", "choose either a certificate resolver or a custom certificate, not both")

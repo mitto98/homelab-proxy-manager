@@ -380,6 +380,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/access-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all Access Lists, oldest first
+         * @description Passwords and hashes are never returned.
+         */
+        get: operations["listAccessLists"];
+        put?: never;
+        /**
+         * Create an Access List
+         * @description Every user needs a password. Access Lists are dynamic configuration:
+         *     no Traefik restart.
+         */
+        post: operations["createAccessList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/access-lists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getAccessList"];
+        /**
+         * Replace an Access List's name, users and rules
+         * @description A user already in the list keeps their password when `password` is
+         *     omitted; a new user needs one (`400` with `field: users`). Users and
+         *     rules left out of the body are removed.
+         */
+        put: operations["updateAccessList"];
+        post?: never;
+        /** Delete an Access List that no host uses */
+        delete: operations["deleteAccessList"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -522,6 +572,12 @@ export interface components {
              */
             customCertificateId?: number | null;
             /**
+             * Format: int64
+             * @description The Access List restricting who may reach this host, or `null` for
+             *     none. It must exist (`400` with `field: accessListId` otherwise).
+             */
+            accessListId?: number | null;
+            /**
              * @description Redirect HTTP requests to HTTPS. Needs a certificate.
              * @default false
              */
@@ -553,6 +609,8 @@ export interface components {
             acmeResolverId: number | null;
             /** Format: int64 */
             customCertificateId: number | null;
+            /** Format: int64 */
+            accessListId: number | null;
             forceHttps: boolean;
             hstsEnabled: boolean;
             hstsIncludeSubdomains: boolean;
@@ -662,6 +720,46 @@ export interface components {
                 /** @description Omit to keep the stored value of this variable. Never returned. */
                 value?: string;
             }[];
+        };
+        AccessListUserInput: {
+            /** @description Trimmed; unique within the list; no colon, no control characters, no `{{` */
+            username: string;
+            /** @description Required for a new user; omit to keep an existing user's password */
+            password?: components["schemas"]["NewPassword"];
+        };
+        /**
+         * @description The editable fields of an Access List. A request must come from an
+         *     address matching a rule (when there are rules) AND carry a valid
+         *     username and password (when there are users). A list with neither
+         *     restricts nothing.
+         */
+        AccessListInput: {
+            /** @description Unique ignoring case */
+            name: string;
+            users: components["schemas"]["AccessListUserInput"][];
+            /**
+             * @description Allowed networks, each a CIDR such as `192.168.0.0/16` or a bare IP
+             *     address. Stored in canonical form (host bits cleared; a bare address
+             *     becomes /32 or /128). Allow-only: Traefik has no deny-list.
+             */
+            rules: string[];
+        };
+        AccessList: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            users: {
+                username: string;
+            }[];
+            rules: string[];
+            /** @description How many hosts use the list */
+            hostCount: number;
+        };
+        /** @description The error body of a refused Access List deletion */
+        AccessListInUse: {
+            error: string;
+            /** @description The first domain of every host that uses the list */
+            domains: string[];
         };
         /**
          * @description A certificate chain and its private key, both PEM. The names and expiry
@@ -1604,6 +1702,152 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listAccessLists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Access Lists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessList"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createAccessList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessListInput"];
+            };
+        };
+        responses: {
+            /** @description The created list */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getAccessList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Access List */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateAccessList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessListInput"];
+            };
+        };
+        responses: {
+            /** @description The updated list */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteAccessList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Hosts still use the list; nothing was deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessListInUse"];
+                };
+            };
             500: components["responses"]["Error"];
         };
     };

@@ -64,12 +64,15 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkCertificate(ctx, h.CustomCertificateID, h.Domains); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkAccessList(ctx, h.AccessListID); err != nil {
+		return model.Host{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO hosts (kind, enabled, upstream_scheme, upstream_host, upstream_port, upstream_skip_tls_verify,
-		                    acme_resolver_id, custom_certificate_id, force_https, hsts_enabled, hsts_include_subdomains)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                    acme_resolver_id, custom_certificate_id, access_list_id, force_https, hsts_enabled, hsts_include_subdomains)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.Kind, h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
-		h.ACMEResolverID, h.CustomCertificateID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
+		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -95,13 +98,16 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkCertificate(ctx, h.CustomCertificateID, h.Domains); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkAccessList(ctx, h.AccessListID); err != nil {
+		return model.Host{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
 		`UPDATE hosts SET enabled = ?, upstream_scheme = ?, upstream_host = ?, upstream_port = ?,
-		        upstream_skip_tls_verify = ?, acme_resolver_id = ?, custom_certificate_id = ?, force_https = ?, hsts_enabled = ?,
+		        upstream_skip_tls_verify = ?, acme_resolver_id = ?, custom_certificate_id = ?, access_list_id = ?, force_https = ?, hsts_enabled = ?,
 		        hsts_include_subdomains = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ?`,
 		h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
-		h.ACMEResolverID, h.CustomCertificateID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID)
+		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -253,7 +259,7 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 	rows, err := t.q.QueryContext(ctx,
 		`SELECT h.id, h.kind, h.enabled, COALESCE(h.upstream_scheme, ''), COALESCE(h.upstream_host, ''),
 		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify, h.acme_resolver_id, h.custom_certificate_id,
-		        h.force_https, h.hsts_enabled, h.hsts_include_subdomains, h.created_at, h.updated_at
+		        h.access_list_id, h.force_https, h.hsts_enabled, h.hsts_include_subdomains, h.created_at, h.updated_at
 		   FROM hosts h `+where+` ORDER BY h.id`, args...)
 	if err != nil {
 		return nil, err
@@ -266,7 +272,7 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		var created, updated string
 		if err := rows.Scan(&h.ID, &h.Kind, &h.Enabled, &h.UpstreamScheme, &h.UpstreamHost,
 			&h.UpstreamPort, &h.UpstreamSkipTLSVerify, &h.ACMEResolverID, &h.CustomCertificateID,
-			&h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
+			&h.AccessListID, &h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
 			return nil, err
 		}
 		if h.CreatedAt, err = time.Parse(timeLayout, created); err != nil {

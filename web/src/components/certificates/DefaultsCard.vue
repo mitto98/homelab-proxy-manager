@@ -11,6 +11,7 @@ import {
   type SettingsFormField,
 } from '@/acme/schema'
 import { ApiError, type AcmeResolver, type Settings } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
@@ -47,6 +48,7 @@ const onSubmit = handleSubmit((v) => {
   update.mutate(settingsValuesToInput(v), {
     onSuccess: () => (saved.value = true),
     onError(e) {
+      if (notifyNetworkError(e)) return
       if (e instanceof ApiError && e.status === 400 && isFormField(e.field)) {
         setFieldError(e.field, e.message)
       } else if (e instanceof ApiError && e.status >= 400 && e.status < 500) {

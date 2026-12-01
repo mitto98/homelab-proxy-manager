@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Host } from '@/api/client'
+import ErrorState from '@/components/feedback/ErrorState.vue'
+import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
 import HostSheet from '@/components/hosts/HostSheet.vue'
 import HostsTable from '@/components/hosts/HostsTable.vue'
 import { useHostsQuery } from '@/hosts/queries'
 import { statusView } from '@/hosts/status'
 import { useHostStatusesQuery } from '@/status/queries'
 
-const { data: hosts, isPending, error } = useHostsQuery()
+const { data: hosts, isPending, error, isFetching, refetch } = useHostsQuery()
 
 // Polled; a failed status call keeps the last answer (data stays) and the table
 // still works, so this page shows no error for it.
@@ -32,11 +34,14 @@ function openSheet(host: Host | null) {
 </script>
 
 <template>
-  <!-- Plain loading and error text; the polished states are slice [6.4]. -->
-  <p v-if="isPending" class="text-muted-foreground text-sm">Loading proxy hosts...</p>
-  <p v-else-if="error" role="alert" class="text-destructive text-sm">
-    Could not load the proxy hosts: {{ error.message }}
-  </p>
+  <LoadingSkeleton v-if="isPending" label="Loading proxy hosts" />
+  <ErrorState
+    v-else-if="error && !hosts"
+    title="Could not load the proxy hosts"
+    :message="error.message"
+    :retrying="isFetching"
+    @retry="refetch()"
+  />
   <HostsTable
     v-else
     :hosts="hosts ?? []"

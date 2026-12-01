@@ -131,6 +131,35 @@ in dev.
   (the change-own-password form). Sheet, Dialog and AlertDialog need
   `tw-animate-css`, imported in `src/style.css`.
 
+### Loading, empty, error, toasts and confirmations
+
+Shared components live in `src/components/feedback/`; use them instead of ad-hoc text.
+
+- **Loading and error.** A page shows `LoadingSkeleton` while its query has no data, and
+  `ErrorState` (title, the error's message, `retrying`, a `retry` event wired to the query's
+  `refetch()`) when it failed with no data. A failed background refetch keeps the old data on screen.
+  A page with two queries retries only the one that failed.
+- **Empty.** `EmptyState` (title, optional description, optional action slot) goes inside the table
+  when the list is empty. A search with no match is plain text, not an empty state.
+- **Toasts.** `src/toasts.ts` is a plain module (not Pinia): `pushToast(kind, text)`, rendered by
+  `ToastViewport` in `App.vue`, so they work on the login page too. Success lasts 4 s, info 5 s and
+  errors 8 s; the same text is not stacked. The Traefik-restart `NoticeBanner` is separate and stays
+  until dismissed.
+- **Network errors.** A save or delete that gets no answer is an `ApiError` with status 0. Call
+  `notifyNetworkError(e)` first in a form's error handler: it shows the toast and returns true, and the
+  form stays open with its input. Other errors stay on the field or in the form as before.
+- **Confirmations.** Every delete uses `ConfirmDialog` (`v-model:open`, title, description,
+  confirm and cancel labels, `@confirm`).
+- **401.** `api/client.ts` calls the handler set with `setUnauthorizedHandler` for any 401;
+  `main.ts` registers `expireSession` (`src/session.ts`), which only acts when a user is signed in
+  (a wrong password at login is also a 401 and must not look like an expired session). `AppShell`
+  watches the user and replaces the route with `/login?redirect=<fullPath>`; an explicit sign out
+  does not carry a redirect.
+- **404.** The catch-all route renders `NotFoundPage` outside the shell, for signed-in and signed-out
+  visitors.
+- e2e `10-ui-states.spec.ts` covers 404, retry, the network-error toast and session expiry (it drops the
+  session cookie).
+
 ### The Proxy Hosts page
 
 `src/pages/HostsPage.vue` lists hosts (`useQuery(['hosts'])`) in

@@ -2,6 +2,7 @@
 import type { CustomCertificate } from '@/api/client'
 import { expiryDate } from '@/certificates/schema'
 import ExpiryBadge from '@/components/certificates/ExpiryBadge.vue'
+import EmptyState from '@/components/feedback/EmptyState.vue'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -56,8 +57,11 @@ const emit = defineEmits<{ add: []; edit: [certificate: CustomCertificate] }>()
             </TableCell>
           </TableRow>
           <TableRow v-if="certificates.length === 0">
-            <TableCell :colspan="4" class="text-muted-foreground h-24 text-center">
-              No custom certificates yet
+            <TableCell :colspan="4">
+              <EmptyState
+                title="No custom certificates yet"
+                description="Upload a certificate and key you got elsewhere to use it on a host."
+              />
             </TableCell>
           </TableRow>
         </TableBody>

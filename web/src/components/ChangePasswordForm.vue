@@ -4,6 +4,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
 import { ref } from 'vue'
 import { api, ApiError } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
@@ -27,6 +28,7 @@ const mutation = useMutation({
     emit('close')
   },
   onError(e) {
+    if (notifyNetworkError(e)) return
     // A wrong current password is a 400 on that field (a 401 would mean "signed out").
     if (
       e instanceof ApiError &&

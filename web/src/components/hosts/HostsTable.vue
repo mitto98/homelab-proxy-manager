@@ -11,6 +11,7 @@ import {
 import { CircleAlert, LockIcon, TriangleAlert } from '@lucide/vue'
 import { computed, h, ref } from 'vue'
 import type { Host, HostStatus } from '@/api/client'
+import EmptyState from '@/components/feedback/EmptyState.vue'
 import StatusBadge from '@/components/hosts/StatusBadge.vue'
 import { statusView } from '@/hosts/status'
 import { Badge } from '@/components/ui/badge'
@@ -172,8 +173,18 @@ const rows = computed(() => table.getRowModel().rows)
             </TableCell>
           </TableRow>
           <TableRow v-if="rows.length === 0">
-            <TableCell :colspan="columns.length" class="text-muted-foreground h-24 text-center">
-              {{ hosts.length === 0 ? 'No proxy hosts yet' : `No hosts match "${search.trim()}"` }}
+            <TableCell v-if="hosts.length === 0" :colspan="columns.length">
+              <EmptyState
+                title="No proxy hosts yet"
+                description="Add a host to route a domain to a service on your network."
+              />
+            </TableCell>
+            <TableCell
+              v-else
+              :colspan="columns.length"
+              class="text-muted-foreground h-24 text-center"
+            >
+              No hosts match "{{ search.trim() }}"
             </TableCell>
           </TableRow>
         </TableBody>

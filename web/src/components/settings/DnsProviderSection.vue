@@ -2,6 +2,7 @@
 import { Plus, X } from '@lucide/vue'
 import { computed, ref, useId, watch } from 'vue'
 import { ApiError, type DnsSettings } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import FormSection from '@/components/FormSection.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -89,6 +90,7 @@ function onSubmit() {
   update.mutate(built.input, {
     onSuccess: () => (saved.value = true),
     onError(e) {
+      if (notifyNetworkError(e)) return
       formError.value =
         e instanceof ApiError && e.status >= 400 && e.status < 500
           ? e.message

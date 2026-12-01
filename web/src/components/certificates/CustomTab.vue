@@ -4,6 +4,8 @@ import type { CustomCertificate } from '@/api/client'
 import { useCertificatesQuery } from '@/certificates/queries'
 import CertificateSheet from '@/components/certificates/CertificateSheet.vue'
 import CustomCertificatesTable from '@/components/certificates/CustomCertificatesTable.vue'
+import ErrorState from '@/components/feedback/ErrorState.vue'
+import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
 
 const certificates = useCertificatesQuery()
 
@@ -19,12 +21,14 @@ function openSheet(c: CustomCertificate | null) {
 </script>
 
 <template>
-  <p v-if="certificates.error.value" role="alert" class="text-destructive text-sm">
-    Could not load the certificates: {{ certificates.error.value.message }}
-  </p>
-  <p v-else-if="!certificates.data.value" class="text-muted-foreground text-sm">
-    Loading certificates...
-  </p>
+  <ErrorState
+    v-if="certificates.error.value && !certificates.data.value"
+    title="Could not load the certificates"
+    :message="certificates.error.value.message"
+    :retrying="certificates.isFetching.value"
+    @retry="certificates.refetch()"
+  />
+  <LoadingSkeleton v-else-if="!certificates.data.value" label="Loading certificates" />
   <CustomCertificatesTable
     v-else
     :certificates="certificates.data.value"

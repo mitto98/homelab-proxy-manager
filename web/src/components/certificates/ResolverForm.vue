@@ -12,17 +12,9 @@ import {
   type ResolverFormField,
 } from '@/acme/schema'
 import { ApiError, type AcmeResolver } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import FormSection from '@/components/FormSection.vue'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
@@ -64,6 +56,8 @@ function isFormField(field: string | undefined): field is ResolverFormField {
 // 409 on save is a name already taken; both show on the form's field. Any other
 // failure is a message inside the form, which stays open with its input.
 function showError(e: unknown) {
+  // No answer at all: a toast says so and the form keeps its input.
+  if (notifyNetworkError(e)) return
   if (e instanceof ApiError && (e.status === 400 || e.status === 409) && isFormField(e.field)) {
     setFieldError(e.field, e.message)
   } else if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -228,20 +222,13 @@ defineExpose({ dirty })
       </div>
     </div>
 
-    <AlertDialog v-model:open="confirmDelete">
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this resolver?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {{ resolver?.name }} is removed and Traefik restarts. Certificates it already issued
-            stay valid until they expire. This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep resolver</AlertDialogCancel>
-          <AlertDialogAction @click="deleteResolver">Delete resolver</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      v-model:open="confirmDelete"
+      title="Delete this resolver?"
+      :description="`${resolver?.name} is removed and Traefik restarts. Certificates it already issued stay valid until they expire. This cannot be undone.`"
+      confirm-label="Delete resolver"
+      cancel-label="Keep resolver"
+      @confirm="deleteResolver"
+    />
   </form>
 </template>

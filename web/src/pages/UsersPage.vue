@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { User } from '@/api/client'
+import ErrorState from '@/components/feedback/ErrorState.vue'
+import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
 import UserSheet from '@/components/users/UserSheet.vue'
 import UsersTable from '@/components/users/UsersTable.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -21,11 +23,14 @@ function openSheet(user: User | null) {
 </script>
 
 <template>
-  <!-- Plain loading and error text; the polished states are slice [6.4]. -->
-  <p v-if="users.error.value" role="alert" class="text-destructive text-sm">
-    Could not load the users: {{ users.error.value.message }}
-  </p>
-  <p v-else-if="!users.data.value" class="text-muted-foreground text-sm">Loading users...</p>
+  <ErrorState
+    v-if="users.error.value && !users.data.value"
+    title="Could not load the users"
+    :message="users.error.value.message"
+    :retrying="users.isFetching.value"
+    @retry="users.refetch()"
+  />
+  <LoadingSkeleton v-else-if="!users.data.value" label="Loading users" />
   <UsersTable
     v-else
     :users="users.data.value"

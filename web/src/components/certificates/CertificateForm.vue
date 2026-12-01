@@ -3,6 +3,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
 import { computed, ref } from 'vue'
 import { ApiError, type CustomCertificate } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import {
   useCreateCertificate,
   useDeleteCertificate,
@@ -19,16 +20,7 @@ import {
 } from '@/certificates/schema'
 import ExpiryBadge from '@/components/certificates/ExpiryBadge.vue'
 import FormSection from '@/components/FormSection.vue'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
@@ -67,6 +59,8 @@ function isFormField(field: string | undefined): field is CertificateFormField {
 // is a taken name (on `name`) or hosts the new certificate would not cover
 // (named in the form, since their domains are not an input of this form).
 function showError(e: unknown) {
+  // No answer at all: a toast says so and the form keeps its input.
+  if (notifyNetworkError(e)) return
   if (e instanceof ApiError && (e.status === 400 || e.status === 409) && isFormField(e.field)) {
     setFieldError(e.field, e.message)
     if (e.status === 409 && e.domains?.length) {
@@ -242,19 +236,13 @@ defineExpose({ dirty })
       </div>
     </div>
 
-    <AlertDialog v-model:open="confirmDelete">
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this certificate?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {{ certificate?.name }} and its stored private key are removed. This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep certificate</AlertDialogCancel>
-          <AlertDialogAction @click="deleteCertificate">Delete certificate</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      v-model:open="confirmDelete"
+      title="Delete this certificate?"
+      :description="`${certificate?.name} and its stored private key are removed. This cannot be undone.`"
+      confirm-label="Delete certificate"
+      cancel-label="Keep certificate"
+      @confirm="deleteCertificate"
+    />
   </form>
 </template>

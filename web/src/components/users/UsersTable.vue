@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { User } from '@/api/client'
+import EmptyState from '@/components/feedback/EmptyState.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,8 +57,8 @@ const created = (iso: string) => new Date(iso).toLocaleDateString()
             </TableCell>
           </TableRow>
           <TableRow v-if="users.length === 0">
-            <TableCell :colspan="4" class="text-muted-foreground h-24 text-center">
-              No users
+            <TableCell :colspan="4">
+              <EmptyState title="No users" />
             </TableCell>
           </TableRow>
         </TableBody>

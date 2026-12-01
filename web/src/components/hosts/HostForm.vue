@@ -10,20 +10,12 @@ import { useCertificatesQuery } from '@/certificates/queries'
 import { useAccessListsQuery } from '@/accesslists/queries'
 import { isUnrestricted, NO_RESTRICTION } from '@/accesslists/schema'
 import { ApiError, type Host } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import type { StatusView } from '@/hosts/status'
 import StatusBox from '@/components/hosts/StatusBox.vue'
 import FormSection from '@/components/FormSection.vue'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
@@ -136,6 +128,8 @@ function isFormField(field: string | undefined): field is HostFormField {
 // is a domain already used by another host; both show on the form's field. Any
 // other failure is a message inside the form, which stays open with its input.
 function showError(e: unknown) {
+  // No answer at all: a toast says so and the form keeps its input.
+  if (notifyNetworkError(e)) return
   if (e instanceof ApiError && e.status === 400 && isFormField(e.field)) {
     setFieldError(e.field, e.message)
   } else if (e instanceof ApiError && e.status === 409) {
@@ -482,19 +476,13 @@ defineExpose({ dirty })
       </div>
     </div>
 
-    <AlertDialog v-model:open="confirmDelete">
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this proxy host?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Traefik stops routing {{ host?.domains.join(', ') }}. This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep host</AlertDialogCancel>
-          <AlertDialogAction @click="deleteHost">Delete host</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      v-model:open="confirmDelete"
+      title="Delete this proxy host?"
+      :description="`Traefik stops routing ${host?.domains.join(', ')}. This cannot be undone.`"
+      confirm-label="Delete host"
+      cancel-label="Keep host"
+      @confirm="deleteHost"
+    />
   </form>
 </template>

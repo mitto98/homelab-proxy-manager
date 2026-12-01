@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import { useResolversQuery, useSettingsQuery } from '@/acme/queries'
 import type { AcmeResolver } from '@/api/client'
 import DefaultsCard from '@/components/certificates/DefaultsCard.vue'
+import ErrorState from '@/components/feedback/ErrorState.vue'
+import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
 import ResolverSheet from '@/components/certificates/ResolverSheet.vue'
 import ResolversTable from '@/components/certificates/ResolversTable.vue'
 
@@ -21,14 +23,24 @@ function openSheet(resolver: AcmeResolver | null) {
 
 const error = computed(() => resolvers.error.value ?? settings.error.value)
 const ready = computed(() => resolvers.data.value && settings.data.value)
+const retrying = computed(() => resolvers.isFetching.value || settings.isFetching.value)
+
+// Only the query that failed is asked again.
+function retry() {
+  if (resolvers.error.value) resolvers.refetch()
+  if (settings.error.value) settings.refetch()
+}
 </script>
 
 <template>
-  <!-- Plain loading and error text; the polished states are slice [6.4]. -->
-  <p v-if="error" role="alert" class="text-destructive text-sm">
-    Could not load the resolvers: {{ error.message }}
-  </p>
-  <p v-else-if="!ready" class="text-muted-foreground text-sm">Loading resolvers...</p>
+  <ErrorState
+    v-if="error && !ready"
+    title="Could not load the resolvers"
+    :message="error.message"
+    :retrying="retrying"
+    @retry="retry"
+  />
+  <LoadingSkeleton v-else-if="!ready" label="Loading resolvers" />
   <div v-else class="space-y-6">
     <DefaultsCard :settings="settings.data.value!" :resolvers="resolvers.data.value!" />
     <ResolversTable

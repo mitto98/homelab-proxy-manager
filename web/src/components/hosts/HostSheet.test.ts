@@ -7,6 +7,7 @@ import type { AccessList, AcmeResolver, CustomCertificate, Host } from '@/api/cl
 import { createQueryClient } from '@/query'
 import { json, mockApi as baseMockApi, settle } from '@/test/helpers'
 import { host } from '@/test/hosts'
+import { clearToasts, NETWORK_ERROR_MESSAGE, toasts } from '@/toasts'
 
 const resolvers: AcmeResolver[] = [
   {
@@ -462,6 +463,20 @@ describe('server errors', () => {
   it('shows a 409 on the domains field even without a field name', async () => {
     await saveChange('PUT /api/hosts/7', () => json(409, { error: 'domain taken' }))
     expect(messageOf('Domain names')).toBe('domain taken')
+  })
+
+  it('shows a network failure as a toast, keeping input and the open form', async () => {
+    clearToasts()
+    await saveChange('PUT /api/hosts/7', () => {
+      throw new TypeError('Failed to fetch')
+    })
+    expect(toasts.value.map((t) => [t.kind, t.text])).toEqual([['error', NETWORK_ERROR_MESSAGE]])
+    expect(document.body.querySelector('[role=alert]')).toBeNull()
+    expect((byLabel('Port').element as HTMLInputElement).value).toBe('9000')
+    expect(wrapper.emitted('close')).toBeUndefined()
+    // Save is available again, so the user can retry without retyping.
+    expect(button('Save').attributes('disabled')).toBeUndefined()
+    clearToasts()
   })
 
   it('shows a generic message in the form for an unexpected error, keeping input', async () => {

@@ -6,8 +6,8 @@ export const TRAEFIK_RESTARTED_MESSAGE = 'Traefik restarted to apply TLS setting
 
 /**
  * The one page-level notice, shown by the app shell until the user dismisses it
- * or a later change replaces it. Deliberately minimal: stacked, timed toasts
- * are slice [6.4], and callers only use show/dismiss so they will not change.
+ * or a later change replaces it. It stays until read on purpose (a Traefik
+ * restart matters); short-lived feedback uses the toasts in `src/toasts.ts`.
  */
 export const useNoticesStore = defineStore('notices', () => {
   const message = ref<string | null>(null)

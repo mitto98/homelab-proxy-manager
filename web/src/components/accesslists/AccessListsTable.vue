@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isUnrestricted } from '@/accesslists/schema'
 import type { AccessList } from '@/api/client'
+import EmptyState from '@/components/feedback/EmptyState.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -65,8 +66,11 @@ function plural(n: number, one: string, many: string) {
             </TableCell>
           </TableRow>
           <TableRow v-if="lists.length === 0">
-            <TableCell :colspan="5" class="text-muted-foreground h-24 text-center">
-              No Access Lists yet
+            <TableCell :colspan="5">
+              <EmptyState
+                title="No Access Lists yet"
+                description="An Access List limits who can reach a host, by IP address or password."
+              />
             </TableCell>
           </TableRow>
         </TableBody>

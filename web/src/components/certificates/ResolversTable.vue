@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AcmeResolver } from '@/api/client'
 import { challengeLabel } from '@/acme/schema'
+import EmptyState from '@/components/feedback/EmptyState.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -64,8 +65,11 @@ const emit = defineEmits<{ add: []; edit: [resolver: AcmeResolver] }>()
             </TableCell>
           </TableRow>
           <TableRow v-if="resolvers.length === 0">
-            <TableCell :colspan="5" class="text-muted-foreground h-24 text-center">
-              No ACME resolvers yet
+            <TableCell :colspan="5">
+              <EmptyState
+                title="No ACME resolvers yet"
+                description="A resolver lets Traefik get free certificates, for example from Let's Encrypt."
+              />
             </TableCell>
           </TableRow>
         </TableBody>

@@ -18,18 +18,10 @@ import {
   type UserRow,
 } from '@/accesslists/schema'
 import { ApiError, type AccessList } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import FormSection from '@/components/FormSection.vue'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
@@ -75,6 +67,8 @@ function isFormField(field: string | undefined): field is AccessListFormField {
 // 409 on save is a name already taken. Any other failure is a message inside
 // the form, which stays open with its input.
 function showError(e: unknown) {
+  // No answer at all: a toast says so and the form keeps its input.
+  if (notifyNetworkError(e)) return
   if (e instanceof ApiError && (e.status === 400 || e.status === 409) && isFormField(e.field)) {
     if (e.field === 'users') usersError.value = e.message
     else setFieldError(e.field, e.message)
@@ -273,19 +267,13 @@ defineExpose({ dirty })
       </div>
     </div>
 
-    <AlertDialog v-model:open="confirmDelete">
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this Access List?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {{ list?.name }} and its users are removed. This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep list</AlertDialogCancel>
-          <AlertDialogAction @click="deleteList">Delete list</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      v-model:open="confirmDelete"
+      title="Delete this Access List?"
+      :description="`${list?.name} and its users are removed. This cannot be undone.`"
+      confirm-label="Delete list"
+      cancel-label="Keep list"
+      @confirm="deleteList"
+    />
   </form>
 </template>

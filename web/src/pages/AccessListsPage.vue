@@ -4,6 +4,8 @@ import { useAccessListsQuery } from '@/accesslists/queries'
 import type { AccessList } from '@/api/client'
 import AccessListSheet from '@/components/accesslists/AccessListSheet.vue'
 import AccessListsTable from '@/components/accesslists/AccessListsTable.vue'
+import ErrorState from '@/components/feedback/ErrorState.vue'
+import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
 
 const lists = useAccessListsQuery()
 
@@ -19,11 +21,14 @@ function openSheet(list: AccessList | null) {
 </script>
 
 <template>
-  <!-- Plain loading and error text; the polished states are slice [6.4]. -->
-  <p v-if="lists.error.value" role="alert" class="text-destructive text-sm">
-    Could not load the Access Lists: {{ lists.error.value.message }}
-  </p>
-  <p v-else-if="!lists.data.value" class="text-muted-foreground text-sm">Loading Access Lists...</p>
+  <ErrorState
+    v-if="lists.error.value && !lists.data.value"
+    title="Could not load the Access Lists"
+    :message="lists.error.value.message"
+    :retrying="lists.isFetching.value"
+    @retry="lists.refetch()"
+  />
+  <LoadingSkeleton v-else-if="!lists.data.value" label="Loading Access Lists" />
   <AccessListsTable v-else :lists="lists.data.value" @add="openSheet(null)" @edit="openSheet" />
   <AccessListSheet :open="open" :list="editing" @close="open = false" />
 </template>

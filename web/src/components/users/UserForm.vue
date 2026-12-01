@@ -3,17 +3,9 @@ import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
 import { computed, ref } from 'vue'
 import { ApiError, type User } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import FormSection from '@/components/FormSection.vue'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
@@ -70,6 +62,8 @@ function isFormField(field: string | undefined): field is UserFormField {
 // username, or demoting the last admin on the role field). Anything else the
 // server answers with is a message in the form; the form stays open with its input.
 function showError(e: unknown) {
+  // No answer at all: a toast says so and the form keeps its input.
+  if (notifyNetworkError(e)) return
   if (e instanceof ApiError && (e.status === 400 || e.status === 409) && isFormField(e.field)) {
     setFieldError(e.field, e.message)
   } else if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -184,21 +178,13 @@ defineExpose({ dirty })
       </div>
     </div>
 
-    <AlertDialog v-model:open="confirmDelete">
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this user?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {{ user?.username }} is removed and signed out everywhere.
-            <template v-if="isSelf"> This is your own account: you will be signed out. </template>
-            This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep user</AlertDialogCancel>
-          <AlertDialogAction @click="deleteUser">Delete user</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      v-model:open="confirmDelete"
+      title="Delete this user?"
+      :description="`${user?.username} is removed and signed out everywhere.${isSelf ? ' This is your own account: you will be signed out.' : ''} This cannot be undone.`"
+      confirm-label="Delete user"
+      cancel-label="Keep user"
+      @confirm="deleteUser"
+    />
   </form>
 </template>

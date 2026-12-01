@@ -5,6 +5,7 @@ import { useForm } from 'vee-validate'
 import { ref } from 'vue'
 import { z } from 'zod'
 import { api, ApiError, type User } from '@/api/client'
+import { notifyNetworkError } from '@/toasts'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
@@ -44,6 +45,7 @@ const mutation = useMutation({
     emit('done', user)
   },
   onError(e) {
+    if (notifyNetworkError(e)) return
     if (
       e instanceof ApiError &&
       e.status === 400 &&

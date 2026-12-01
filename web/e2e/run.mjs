@@ -4,6 +4,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,17 +49,20 @@ try {
   const bin = join(tmp, 'homelab-proxy-manager')
   run('go', ['build', '-o', bin, './cmd/homelab-proxy-manager'], root)
 
-  // Stand-in Traefik API on the Panel's default API port (see fake-traefik.mjs).
-  const traefikUrl = 'http://127.0.0.1:8899'
+  // Stand-in Traefik API (see fake-traefik.mjs) on a free port of its own, so two
+  // runs on one machine do not collide on the Panel's default api_port (8899).
+  // The Panel is told about it by seeding its api_port setting below.
+  const traefikPort = await freePort()
+  const traefikUrl = `http://127.0.0.1:${traefikPort}`
   fakeTraefik = spawn('node', [join(web, 'e2e', 'fake-traefik.mjs')], {
     env: {
       ...process.env,
       FAKE_TRAEFIK_DIR: join(tmp, 'data', 'dynamic'),
-      FAKE_TRAEFIK_PORT: '8899',
+      FAKE_TRAEFIK_PORT: String(traefikPort),
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   })
-  await waitFor(`${traefikUrl}/api/version`, 'the fake Traefik API (is port 8899 in use?)')
+  await waitFor(`${traefikUrl}/api/version`, 'the fake Traefik API')
 
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
@@ -66,6 +70,13 @@ try {
   delete env.HPM_TRAEFIK_CONTROLLER
   panel = spawn(bin, [], { env, stdio: ['ignore', 'inherit', 'inherit'] })
   await waitFor(`${url}/api/status`, 'the Panel')
+
+  // No API exposes api_port, so seed it in the database before any spec runs. The
+  // Panel reads the setting on every status call, and busy_timeout covers its WAL writes.
+  const db = new DatabaseSync(join(tmp, 'data', 'panel.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  db.prepare('UPDATE settings SET api_port = ? WHERE id = 1').run(traefikPort)
+  db.close()
 
   const args = ['playwright', 'test', ...process.argv.slice(2)]
   if (!process.env.CI) args.push('--trace', 'off')

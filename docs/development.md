@@ -260,8 +260,9 @@ Traefik. The upstream probe skips Redirection Hosts (there is nothing to dial).
 - **Polling tests** use fake timers and `mockApi` (`status/queries.test.ts`); unmount what you mount,
   or a leftover observer polls the next test's fetch mock.
 - **e2e** runs without Traefik, so `e2e/run.mjs` starts `e2e/fake-traefik.mjs`, a stand-in for
-  Traefik's API on `127.0.0.1:8899` (the Panel's default API port, not configurable, so the run
-  fails if that port is taken). Its routers are the `host-<id>-http` keys of `dynamic/panel.yml`; a
+  Traefik's API on a free port picked per run (so parallel runs on one machine do not collide);
+  the runner seeds the Panel's `api_port` setting with it through `node:sqlite` before the specs
+  start, and specs read the URL from `HPM_E2E_TRAEFIK`, never a number. Its routers are the `host-<id>-http` keys of `dynamic/panel.yml`; a
   spec makes a router fail or the API go away through `/__e2e/*` (see the file). The upstream probe
   is the Panel's real one. `06-status.spec.ts` covers a refused upstream (warning), a router Traefik
   disables (failed, real strings) and the banner. Real Traefik behaviour is tested in Go.

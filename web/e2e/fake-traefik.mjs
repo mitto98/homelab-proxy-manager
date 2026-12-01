@@ -1,6 +1,7 @@
 // A stand-in for Traefik's API for the e2e run, which has no Traefik (the Panel
 // starts without a controller). It answers the few routes the Panel's status code
-// reads, on 127.0.0.1:8899, the Panel's default API port (not configurable).
+// reads, on 127.0.0.1:$FAKE_TRAEFIK_PORT (run.mjs picks a free port and seeds the
+// Panel's api_port setting with it; specs get the URL from HPM_E2E_TRAEFIK).
 //
 // Routers are the ones named in <dynamic dir>/panel.yml (`host-<id>-http:` keys),
 // all enabled, so a host the Panel just saved appears like it would in Traefik.
@@ -14,7 +15,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 
 const dir = process.env.FAKE_TRAEFIK_DIR
-const port = Number(process.env.FAKE_TRAEFIK_PORT ?? 8899)
+const port = Number(process.env.FAKE_TRAEFIK_PORT)
 let failed = {}
 let down = false
 

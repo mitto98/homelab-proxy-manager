@@ -11,6 +11,7 @@ import {
 import { CircleAlert, LockIcon, TriangleAlert } from '@lucide/vue'
 import { computed, h, ref } from 'vue'
 import type { HostStatus, RedirectionHost } from '@/api/client'
+import EmptyState from '@/components/feedback/EmptyState.vue'
 import StatusBadge from '@/components/hosts/StatusBadge.vue'
 import { statusView } from '@/hosts/status'
 import { Badge } from '@/components/ui/badge'
@@ -166,12 +167,18 @@ const rows = computed(() => table.getRowModel().rows)
             </TableCell>
           </TableRow>
           <TableRow v-if="rows.length === 0">
-            <TableCell :colspan="columns.length" class="text-muted-foreground h-24 text-center">
-              {{
-                hosts.length === 0
-                  ? 'No redirection hosts yet'
-                  : `No hosts match "${search.trim()}"`
-              }}
+            <TableCell v-if="hosts.length === 0" :colspan="columns.length">
+              <EmptyState
+                title="No redirection hosts yet"
+                description="Add a host to send visitors of a domain to another URL."
+              />
+            </TableCell>
+            <TableCell
+              v-else
+              :colspan="columns.length"
+              class="text-muted-foreground h-24 text-center"
+            >
+              No hosts match "{{ search.trim() }}"
             </TableCell>
           </TableRow>
         </TableBody>

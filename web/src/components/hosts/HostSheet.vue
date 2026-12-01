@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { Host } from '@/api/client'
+import type { StatusView } from '@/hosts/status'
 import HostForm from '@/components/hosts/HostForm.vue'
 import {
   AlertDialog,
@@ -14,7 +15,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 
-defineProps<{ open: boolean; host: Host | null }>()
+defineProps<{ open: boolean; host: Host | null; status?: StatusView | null }>()
 const emit = defineEmits<{ close: [] }>()
 
 // The form lives inside the sheet content, so it is created fresh on every
@@ -34,7 +35,7 @@ function onOpenChange(next: boolean) {
 <template>
   <Sheet :open="open" @update:open="onOpenChange">
     <SheetContent class="gap-0 sm:max-w-xl">
-      <HostForm ref="form" :host="host" @close="emit('close')" />
+      <HostForm ref="form" :host="host" :status="status" @close="emit('close')" />
     </SheetContent>
   </Sheet>
   <AlertDialog v-model:open="confirmDiscard">

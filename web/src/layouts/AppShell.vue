@@ -6,6 +6,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '@/api/client'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog.vue'
 import NoticeBanner from '@/components/NoticeBanner.vue'
+import SystemBanner from '@/components/SystemBanner.vue'
 import { Button } from '@/components/ui/button'
 import { navItems } from '@/nav'
 import { useAuthStore } from '@/stores/auth'
@@ -113,6 +114,7 @@ const signOut = useMutation({
     </aside>
     <main class="flex-1 p-8">
       <h1 class="mb-6 text-2xl font-semibold">{{ route.meta.title }}</h1>
+      <SystemBanner />
       <NoticeBanner />
       <RouterView />
     </main>

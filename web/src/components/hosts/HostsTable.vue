@@ -8,9 +8,11 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/vue-table'
-import { LockIcon } from '@lucide/vue'
+import { CircleAlert, LockIcon, TriangleAlert } from '@lucide/vue'
 import { computed, h, ref } from 'vue'
-import type { Host } from '@/api/client'
+import type { Host, HostStatus } from '@/api/client'
+import StatusBadge from '@/components/hosts/StatusBadge.vue'
+import { statusView } from '@/hosts/status'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,7 +25,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-const props = defineProps<{ hosts: Host[] }>()
+// `statuses` is keyed by host id; a host without an entry (not answered yet) shows as unknown.
+const props = defineProps<{ hosts: Host[]; statuses?: Record<number, HostStatus> }>()
 const emit = defineEmits<{ add: []; edit: [host: Host] }>()
 
 // Only what the table uses is registered (TanStack Table v9 tree-shakes the rest).
@@ -83,18 +86,29 @@ const columns = columnHelper.columns([
   columnHelper.display({
     id: 'status',
     header: 'Status',
-    cell: ({ row }) =>
-      row.original.enabled
-        ? h(
-            Badge,
-            {
-              variant: 'outline',
-              class:
-                'border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-emerald-400',
-            },
-            () => 'active',
-          )
-        : h(Badge, { variant: 'secondary' }, () => 'disabled'),
+    cell: ({ row }) => {
+      const view = statusView(row.original, props.statuses?.[row.original.id])
+      return h('div', { class: 'flex items-center gap-2' }, [
+        h(StatusBadge, { kind: view.kind, label: view.label }),
+        // The error icon carries Traefik's text as a tooltip (title) and for
+        // screen readers (aria-label); the full text is in the slide-over.
+        view.kind === 'failed' || (view.kind === 'warning' && view.message)
+          ? h(
+              'span',
+              {
+                title: view.message,
+                role: 'img',
+                'aria-label': view.message,
+                'data-testid': 'status-icon',
+              },
+              h(view.kind === 'failed' ? CircleAlert : TriangleAlert, {
+                class: view.kind === 'failed' ? 'size-4 text-red-600' : 'size-4 text-amber-600',
+                'aria-hidden': 'true',
+              }),
+            )
+          : null,
+      ])
+    },
   }),
   columnHelper.display({
     id: 'actions',

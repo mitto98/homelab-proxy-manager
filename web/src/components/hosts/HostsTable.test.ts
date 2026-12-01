@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import HostsTable from './HostsTable.vue'
-import type { Host } from '@/api/client'
+import type { Host, HostStatus } from '@/api/client'
 import { host } from '@/test/hosts'
 
 const hosts = [
@@ -51,10 +51,63 @@ describe('HostsTable', () => {
     expect(cell.get('span').classes()).toContain('font-mono')
   })
 
-  it('derives the status from enabled: only active or disabled', () => {
+  it('without a status answer shows disabled for a disabled host and unknown for the rest', () => {
     const rows = mountTable().findAll('tbody tr')
-    expect(rows[0]!.findAll('td')[2]!.text()).toBe('active')
+    expect(rows[0]!.findAll('td')[2]!.text()).toBe('unknown')
     expect(rows[1]!.findAll('td')[2]!.text()).toBe('disabled')
+  })
+
+  describe('status from the server', () => {
+    const st = (over: Partial<HostStatus> & { state: HostStatus['state'] }): HostStatus => ({
+      hostId: 1,
+      message: '',
+      applying: false,
+      ...over,
+    })
+    const first = (s: HostStatus) =>
+      mount(HostsTable, { props: { hosts: [host({ id: 1 })], statuses: { 1: s } } }).get('tbody tr')
+
+    it.each([
+      ['active', 'active', 'emerald'],
+      ['warning', 'warning', 'amber'],
+      ['failed', 'failed', 'red'],
+      ['disabled', 'disabled', null],
+      ['unknown', 'unknown', null],
+    ] as const)('shows a %s badge', (state, label, colour) => {
+      const badge = first(st({ state, message: state === 'failed' ? 'boom' : '' })).get(
+        '[data-testid=status-badge]',
+      )
+      expect(badge.text()).toBe(label)
+      expect(badge.attributes('data-status')).toBe(state)
+      if (colour) expect(badge.classes().join(' ')).toContain(colour)
+    })
+
+    it('shows "applying" with a spinner for an active host that is applying', () => {
+      const row = first(st({ state: 'active', applying: true, message: 'Applying changes' }))
+      const badge = row.get('[data-testid=status-badge]')
+      expect(badge.text()).toBe('applying')
+      expect(badge.find('.animate-spin').exists()).toBe(true)
+    })
+
+    it('puts an error icon with the message as tooltip on a failed row', () => {
+      const msg = 'middleware "x@file" does not exist\nsecond error'
+      const icon = first(st({ state: 'failed', message: msg })).get('[data-testid=status-icon]')
+      expect(icon.attributes('title')).toBe(msg)
+      expect(icon.attributes('aria-label')).toBe(msg)
+    })
+
+    it('puts a warning icon on a warning row that has a message', () => {
+      const icon = first(
+        st({ state: 'warning', message: 'upstream not reachable: connection refused' }),
+      ).get('[data-testid=status-icon]')
+      expect(icon.attributes('title')).toBe('upstream not reachable: connection refused')
+    })
+
+    it('has no icon for active, disabled or unknown rows', () => {
+      for (const state of ['active', 'disabled', 'unknown'] as const) {
+        expect(first(st({ state })).find('[data-testid=status-icon]').exists()).toBe(false)
+      }
+    })
   })
 
   it('emits edit with the host and add from the buttons', async () => {

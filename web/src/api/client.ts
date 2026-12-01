@@ -9,6 +9,9 @@ export type Credentials = components['schemas']['Credentials']
 export type Status = components['schemas']['Status']
 export type Host = components['schemas']['Host']
 export type HostInput = components['schemas']['HostInput']
+export type HostStatus = components['schemas']['HostStatus']
+export type SystemStatus = components['schemas']['SystemStatus']
+export type SystemWarning = components['schemas']['SystemWarning']
 export type AcmeResolver = components['schemas']['AcmeResolver']
 export type AcmeResolverInput = components['schemas']['AcmeResolverInput']
 export type Settings = components['schemas']['Settings']
@@ -124,6 +127,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     updateHost: (id: number, body: HostInput) =>
       run(client.PUT('/hosts/{id}', { params: { path: { id } }, body })),
     deleteHost: (id: number) => run(client.DELETE('/hosts/{id}', { params: { path: { id } } })),
+    /** One status per host, from a single Traefik read (the table polls this). */
+    listHostStatuses: () => run(client.GET('/hosts/status')),
+    getSystemStatus: () => run(client.GET('/system/status')),
     listResolvers: () => run(client.GET('/acme-resolvers')),
     createResolver: (body: AcmeResolverInput) =>
       runApplied(client.POST('/acme-resolvers', { body })),

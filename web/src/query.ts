@@ -4,6 +4,8 @@ import type { Api } from '@/api/client'
 export const statusKey = ['status'] as const
 export const usersKey = ['users'] as const
 export const hostsKey = ['hosts'] as const
+export const hostStatusesKey = ['host-statuses'] as const
+export const systemStatusKey = ['system-status'] as const
 export const resolversKey = ['acme-resolvers'] as const
 export const settingsKey = ['settings'] as const
 

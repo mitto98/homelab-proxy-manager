@@ -6,6 +6,8 @@ import { RouterLink } from 'vue-router'
 import { challengeLabel } from '@/acme/schema'
 import { useResolversQuery } from '@/acme/queries'
 import { ApiError, type Host } from '@/api/client'
+import type { StatusView } from '@/hosts/status'
+import StatusBox from '@/components/hosts/StatusBox.vue'
 import FormSection from '@/components/FormSection.vue'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
 import {
@@ -34,7 +36,8 @@ import {
 } from '@/hosts/schema'
 import { describeHost } from '@/hosts/summary'
 
-const props = defineProps<{ host: Host | null }>()
+// `status` is the live status of the host being edited (null when adding).
+const props = defineProps<{ host: Host | null; status?: StatusView | null }>()
 // `close` means "leave the form": after a save, a delete or Cancel. Closing
 // with unsaved input (Esc, overlay) is the sheet's business; it asks first.
 const emit = defineEmits<{ close: [] }>()
@@ -152,6 +155,8 @@ defineExpose({ dirty })
     </SheetHeader>
 
     <div class="bg-muted/40 flex-1 space-y-5 overflow-y-auto p-6">
+      <!-- The most important thing about a failing host goes first. -->
+      <StatusBox v-if="host && status" :status="status" />
       <FormSection
         title="Details"
         description="The public names, and the service that answers for them."

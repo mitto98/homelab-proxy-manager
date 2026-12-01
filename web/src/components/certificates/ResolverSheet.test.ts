@@ -1,12 +1,36 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { DOMWrapper, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import ResolverSheet from './ResolverSheet.vue'
 import type { AcmeResolver } from '@/api/client'
 import { createQueryClient } from '@/query'
 import { useNoticesStore } from '@/stores/notices'
-import { json, mockApi, settle } from '@/test/helpers'
+import { json, mockApi as baseMockApi, settle } from '@/test/helpers'
+
+// The form reads the DNS settings to know whether the DNS challenge is usable;
+// tests that are not about that neither see the request nor have to mock it.
+let dnsProvider = ''
+const mockApi = (routes: Parameters<typeof baseMockApi>[0]) =>
+  baseMockApi(
+    {
+      'GET /api/settings/dns': () =>
+        json(200, { provider: dnsProvider, variables: [], credentialsUnreadable: false }),
+      ...routes,
+    },
+    { quiet: ['GET /api/settings/dns'] },
+  )
+beforeEach(() => {
+  dnsProvider = ''
+  mockApi({})
+})
+// The "needs a DNS provider" hint links to Settings.
+const testRouter = () =>
+  createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/settings', component: { template: '<div />' } }],
+  })
 
 // The sheet and the dialogs render in portals, so look in the whole document.
 const byLabel = (text: string) => {
@@ -56,7 +80,9 @@ function mountSheet(r: AcmeResolver | null, defaultEmail = '') {
   return mount(ResolverSheet, {
     props: { open: true, resolver: r, defaultEmail },
     attachTo: document.body,
-    global: { plugins: [pinia, [VueQueryPlugin, { queryClient: createQueryClient() }]] },
+    global: {
+      plugins: [pinia, [VueQueryPlugin, { queryClient: createQueryClient() }], testRouter()],
+    },
   })
 }
 async function open(r: AcmeResolver | null = null, defaultEmail = '') {
@@ -113,6 +139,59 @@ describe('opening', () => {
     await byLabel('Challenge method').setValue('tls')
     await settle()
     expect(help()).toContain('port 443')
+  })
+})
+
+describe('the DNS challenge', () => {
+  const dnsOption = () =>
+    [...document.body.querySelectorAll('option')].find(
+      (o) => o.value === 'dns',
+    ) as HTMLOptionElement
+
+  it('is disabled, with a link to Settings, while no DNS provider is set', async () => {
+    await open()
+    expect(dnsOption().disabled).toBe(true)
+    expect(text()).toContain('DNS-01 needs a DNS provider')
+    expect(
+      document.body.querySelector('[data-testid=dns-unavailable] a')?.getAttribute('href'),
+    ).toBe('/settings')
+  })
+
+  it('is offered once a provider is set, and explains itself', async () => {
+    dnsProvider = 'cloudflare'
+    await open()
+    expect(dnsOption().disabled).toBe(false)
+    expect(text()).not.toContain('DNS-01 needs a DNS provider')
+    await byLabel('Challenge method').setValue('dns')
+    await settle()
+    expect(document.body.querySelector('[data-testid=challenge-help]')?.textContent).toContain(
+      'wildcard',
+    )
+  })
+
+  it('stays selectable on an existing DNS resolver', async () => {
+    await open(resolver({ id: 4, challenge: 'dns' }))
+    expect(dnsOption().disabled).toBe(false)
+    expect((byLabel('Challenge method').element as HTMLSelectElement).value).toBe('dns')
+  })
+
+  it('shows the 409 of a resolver that wildcard hosts use on the challenge field', async () => {
+    dnsProvider = 'cloudflare'
+    mockApi({
+      'PUT /api/acme-resolvers/4': () =>
+        json(409, {
+          error:
+            'the challenge cannot change: hosts with wildcard domains use this resolver (*.example.com)',
+          field: 'challenge',
+        }),
+    })
+    await open(resolver({ id: 4, challenge: 'dns' }))
+    await byLabel('Challenge method').setValue('http')
+    await settle()
+    await button('Save').trigger('click')
+    await settle()
+    expect(text()).toContain('hosts with wildcard domains use this resolver')
+    expect(text()).toContain('Edit ACME Resolver')
   })
 })
 

@@ -925,3 +925,91 @@ describe('Access section', () => {
     expect(message).toContain('access list 9 does not exist')
   })
 })
+
+describe('wildcard domains', () => {
+  const certificate = () => byLabel('Certificate').element as HTMLSelectElement
+  const options = () => [...certificate().options].map((o) => o.value)
+  const dnsResolver: AcmeResolver = { ...resolvers[0]!, id: 3, name: 'wild', challenge: 'dns' }
+  beforeEach(() => {
+    resolverList = [...resolvers, dnsResolver]
+  })
+
+  it('offers every resolver until a wildcard is added, then only DNS resolvers', async () => {
+    await open()
+    await addDomain('app.example.com')
+    expect(options()).toEqual(['', 'acme:1', 'acme:2', 'acme:3'])
+    expect(document.body.querySelector('[data-testid=wildcard-note]')).toBeNull()
+
+    await addDomain('*.example.com')
+    expect(options()).toEqual(['', 'acme:3'])
+    expect(text()).toContain('needs an ACME resolver that uses the DNS-01 challenge')
+  })
+
+  it('hides custom certificates while a wildcard is present', async () => {
+    certificateList = [
+      {
+        id: 5,
+        name: 'wildcard',
+        domains: ['*.example.com'],
+        notAfter: '2099-01-01T00:00:00Z',
+      } as CustomCertificate,
+    ]
+    await open()
+    expect(document.body.querySelectorAll('optgroup')).toHaveLength(2)
+    await addDomain('*.example.com')
+    expect([...document.body.querySelectorAll('optgroup')].map((g) => g.label)).toEqual([
+      'ACME resolvers',
+    ])
+  })
+
+  it('suggests the apex, adds it only on request, and stops suggesting once listed', async () => {
+    await open()
+    await addDomain('*.example.com')
+    const hint = () => document.body.querySelector('[data-testid=apex-suggestion]')?.textContent
+    expect(hint()).toContain('*.example.com does not cover example.com')
+    expect(chips()).toEqual(['*.example.com'])
+    await button('Also add example.com').trigger('click')
+    await settle()
+    expect(chips()).toEqual(['*.example.com', 'example.com'])
+    expect(hint()).toBeUndefined()
+  })
+
+  it('warns, in red, when the chosen resolver does not use the DNS challenge', async () => {
+    await open(host({ ...created, acmeResolverId: 1 }))
+    await addDomain('*.example.com')
+    // The chosen resolver stays listed so the select does not blank silently.
+    expect(options()).toContain('acme:1')
+    expect(document.body.querySelector('[data-testid=wildcard-note]')?.className).toContain(
+      'text-destructive',
+    )
+  })
+
+  it('points to the Certificates page when there is no DNS resolver', async () => {
+    resolverList = resolvers
+    await open()
+    await addDomain('*.example.com')
+    expect(document.body.querySelector('[data-testid=wildcard-note] a')?.getAttribute('href')).toBe(
+      '/certificates',
+    )
+  })
+
+  it('sends the wildcard, the apex and the DNS resolver, and shows a 400 on the domains', async () => {
+    const { calls } = mockApi({
+      'POST /api/hosts': () => json(400, { error: 'wildcard refused', field: 'domains' }),
+    })
+    await open()
+    await addDomain('*.example.com')
+    await addDomain('example.com')
+    await byLabel('Upstream host').setValue('nas')
+    await byLabel('Certificate').setValue('acme:3')
+    await settle()
+    await button('Save').trigger('click')
+    await settle()
+    expect(calls[0]!.body).toMatchObject({
+      domains: ['*.example.com', 'example.com'],
+      acmeResolverId: 3,
+      customCertificateId: null,
+    })
+    expect(text()).toContain('wildcard refused')
+  })
+})

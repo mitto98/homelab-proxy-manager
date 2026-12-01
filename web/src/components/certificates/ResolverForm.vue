@@ -2,6 +2,8 @@
 import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { useDnsSettingsQuery } from '@/dns/queries'
 import { useCreateResolver, useDeleteResolver, useUpdateResolver } from '@/acme/queries'
 import {
   challengeHelp,
@@ -31,6 +33,13 @@ const { handleSubmit, isSubmitting, setFieldError, setFieldValue, meta, values }
   validationSchema: toTypedSchema(resolverFormSchema),
   initialValues: resolverToFormValues(props.resolver, props.defaultEmail),
 })
+
+// The DNS challenge needs the instance's DNS provider (Settings). An existing
+// DNS resolver keeps its option even if the settings cannot be read.
+const dnsSettings = useDnsSettingsQuery()
+const dnsAvailable = computed(
+  () => !!dnsSettings.data.value?.provider || props.resolver?.challenge === 'dns',
+)
 
 const create = useCreateResolver()
 const update = useUpdateResolver()
@@ -153,14 +162,28 @@ defineExpose({ dirty })
             <FormControl>
               <NativeSelect
                 :model-value="value"
-                @update:model-value="(v) => setFieldValue('challenge', v as 'http' | 'tls')"
+                @update:model-value="(v) => setFieldValue('challenge', v as 'http' | 'tls' | 'dns')"
               >
                 <NativeSelectOption value="http">HTTP-01</NativeSelectOption>
                 <NativeSelectOption value="tls">TLS-ALPN-01</NativeSelectOption>
+                <NativeSelectOption value="dns" :disabled="!dnsAvailable">
+                  DNS-01 (wildcards)
+                </NativeSelectOption>
               </NativeSelect>
             </FormControl>
             <p class="text-muted-foreground text-sm" data-testid="challenge-help">
               {{ challengeHelp(values.challenge ?? 'http') }}
+            </p>
+            <p
+              v-if="!dnsAvailable"
+              class="text-muted-foreground text-sm"
+              data-testid="dns-unavailable"
+            >
+              DNS-01 needs a DNS provider.
+              <RouterLink to="/settings" class="text-foreground underline underline-offset-2">
+                Set one up in Settings
+              </RouterLink>
+              first.
             </p>
             <FormMessage />
           </FormItem>

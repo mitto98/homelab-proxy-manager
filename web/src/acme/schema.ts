@@ -7,7 +7,7 @@ import type { AcmeResolver, AcmeResolverInput, Settings, SettingsInput } from '@
 export const resolverFormSchema = z.object({
   name: z.string().trim().min(1, 'Enter a name').max(64, 'The name must be at most 64 characters'),
   email: z.string().trim().min(1, 'Enter a contact email'),
-  challenge: z.enum(['http', 'tls']),
+  challenge: z.enum(['http', 'tls', 'dns']),
   useStaging: z.boolean(),
 })
 
@@ -65,11 +65,14 @@ export function settingsValuesToInput(v: SettingsFormValues): SettingsInput {
 
 /** Short name of a challenge, for the table. */
 export function challengeLabel(c: AcmeResolver['challenge']): string {
-  return c === 'http' ? 'HTTP-01' : 'TLS-ALPN-01'
+  return c === 'http' ? 'HTTP-01' : c === 'tls' ? 'TLS-ALPN-01' : 'DNS-01'
 }
 
 /** What the challenge needs from the network, shown under the select. */
 export function challengeHelp(c: AcmeResolver['challenge']): string {
+  if (c === 'dns') {
+    return "Let's Encrypt checks a DNS record that Traefik creates with your DNS provider, so no port needs to be open. The only way to get a wildcard certificate (*.example.com)."
+  }
   return c === 'http'
     ? "Let's Encrypt requests a file over plain HTTP, so port 80 must be reachable from the internet. The usual choice."
     : "Let's Encrypt connects over TLS, so port 443 must be reachable from the internet. Use it when port 80 is blocked."

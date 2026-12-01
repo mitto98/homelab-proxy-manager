@@ -26,14 +26,15 @@ describe('resolverFormSchema', () => {
     expect(messages({ ...valid, challenge: 'tls' })).toEqual([])
   })
 
-  it('rejects the missing basics and any challenge but http and tls', () => {
+  it('rejects the missing basics and any unknown challenge', () => {
     expect(messages({ ...valid, name: '  ' })).toEqual(['name: Enter a name'])
     expect(messages({ ...valid, name: 'a'.repeat(65) })).toEqual([
       'name: The name must be at most 64 characters',
     ])
     expect(messages({ ...valid, email: '' })).toEqual(['email: Enter a contact email'])
-    // dns is not offered until a later slice.
-    expect(messages({ ...valid, challenge: 'dns' })).toHaveLength(1)
+    // Whether dns is allowed depends on the settings; the server checks that.
+    expect(messages({ ...valid, challenge: 'dns' })).toEqual([])
+    expect(messages({ ...valid, challenge: 'smtp' as 'dns' })).toHaveLength(1)
   })
 
   it('maps between a resolver, the form and the request', () => {

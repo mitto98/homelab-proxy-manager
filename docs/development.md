@@ -287,6 +287,16 @@ so no Traefik or ACME server is needed. Do not write to `acme.json` from the Pan
   no-SAN). `internal/api/certificates_traefik_test.go` serves an uploaded chain from a real
   Traefik, replaces it and checks the served serial.
 
+### Wildcard hosts in the forms (slice 4.5)
+
+`hosts/wildcard.ts` holds the two pure helpers (`hasWildcard`, `missingApexes`). In
+`HostForm.vue` a wildcard domain narrows the Certificate select to DNS-01
+resolvers (the chosen one stays listed, with a red note, so the select never
+blanks silently), hides custom certificates and suggests the apex with an
+"Also add" button. `ResolverForm.vue` disables DNS-01 until `GET /settings/dns`
+reports a provider. Specs: `HostSheet.test.ts` ("wildcard domains"),
+`ResolverSheet.test.ts` ("the DNS challenge"), `e2e/10-wildcard-hosts.spec.ts`.
+
 ### The Settings page (DNS provider)
 
 `src/pages/SettingsPage.vue` (admin only, `/settings`) holds one `FormSection` per

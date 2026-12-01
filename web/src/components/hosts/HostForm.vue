@@ -35,6 +35,7 @@ import {
   type HostFormField,
 } from '@/hosts/schema'
 import { describeHost } from '@/hosts/summary'
+import { hasWildcard, missingApexes } from '@/hosts/wildcard'
 
 // `status` is the live status of the host being edited (null when adding).
 const props = defineProps<{ host: Host | null; status?: StatusView | null }>()
@@ -67,14 +68,35 @@ const dirty = computed(() => meta.value.dirty)
 // summary. They share a query key with the Certificates page, so a change
 // there shows up here.
 const resolversQuery = useResolversQuery()
-const resolvers = computed(() => resolversQuery.data.value ?? [])
+const allResolvers = computed(() => resolversQuery.data.value ?? [])
+// A wildcard domain can only be certified through the DNS challenge, so while the
+// host has one the select offers DNS resolvers (and no custom certificates). The
+// resolver already chosen stays listed, so the select never blanks silently; the
+// message below it says what is wrong and the server refuses the save.
+const wildcard = computed(() => hasWildcard(values.domains ?? []))
+const resolvers = computed(() =>
+  wildcard.value
+    ? allResolvers.value.filter((r) => r.challenge === 'dns' || r.id === values.acmeResolverId)
+    : allResolvers.value,
+)
+const wildcardNeedsDns = computed(
+  () =>
+    wildcard.value &&
+    (values.customCertificateId != null ||
+      (values.acmeResolverId != null &&
+        allResolvers.value.find((r) => r.id === values.acmeResolverId)?.challenge !== 'dns')),
+)
+const apexSuggestions = computed(() => missingApexes(values.domains ?? []))
+function addDomain(d: string) {
+  setFieldValue('domains', [...(values.domains ?? []), d])
+}
 const certificatesQuery = useCertificatesQuery()
 const certificates = computed(() => certificatesQuery.data.value ?? [])
 const noCertificateSources = computed(
   () =>
     resolversQuery.isSuccess.value &&
     certificatesQuery.isSuccess.value &&
-    resolvers.value.length === 0 &&
+    allResolvers.value.length === 0 &&
     certificates.value.length === 0,
 )
 const hasCertificate = computed(
@@ -103,18 +125,22 @@ const unlistedListId = computed(() => {
   return id != null && !accessLists.value.some((l) => l.id === id) ? id : null
 })
 const summary = computed(() =>
-  describeHost(values, resolvers.value, certificates.value, accessLists.value),
+  describeHost(values, allResolvers.value, certificates.value, accessLists.value),
 )
 // A host may refer to a resolver the list does not (yet) contain, for example
 // while it loads; keep the select showing it instead of silently showing "None".
 const unlistedResolverId = computed(() => {
   const id = values.acmeResolverId
-  return id != null && !resolvers.value.some((r) => r.id === id) ? id : null
+  return id != null && !allResolvers.value.some((r) => r.id === id) ? id : null
 })
 function certificateLabel(c: { name: string; domains: string[]; notAfter: string }) {
   return `${c.name} (${c.domains.join(', ')}, ${expiryOf(c.notAfter).label})`
 }
-function resolverLabel(r: { name: string; challenge: 'http' | 'tls'; useStaging: boolean }) {
+function resolverLabel(r: {
+  name: string
+  challenge: 'http' | 'tls' | 'dns'
+  useStaging: boolean
+}) {
   return `${r.name} (${challengeLabel(r.challenge)}${r.useStaging ? ', staging' : ''})`
 }
 const formError = ref('')
@@ -213,7 +239,20 @@ defineExpose({ dirty })
               <DomainsInput v-bind="componentField" />
             </FormControl>
             <p class="text-muted-foreground text-sm">
-              Type a name and press Enter, comma or space.
+              Type a name and press Enter, comma or space. A wildcard such as *.example.com matches
+              one label in front of the domain.
+            </p>
+            <!-- The wildcard does not match the bare domain; suggest it, never force it. -->
+            <p
+              v-for="apex in apexSuggestions"
+              :key="apex"
+              class="text-sm"
+              data-testid="apex-suggestion"
+            >
+              *.{{ apex }} does not cover {{ apex }} itself.
+              <Button type="button" variant="link" class="h-auto p-0" @click="addDomain(apex)">
+                Also add {{ apex }}
+              </Button>
             </p>
             <FormMessage />
           </FormItem>
@@ -309,7 +348,7 @@ defineExpose({ dirty })
                   </NativeSelectOption>
                 </NativeSelectOptGroup>
                 <NativeSelectOptGroup
-                  v-if="certificates.length > 0 || unlistedCertificateId !== null"
+                  v-if="!wildcard && (certificates.length > 0 || unlistedCertificateId !== null)"
                   label="Custom certificates"
                 >
                   <NativeSelectOption
@@ -328,6 +367,21 @@ defineExpose({ dirty })
                 </NativeSelectOptGroup>
               </NativeSelect>
             </FormControl>
+            <p
+              v-if="wildcard"
+              class="text-sm"
+              :class="wildcardNeedsDns ? 'text-destructive' : 'text-muted-foreground'"
+              data-testid="wildcard-note"
+            >
+              A wildcard domain needs an ACME resolver that uses the DNS-01 challenge.
+              <template v-if="resolvers.length === 0">
+                There is none yet:
+                <RouterLink to="/certificates" class="text-foreground underline underline-offset-2">
+                  create one on the Certificates page
+                </RouterLink>
+                (it needs a DNS provider in Settings).
+              </template>
+            </p>
             <p
               v-if="noCertificateSources"
               class="text-muted-foreground text-sm"

@@ -115,7 +115,7 @@ func TestHostTLSValidationErrors(t *testing.T) {
 			})
 		}
 	}
-	// A wildcard stays refused with a certificate chosen (stage 4).
+	// A wildcard stays refused on a resolver that does not use the DNS challenge.
 	res := do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(`{"domains":["*.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80,"acmeResolverId":%d}`, r.Id))
 	if res.StatusCode != 400 {
 		t.Errorf("wildcard: %d", res.StatusCode)

@@ -6,11 +6,13 @@ import (
 	"time"
 )
 
-// ACME challenge methods. The DNS challenge arrives with stage 4 and is not
-// accepted before then.
+// ACME challenge methods. The DNS challenge needs a DNS provider in settings
+// (docs/architecture.md 7.6); the store checks that, because the model has no
+// database to ask.
 const (
 	ChallengeHTTP = "http"
 	ChallengeTLS  = "tls"
+	ChallengeDNS  = "dns"
 )
 
 // Limits shared with the migration's CHECK constraints.
@@ -53,11 +55,9 @@ func (r *Resolver) Validate() error {
 		return err
 	}
 	switch r.Challenge {
-	case ChallengeHTTP, ChallengeTLS:
-	case "dns":
-		return invalid("challenge", "the DNS challenge is not supported yet")
+	case ChallengeHTTP, ChallengeTLS, ChallengeDNS:
 	default:
-		return invalid("challenge", "challenge must be %q or %q", ChallengeHTTP, ChallengeTLS)
+		return invalid("challenge", "challenge must be %q, %q or %q", ChallengeHTTP, ChallengeTLS, ChallengeDNS)
 	}
 	return nil
 }

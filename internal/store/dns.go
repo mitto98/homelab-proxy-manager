@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
 )
@@ -53,6 +54,28 @@ func (t *Tx) SetDNS(ctx context.Context, cfg model.DNSConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	if cfg.Provider == "" {
+		// A resolver on the dns challenge needs a provider in traefik.yml.
+		var names []string
+		rows, err := t.q.QueryContext(ctx, `SELECT name FROM acme_resolvers WHERE challenge = 'dns' ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var n string
+			if err := rows.Scan(&n); err != nil {
+				return err
+			}
+			names = append(names, n)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			return &model.ValidationError{Field: "provider", Message: "the DNS provider cannot be removed while resolvers use the DNS challenge: " + strings.Join(names, ", ")}
+		}
+	}
 	enc := ""
 	if len(cfg.Env) > 0 {
 		if t.cipher == nil {
@@ -71,6 +94,14 @@ func (t *Tx) SetDNS(ctx context.Context, cfg model.DNSConfig) error {
 		        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = 1`,
 		cfg.Provider, enc)
 	return err
+}
+
+// DNSProvider returns the provider name only, "" when none is set. Unlike GetDNS
+// it never touches the credentials, so it cannot fail on a replaced secret.key.
+func (t *Tx) DNSProvider(ctx context.Context) (string, error) {
+	var p string
+	err := t.q.QueryRowContext(ctx, `SELECT dns_provider FROM settings WHERE id = 1`).Scan(&p)
+	return p, err
 }
 
 // GetDNS runs in its own transaction.

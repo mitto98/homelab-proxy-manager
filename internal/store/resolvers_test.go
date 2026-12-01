@@ -96,10 +96,10 @@ func TestResolverNameIsUniqueIgnoringCase(t *testing.T) {
 func TestResolverConstraints(t *testing.T) {
 	s, ctx := open(t), context.Background()
 	for name, r := range map[string]model.Resolver{
-		"dns challenge":   {Name: "a", Email: "a@example.com", Challenge: "dns"},
-		"empty challenge": {Name: "a", Email: "a@example.com", Challenge: ""},
-		"empty name":      {Name: "", Email: "a@example.com", Challenge: "http"},
-		"empty email":     {Name: "a", Email: "", Challenge: "http"},
+		"unknown challenge": {Name: "a", Email: "a@example.com", Challenge: "smtp"},
+		"empty challenge":   {Name: "a", Email: "a@example.com", Challenge: ""},
+		"empty name":        {Name: "", Email: "a@example.com", Challenge: "http"},
+		"empty email":       {Name: "a", Email: "", Challenge: "http"},
 	} {
 		if _, err := s.CreateResolver(ctx, r); err == nil {
 			t.Errorf("%s: the database accepted it", name)

@@ -58,7 +58,7 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkDomains(ctx, 0, h.Domains); err != nil {
 		return model.Host{}, err
 	}
-	if err := t.checkResolver(ctx, h.ACMEResolverID); err != nil {
+	if err := t.checkResolver(ctx, h.ACMEResolverID, h.Domains); err != nil {
 		return model.Host{}, err
 	}
 	if err := t.checkCertificate(ctx, h.CustomCertificateID, h.Domains); err != nil {
@@ -92,7 +92,7 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkDomains(ctx, h.ID, h.Domains); err != nil {
 		return model.Host{}, err
 	}
-	if err := t.checkResolver(ctx, h.ACMEResolverID); err != nil {
+	if err := t.checkResolver(ctx, h.ACMEResolverID, h.Domains); err != nil {
 		return model.Host{}, err
 	}
 	if err := t.checkCertificate(ctx, h.CustomCertificateID, h.Domains); err != nil {
@@ -184,16 +184,32 @@ func (s *Store) ListHosts(ctx context.Context) ([]model.Host, error) {
 // checkResolver returns a *model.ValidationError on field acmeResolverId when
 // id names a resolver that does not exist. The foreign key would refuse it too,
 // but with an error nobody can show next to the right input.
-func (t *Tx) checkResolver(ctx context.Context, id *int64) error {
+//
+// A host with a wildcard domain must name a resolver that uses the DNS
+// challenge: no other challenge can prove a wildcard (docs/architecture.md 7.5).
+// A custom certificate does not satisfy this, by the slice's decision.
+func (t *Tx) checkResolver(ctx context.Context, id *int64, domains []string) error {
+	wildcard := false
+	for _, d := range domains {
+		wildcard = wildcard || model.IsWildcard(d)
+	}
+	const needDNS = "a wildcard domain needs a certificate resolver that uses the DNS challenge"
 	if id == nil {
+		if wildcard {
+			return &model.ValidationError{Field: "domains", Message: needDNS}
+		}
 		return nil
 	}
-	var n int
-	if err := t.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM acme_resolvers WHERE id = ?`, *id).Scan(&n); err != nil {
+	var challenge string
+	err := t.q.QueryRowContext(ctx, `SELECT challenge FROM acme_resolvers WHERE id = ?`, *id).Scan(&challenge)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &model.ValidationError{Field: "acmeResolverId", Message: fmt.Sprintf("certificate resolver %d does not exist", *id)}
+	}
+	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return &model.ValidationError{Field: "acmeResolverId", Message: fmt.Sprintf("certificate resolver %d does not exist", *id)}
+	if wildcard && challenge != model.ChallengeDNS {
+		return &model.ValidationError{Field: "domains", Message: needDNS}
 	}
 	return nil
 }

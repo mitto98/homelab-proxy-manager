@@ -464,6 +464,8 @@ export interface paths {
          *     it; a stored variable that is not listed is removed. An empty `provider`
          *     with no variables clears the configuration. Traefik restarts when the
          *     generated `traefik.env` changes (`X-Traefik-Restarted`).
+         *     Clearing the provider is refused (`400`, field `provider`) while a resolver
+         *     uses the `dns` challenge.
          */
         put: operations["updateDnsSettings"];
         post?: never;
@@ -561,6 +563,10 @@ export interface components {
              * @description The ACME resolver that obtains this host's certificate, or `null`
              *     (the default) to serve plain HTTP only. It must exist (`400` with
              *     `field: acmeResolverId` otherwise).
+             *     A host with a wildcard domain (`*.example.com`, one leading label)
+             *     needs a resolver that uses the `dns` challenge (`400` with
+             *     `field: domains` otherwise); the wildcard does not match the apex,
+             *     which is listed separately when wanted.
              */
             acmeResolverId?: number | null;
             /**
@@ -568,7 +574,8 @@ export interface components {
              * @description A custom certificate to serve instead of an ACME one, or `null`. It
              *     must exist and cover every domain of the host, wildcard names
              *     included (`400` with `field: customCertificateId` otherwise). At
-             *     most one of `acmeResolverId` and `customCertificateId` may be set.
+             *     most one of `acmeResolverId` and `customCertificateId` may be set. A
+             *     host with a wildcard domain cannot use a custom certificate.
              */
             customCertificateId?: number | null;
             /**
@@ -661,14 +668,16 @@ export interface components {
         };
         /**
          * @description The editable fields of an ACME Resolver. `name` must be unique (ignoring
-         *     case). The `dns` challenge is not accepted yet.
+         *     case). The `dns` challenge is accepted only while a DNS provider is
+         *     set in the DNS settings (`400`, field `challenge`), and a resolver that
+         *     hosts with wildcard domains use cannot leave it (`409`).
          */
         AcmeResolverInput: {
             name: string;
             /** @description Contact address for the ACME account, a bare address such as `admin@example.com` */
             email: string;
             /** @enum {string} */
-            challenge: "http" | "tls";
+            challenge: "http" | "tls" | "dns";
             /**
              * @description Use Let's Encrypt's staging CA, whose certificates browsers do not trust
              * @default false
@@ -681,7 +690,7 @@ export interface components {
             name: string;
             email: string;
             /** @enum {string} */
-            challenge: "http" | "tls";
+            challenge: "http" | "tls" | "dns";
             useStaging: boolean;
             /** Format: date-time */
             createdAt: string;

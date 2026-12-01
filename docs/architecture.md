@@ -106,7 +106,9 @@ The first user is created by the first-run setup flow and is an admin. The login
 
 **host_domains**: `id`, `host_id`, `domain` with a unique constraint across all hosts, so a domain can never be both proxied and redirected or belong to two hosts. A domain may start with `*.` (see section 7.5).
 
-**acme_resolvers**: `id`, `name` (unique ignoring case, at most 64 characters), `email`, `challenge` (`http` or `tls`; `dns` joins with stage 4 by widening the `CHECK`), `use_staging`, `created_at`, `updated_at`. A resolver that any host uses cannot be deleted: the store refuses with the hosts' domains (`409` in the API). `hosts.acme_resolver_id` must therefore reference it without a cascading `ON DELETE`; the store's check and the foreign key back each other up.
+**acme_resolvers**: `id`, `name` (unique ignoring case, at most 64 characters), `email`, `challenge` (`http`, `tls` or `dns`), `use_staging`, `created_at`, `updated_at`. A resolver that any host uses cannot be deleted: the store refuses with the hosts' domains (`409` in the API). `hosts.acme_resolver_id` must therefore reference it without a cascading `ON DELETE`; the store's check and the foreign key back each other up.
+- **The `dns` challenge (slice 4.5, migration `0009_resolver_dns_challenge.sql`).** SQLite cannot widen a `CHECK`, so the migration rebuilds the table (create, copy with the same ids, drop, rename, carrying the `AUTOINCREMENT` counter over). Two tables reference it, and dropping a referenced table with foreign keys on fails for used resolvers and runs the `ON DELETE SET NULL` of `settings.default_resolver_id`, so the file starts with `-- hpm:foreign-keys-off`: the runner (`store.ForeignKeysOffDirective`) then turns enforcement off around that migration and runs `PRAGMA foreign_key_check` before committing. `TestMigration0009KeepsResolverData` pins rows, references, the default resolver and the id counter.
+- **Rules, all in the store because they need other tables.** A `dns` resolver can be created or saved only while `settings.dns_provider` is set (`400`, field `challenge`). A resolver used by a host that has a wildcard domain cannot change its challenge (`409`, field `challenge`, naming the wildcard domains; other fields stay editable). The DNS provider cannot be cleared while a `dns` resolver exists (`400`, field `provider`); switching to another provider is allowed and rewrites `traefik.yml`.
 
 **custom_certificates**: `id`, `name`, `domains`, `certificate_pem`, `encrypted_private_key`, `not_after`.
 Built by slice 4.3 (`migrations/0006_custom_certificates.sql`). `name` is unique ignoring case (at most 64 characters). `domains` is a JSON array of the leaf's DNS SANs, `certificate_pem` the leaf and its chain as bare `CERTIFICATE` blocks, `not_after` the leaf's expiry; the server derives all three from the uploaded certificate and ignores anything the client sends for them. `encrypted_private_key` is the `v1:` ciphertext (purpose `custom_certificates.private_key`, a `CHECK` refuses anything else); the key is never in an API response. `hosts.custom_certificate_id` references it with no `ON DELETE` action and a `CHECK` allows at most one of it and `acme_resolver_id`.
@@ -305,18 +307,34 @@ With preserve path off the regex is `^https?://[^/]+.*$` and the replacement is 
 Generated from `settings` and `acme_resolvers`:
 - Entrypoints `web` and `websecure` on the configured ports, plus the `traefik` entrypoint for the API, declared as `127.0.0.1:<api_port>`. Without that explicit address Traefik would serve its unauthenticated API on all interfaces. `api.insecure` is true and `api.dashboard` false.
 - `providers.file.directory` pointing at `dynamic/` with `watch: true`.
-- One `certificatesResolvers` entry per `acme_resolvers` row, named `resolver-<id>`, with `acme.storage` set to the absolute path of `acme.json` in the data directory (all resolvers share the file), `acme.email`, `acme.caServer` set to Let's Encrypt's staging directory (`https://acme-staging-v02.api.letsencrypt.org/directory`) only when `use_staging` is set, and exactly one challenge: `httpChallenge: {entryPoint: web}` for `http`, `tlsChallenge: {}` for `tls` (TLS-ALPN-01 names no entrypoint). The keys were verified against Traefik v3.7.19 (`docs/research/pebble-acme-ci.md`). With no resolvers the section is omitted, so the file is identical to the one written before resolvers existed. Rendering validation rejects a resolver without an email, with a relative storage path or without exactly one challenge, because Traefik refuses to start on the last.
+- One `certificatesResolvers` entry per `acme_resolvers` row, named `resolver-<id>`, with `acme.storage` set to the absolute path of `acme.json` in the data directory (all resolvers share the file), `acme.email`, `acme.caServer` set to Let's Encrypt's staging directory (`https://acme-staging-v02.api.letsencrypt.org/directory`) only when `use_staging` is set, and exactly one challenge: `httpChallenge: {entryPoint: web}` for `http`, `tlsChallenge: {}` for `tls` (TLS-ALPN-01 names no entrypoint), `dnsChallenge: {provider: <settings.dns_provider>}` for `dns` (the credentials come from `traefik.env`, 7.6; the same provider serves every `dns` resolver). The keys were verified against Traefik v3.7.19 (`docs/research/pebble-acme-ci.md`). With no resolvers the section is omitted, so the file is identical to the one written before resolvers existed. Rendering validation rejects a resolver without an email, with a relative storage path, without exactly one challenge, or a `dns` resolver while no provider is set, because Traefik refuses to start on the last two.
 
 **Real issuance (verified by slice 3.3).** `internal/api/acme_pebble_test.go` starts Traefik 3.7.19 on this generated file, changed only by `caServer` and `caCertificates` (native keys; the `LEGO_CA_*` variables are not used) pointing at a local Pebble v2.10.3, and a host created through the API gets a certificate over HTTP-01 and over TLS-ALPN-01. Pebble validates on `<domain>:<httpPort>` and `<domain>:<tlsPort>`, not on 80 and 443, so the test sets the `http_port` and `https_port` settings to those ports; the generated `web` and `websecure` entry points then are the challenge listeners and nothing else is needed. The served leaf is issued by Pebble, carries the host's SAN and chains to Pebble's root. Findings and the Pebble pins are in `internal/traefiktest/doc.go` and `docs/development.md`. Renewal is not tested.
 
 ### 7.5 Wildcard domains
 
-A host domain such as `*.example.com` renders as `Host(`*.example.com`)` plus an explicit `tls.domains` entry. The Panel validates that:
-- the host's resolver uses the DNS challenge,
-- the wildcard is a single leading label (`*.*.example.com` is rejected),
-- the apex `example.com` is added as a separate domain if wanted, because the wildcard does not match it.
+A host domain such as `*.example.com` renders as ``Host(`*.example.com`)`` (which matches exactly one label, never `example.com` itself) plus an explicit `tls.domains` entry. The Panel validates that:
+- the host's resolver uses the DNS challenge (`400`, field `domains`; a host with a wildcard and no resolver, or a custom certificate, is refused too, and `PUT` re-checks it),
+- the wildcard is a single leading label with a dot-separated zone behind it (`*.*.example.com`, `a.*.example.com`, `*.com` and `*example.com` are rejected),
+- the apex `example.com` is added as a separate domain if wanted, because the wildcard does not match it. The host form suggests it, without forcing it.
 
-The exact `tls.domains` shape is confirmed against a live Traefik during the build.
+**Verified shape (Traefik 3.7.19, `internal/api/wildcard_traefik_test.go`).** `domains` sits inside the router's `tls` block, not in a top-level `tls:` section (that section is for certificates and options):
+
+```yaml
+host-1-https:
+  rule: Host(`*.example.com`) || Host(`example.com`)
+  entryPoints: [websecure]
+  service: host-1
+  tls:
+    certResolver: resolver-3
+    domains:
+      - main: '*.example.com'
+        sans: [example.com]
+```
+
+Traefik loads it (router `enabled`, the block returned by `/api/http/routers`) and its certificate request log line names `["*.example.com","example.com"]`: one order, so one certificate with both names. Once `domains` is set Traefik stops deriving names from the rule, so the renderer lists every domain of the host: a wildcard is one item, its apex (when the host lists it) is that item's `sans`, a plain domain that no wildcard of the host covers gets an item of its own, and `a.example.com` next to `*.example.com` needs none. A host without a wildcard gets no `domains` key, so existing output is byte for byte unchanged.
+
+**The apex as a second `domains` item** (`- main: '*.example.com'`, `- main: example.com`) is accepted by Traefik too, but each item is its own certificate request: the log shows `["*.two.test"]` and `["two.test"]` as separate orders. That means two certificates and two issuances per renewal, which is why the renderer uses `sans`. Only the loading was checked; issuance is slice 4.6.
 
 ### 7.6 DNS challenge credentials
 
@@ -329,7 +347,7 @@ Traefik supports one DNS challenge provider per instance, so the provider and it
 - **Write-only.** The API (`GET/PUT /settings/dns`) returns the provider and variable *names* with `set: true`, never a value; no API type has a field for one. A `PUT` lists the variables to keep: one without `value` keeps the stored value under that name (400 if none), one with `value` replaces it, an unlisted one is removed. Errors never echo a value.
 - The Panel writes `traefik.env` (mode 0600, atomically, in the data directory root) from the decrypted database copy, sorted by name, one `NAME=value` line each under a header comment; the file always exists, with only the header when nothing is configured. The pipeline restarts Traefik when its content changes, exactly as for `traefik.yml`. The container's run script (`traefik/run`) reads it line by line and exports each line as one quoted word; it never sources it, because a value is data. The systemd unit's `EnvironmentFile=` reads it directly.
 - **Lost or replaced `secret.key`.** Credentials that cannot be decrypted do not block the Panel: the pipeline logs it, renders `traefik.env` without them, and `GET /settings/dns` reports `credentialsUnreadable: true` with the provider name and no variables, so the user can enter the values again. The database keeps the old ciphertext, so putting the right key back restores them at the next apply.
-- The provider name is not yet written into the static config: the DNS challenge on a resolver (`dnsChallenge.provider`) arrives with slice 4.5.
+- The provider name goes into the static config as `dnsChallenge.provider` of every resolver whose challenge is `dns` (slice 4.5, 7.4), read by the pipeline through `Tx.DNSProvider` (name only, so an unreadable `secret.key` cannot block it). Changing the provider changes `traefik.yml`, and the pipeline restarts Traefik as for any static change.
 
 ### 7.7 Status and certificates in the UI
 

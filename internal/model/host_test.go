@@ -60,6 +60,10 @@ func TestValidateAcceptsGoodHosts(t *testing.T) {
 			h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains = true, true, true
 		},
 		"63 char label": func(h *Host) { h.Domains = []string{strings.Repeat("a", 63) + ".example.com"} },
+		// Syntax only; that the resolver uses the DNS challenge is the store's check.
+		"wildcard":          func(h *Host) { h.Domains = []string{"*.example.com"} },
+		"wildcard and apex": func(h *Host) { h.Domains = []string{"*.Example.com", "example.com"} },
+		"wildcard subzone":  func(h *Host) { h.Domains = []string{"*.lab.example.com"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := proxy()
@@ -86,7 +90,13 @@ func TestValidateRejectsBadHosts(t *testing.T) {
 		"empty domain":                    {func(h *Host) { h.Domains = []string{""} }, "domains"},
 		"blank domain":                    {func(h *Host) { h.Domains = []string{"   "} }, "domains"},
 		"duplicate domain":                {func(h *Host) { h.Domains = []string{"a.example.com", "A.example.com"} }, "domains"},
-		"wildcard (stage 4)":              {func(h *Host) { h.Domains = []string{"*.example.com"} }, "domains"},
+		"wildcard twice":                  {func(h *Host) { h.Domains = []string{"*.*.example.com"} }, "domains"},
+		"wildcard in the middle":          {func(h *Host) { h.Domains = []string{"a.*.example.com"} }, "domains"},
+		"wildcard without a dot":          {func(h *Host) { h.Domains = []string{"*.com"} }, "domains"},
+		"bare star":                       {func(h *Host) { h.Domains = []string{"*"} }, "domains"},
+		"star without dot":                {func(h *Host) { h.Domains = []string{"*example.com"} }, "domains"},
+		"wildcard with empty label":       {func(h *Host) { h.Domains = []string{"*..example.com"} }, "domains"},
+		"partial wildcard label":          {func(h *Host) { h.Domains = []string{"a*.example.com"} }, "domains"},
 		"underscore in domain":            {func(h *Host) { h.Domains = []string{"my_app.example.com"} }, "domains"},
 		"url as domain":                   {func(h *Host) { h.Domains = []string{"https://example.com"} }, "domains"},
 		"domain with port":                {func(h *Host) { h.Domains = []string{"example.com:8080"} }, "domains"},

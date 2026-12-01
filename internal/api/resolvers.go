@@ -59,8 +59,12 @@ func (s *Server) CreateAcmeResolver(ctx context.Context, req CreateAcmeResolverR
 		return e
 	})
 	var taken *store.ResolverNameTakenError
+	var invalid *model.ValidationError // what only the database can know: the DNS challenge needs a provider
 	if errors.As(err, &taken) {
 		return CreateAcmeResolver409JSONResponse(invalidBody(err)), nil
+	}
+	if errors.As(err, &invalid) {
+		return CreateAcmeResolver400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -91,11 +95,18 @@ func (s *Server) UpdateAcmeResolver(ctx context.Context, req UpdateAcmeResolverR
 		return e
 	})
 	var taken *store.ResolverNameTakenError
+	var locked *store.ResolverChallengeLockedError
+	var invalid *model.ValidationError
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return UpdateAcmeResolver404JSONResponse(resolverNotFound), nil
+	case errors.As(err, &invalid):
+		return UpdateAcmeResolver400JSONResponse{ErrorJSONResponse(invalidBody(err))}, nil
 	case errors.As(err, &taken):
 		return UpdateAcmeResolver409JSONResponse(invalidBody(err)), nil
+	case errors.As(err, &locked):
+		field := "challenge"
+		return UpdateAcmeResolver409JSONResponse(Error{Error: locked.Error(), Field: &field}), nil
 	case err != nil:
 		return nil, err
 	}

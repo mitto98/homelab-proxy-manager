@@ -44,7 +44,13 @@ type options struct {
 	staticConfig func(Config) string
 	dir          string
 	ports        []int // http, https, api; nil means pick free ones
+	env          []string
 }
+
+// WithEnv adds NAME=value entries to Traefik's environment, on top of the
+// test process's own. A DNS challenge provider reads its credentials from there
+// (the Panel writes them to traefik.env), and it is not created without them.
+func WithEnv(env ...string) Option { return func(o *options) { o.env = append(o.env, env...) } }
 
 // WithDir makes Start use dir (it must exist) instead of a fresh temporary
 // directory, so a test can build the Panel's data directory first: the dynamic
@@ -164,6 +170,7 @@ func startOnce(t testing.TB, bin, dir, dynDir string, o options) (*Traefik, erro
 	}
 
 	cmd := exec.Command(bin, "--configFile="+cfgPath)
+	cmd.Env = append(os.Environ(), o.env...)
 	cmd.Stdout = tr.out
 	cmd.Stderr = tr.out
 	if err := cmd.Start(); err != nil {

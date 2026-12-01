@@ -62,6 +62,10 @@ type Input struct {
 	// CertsDir is the absolute path of the directory the certificate files are
 	// written to, a sibling of DynamicDir (see [CertFileName]).
 	CertsDir string
+	// DNSProvider is the lego name of the instance's DNS challenge provider
+	// (settings), "" when none is set. Every resolver with the dns challenge
+	// names it as dnsChallenge.provider; the credentials travel in traefik.env.
+	DNSProvider string
 }
 
 // Certificate is a custom certificate as the renderer needs it. Combined is the
@@ -156,8 +160,21 @@ type Router struct {
 // static config's certificatesResolvers ([ResolverName]); it is empty for a
 // router that uses a custom certificate, which Traefik picks by SNI from the
 // certificates of the "tls" section ("tls: {}").
+//
+// Domains is set for a host with a wildcard domain: Traefik then requests the
+// certificates named here instead of deriving names from the rule, and it is
+// the only way to put a wildcard and its apex into one certificate. It sits in
+// the router's tls block, not in a top-level "tls:" section (checked against a
+// live Traefik by internal/api/wildcard_traefik_test.go).
 type RouterTLS struct {
-	CertResolver string `yaml:"certResolver,omitempty"`
+	CertResolver string      `yaml:"certResolver,omitempty"`
+	Domains      []TLSDomain `yaml:"domains,omitempty"`
+}
+
+// TLSDomain is one certificate request: Main and its subject alternative names.
+type TLSDomain struct {
+	Main string   `yaml:"main"`
+	SANs []string `yaml:"sans,omitempty"`
 }
 
 // Middleware is one middleware; exactly one field is set.
@@ -262,6 +279,15 @@ type ACME struct {
 	// spells "enabled, no options".
 	HTTPChallenge *HTTPChallenge `yaml:"httpChallenge,omitempty"`
 	TLSChallenge  *struct{}      `yaml:"tlsChallenge,omitempty"`
+	// DNSChallenge answers DNS-01 through the instance's provider; the only
+	// challenge that can issue a wildcard certificate.
+	DNSChallenge *DNSChallenge `yaml:"dnsChallenge,omitempty"`
+}
+
+// DNSChallenge is the DNS-01 challenge. Provider is a lego provider name; its
+// credentials are environment variables of the Traefik process (traefik.env).
+type DNSChallenge struct {
+	Provider string `yaml:"provider"`
 }
 
 // HTTPChallenge is the HTTP-01 challenge.
@@ -328,6 +354,10 @@ func certificatesResolvers(in Input) map[string]CertificatesResolver {
 			a.HTTPChallenge = &HTTPChallenge{EntryPoint: EntryPointWeb}
 		case model.ChallengeTLS:
 			a.TLSChallenge = &struct{}{}
+		case model.ChallengeDNS:
+			// An empty provider is caught by Validate: the store refuses the
+			// state, but a hand-edited database must not reach Traefik.
+			a.DNSChallenge = &DNSChallenge{Provider: in.DNSProvider}
 		}
 		out[ResolverName(r.ID)] = CertificatesResolver{ACME: a}
 	}
@@ -394,6 +424,7 @@ func Build(in Input) Model {
 			tlsCfg := &RouterTLS{}
 			if h.ACMEResolverID != nil {
 				tlsCfg.CertResolver = ResolverName(*h.ACMEResolverID)
+				tlsCfg.Domains = tlsDomains(h.Domains)
 			} else {
 				usedCerts[*h.CustomCertificateID] = true
 			}
@@ -533,6 +564,55 @@ func accessMiddlewares(http *HTTP, l model.AccessList) []string {
 	return names
 }
 
+// tlsDomains is the explicit certificate request of a host with a wildcard
+// domain, nil for a host without one (Traefik then derives the names from the
+// rule). Once "domains" is set Traefik stops deriving, so every domain has to be
+// covered here:
+//   - a wildcard "*.x" is a request with main "*.x", and the apex "x" as its SAN
+//     when the host lists it too, which gives one certificate for both;
+//   - a plain domain that no wildcard of the host covers is a request of its own
+//     ("a.x" is covered by "*.x" and needs none).
+//
+// The order follows the host's domains, so the output is stable.
+func tlsDomains(domains []string) []TLSDomain {
+	has := make(map[string]bool, len(domains))
+	wildcards := false
+	for _, d := range domains {
+		has[d] = true
+		wildcards = wildcards || model.IsWildcard(d)
+	}
+	if !wildcards {
+		return nil
+	}
+	apexTaken := map[string]bool{}
+	var out []TLSDomain
+	for _, d := range domains {
+		if !model.IsWildcard(d) {
+			continue
+		}
+		req := TLSDomain{Main: d}
+		if base := model.WildcardBase(d); has[base] {
+			apexTaken[base] = true
+			req.SANs = []string{base}
+		}
+		out = append(out, req)
+	}
+	for _, d := range domains {
+		if model.IsWildcard(d) || apexTaken[d] || coveredByWildcard(d, has) {
+			continue
+		}
+		out = append(out, TLSDomain{Main: d})
+	}
+	return out
+}
+
+// coveredByWildcard reports whether d without its first label, behind "*.", is a
+// domain of the host: "a.example.com" is covered by "*.example.com".
+func coveredByWildcard(d string, has map[string]bool) bool {
+	_, rest, ok := strings.Cut(d, ".")
+	return ok && has["*."+rest]
+}
+
 // upstreamURL joins scheme, host and port; JoinHostPort brackets IPv6 literals.
 func upstreamURL(h model.Host) string {
 	return h.UpstreamScheme + "://" + net.JoinHostPort(h.UpstreamHost, strconv.Itoa(h.UpstreamPort))
@@ -612,6 +692,12 @@ func (m Model) Validate() error {
 		}
 		if a.TLSChallenge != nil {
 			n++
+		}
+		if a.DNSChallenge != nil {
+			n++
+			if strings.TrimSpace(a.DNSChallenge.Provider) == "" {
+				return fmt.Errorf("certificate resolver %q uses the DNS challenge but no DNS provider is set", name)
+			}
 		}
 		if n != 1 {
 			return fmt.Errorf("certificate resolver %q must have exactly one challenge, has %d", name, n)

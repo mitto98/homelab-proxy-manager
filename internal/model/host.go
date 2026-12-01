@@ -132,13 +132,39 @@ func (h *Host) Validate() error {
 	return nil
 }
 
+// IsWildcard reports whether a domain is a wildcard such as "*.example.com".
+func IsWildcard(d string) bool { return strings.HasPrefix(d, "*.") }
+
+// WildcardBase is the domain a wildcard sits on: "example.com" for
+// "*.example.com". The wildcard matches exactly one label below it and never the
+// base itself.
+func WildcardBase(d string) string { return strings.TrimPrefix(d, "*.") }
+
+// HasWildcard reports whether any domain of the host is a wildcard.
+func (h *Host) HasWildcard() bool {
+	for _, d := range h.Domains {
+		if IsWildcard(d) {
+			return true
+		}
+	}
+	return false
+}
+
 func validateDomain(d string) *ValidationError {
 	if d == "" {
 		return invalid("domains", "a domain must not be empty")
 	}
-	if strings.HasPrefix(d, "*.") {
-		// Wildcards need the DNS challenge; they arrive with stage 4.
-		return invalid("domains", "wildcard domain %q is not supported yet", d)
+	if IsWildcard(d) {
+		// Only the syntax is checked here. That the host's resolver uses the DNS
+		// challenge is a fact about another table, checked by the store.
+		base := WildcardBase(d)
+		switch {
+		case strings.Contains(base, "*"):
+			return invalid("domains", "%q is not valid: a wildcard is a single leading label, as in *.example.com", d)
+		case !strings.Contains(base, ".") || !validHostname(base, false):
+			return invalid("domains", "%q is not a valid wildcard domain, which looks like *.example.com", d)
+		}
+		return nil
 	}
 	if !validHostname(d, false) {
 		return invalid("domains", "%q is not a valid domain name", d)

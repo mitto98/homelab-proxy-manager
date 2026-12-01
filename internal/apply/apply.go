@@ -213,8 +213,14 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		if err != nil {
 			return err
 		}
+		// The provider name only; the credentials go to traefik.env below. This
+		// read cannot fail on an unreadable secret.key, unlike GetDNS.
+		dnsProvider, err := tx.DNSProvider(ctx)
+		if err != nil {
+			return fmt.Errorf("read DNS provider: %w", err)
+		}
 		m := render.Build(render.Input{
-			Settings: settings, Hosts: hosts, Resolvers: resolvers,
+			Settings: settings, Hosts: hosts, Resolvers: resolvers, DNSProvider: dnsProvider,
 			DynamicDir: a.dynDir, ACMEStorage: a.acmeP,
 			Certificates: certs, AccessLists: accessLists, CertsDir: a.certsDir,
 		})

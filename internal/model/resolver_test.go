@@ -20,6 +20,11 @@ func TestResolverValidate(t *testing.T) {
 	if err := tls.Validate(); err != nil {
 		t.Errorf("tls challenge rejected: %v", err)
 	}
+	dns := goodResolver()
+	dns.Challenge = ChallengeDNS
+	if err := dns.Validate(); err != nil {
+		t.Errorf("dns challenge rejected (the store checks the provider): %v", err)
+	}
 
 	cases := []struct {
 		name      string
@@ -34,7 +39,6 @@ func TestResolverValidate(t *testing.T) {
 		{"display name form", func(r *Resolver) { r.Email = "Admin <admin@example.com>" }, "email", "not a valid"},
 		{"two addresses", func(r *Resolver) { r.Email = "a@example.com, b@example.com" }, "email", "not a valid"},
 		{"long email", func(r *Resolver) { r.Email = strings.Repeat("a", 250) + "@example.com" }, "email", "at most 254"},
-		{"dns not yet", func(r *Resolver) { r.Challenge = "dns" }, "challenge", "not supported yet"},
 		{"unknown challenge", func(r *Resolver) { r.Challenge = "ftp" }, "challenge", "must be"},
 		{"empty challenge", func(r *Resolver) { r.Challenge = "" }, "challenge", "must be"},
 	}

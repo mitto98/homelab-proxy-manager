@@ -87,24 +87,58 @@ func (s *Store) migrate(ctx context.Context, fsys fs.FS) error {
 		if err != nil {
 			return err
 		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, string(body)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("apply migration %s: %w", name, err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations (version) VALUES (?)`, version); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
+		if err := s.applyMigration(ctx, name, version, string(body)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ForeignKeysOffDirective, as the first line of a migration, makes the runner
+// switch foreign key enforcement off around it. SQLite can only widen a CHECK or
+// change a column by rebuilding the table (create, copy, drop, rename), and
+// dropping a table that other tables reference breaks them while enforcement is
+// on (the implicit DELETE also runs ON DELETE actions). PRAGMA foreign_keys
+// cannot change inside a transaction, which is why the runner does it, and it
+// verifies the result with foreign_key_check before committing, as SQLite's
+// documented procedure says.
+const ForeignKeysOffDirective = "-- hpm:foreign-keys-off"
+
+func (s *Store) applyMigration(ctx context.Context, name string, version int, body string) (err error) {
+	if strings.HasPrefix(body, ForeignKeysOffDirective) {
+		if _, err := s.db.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return err
+		}
+		defer func() {
+			if _, e := s.db.ExecContext(ctx, `PRAGMA foreign_keys = ON`); e != nil && err == nil {
+				err = e
+			}
+		}()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // a no-op after Commit
+	if _, err := tx.ExecContext(ctx, body); err != nil {
+		return fmt.Errorf("apply migration %s: %w", name, err)
+	}
+	if strings.HasPrefix(body, ForeignKeysOffDirective) {
+		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+		if err != nil {
+			return err
+		}
+		broken := rows.Next()
+		rows.Close()
+		if broken {
+			return fmt.Errorf("apply migration %s: it leaves foreign key violations", name)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO schema_migrations (version) VALUES (?)`, version); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Errors returned by the store.

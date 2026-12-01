@@ -30,11 +30,63 @@ func (e *ResolverInUseError) Error() string {
 
 func (e *ResolverInUseError) Is(target error) bool { return target == ErrConflict }
 
+// ResolverChallengeLockedError reports that a resolver's challenge cannot change
+// because hosts with wildcard domains use it, and only the DNS challenge can
+// prove a wildcard. Domains lists the wildcard domains. It matches ErrConflict.
+type ResolverChallengeLockedError struct{ Domains []string }
+
+func (e *ResolverChallengeLockedError) Error() string {
+	return "the challenge cannot change: hosts with wildcard domains use this resolver (" + strings.Join(e.Domains, ", ") + ")"
+}
+
+func (e *ResolverChallengeLockedError) Is(target error) bool { return target == ErrConflict }
+
+// checkDNSChallenge refuses the dns challenge while no DNS provider is set in
+// settings: the static config could not name one, and Traefik would not start
+// (docs/architecture.md 7.4). The error is a *model.ValidationError on challenge.
+func (t *Tx) checkDNSChallenge(ctx context.Context, r model.Resolver) error {
+	if r.Challenge != model.ChallengeDNS {
+		return nil
+	}
+	provider, err := t.DNSProvider(ctx)
+	if err != nil {
+		return err
+	}
+	if provider == "" {
+		return &model.ValidationError{Field: "challenge", Message: "the DNS challenge needs a DNS provider: set one up in the DNS settings first"}
+	}
+	return nil
+}
+
+// wildcardHostsUsingResolver returns the wildcard domains of the hosts that
+// reference the resolver, in host order.
+func (t *Tx) wildcardHostsUsingResolver(ctx context.Context, id int64) ([]string, error) {
+	rows, err := t.q.QueryContext(ctx,
+		`SELECT d.domain FROM host_domains d JOIN hosts h ON h.id = d.host_id
+		  WHERE h.acme_resolver_id = ? AND d.domain LIKE '*.%' ORDER BY d.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
 const resolverColumns = `id, name, email, challenge, use_staging, created_at, updated_at`
 
 // CreateResolver stores a new resolver and returns it as stored. It returns a
 // *ResolverNameTakenError if the name is taken (ignoring case).
 func (t *Tx) CreateResolver(ctx context.Context, r model.Resolver) (model.Resolver, error) {
+	if err := t.checkDNSChallenge(ctx, r); err != nil {
+		return model.Resolver{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO acme_resolvers (name, email, challenge, use_staging) VALUES (?, ?, ?, ?)`,
 		r.Name, r.Email, r.Challenge, r.UseStaging)
@@ -51,6 +103,20 @@ func (t *Tx) CreateResolver(ctx context.Context, r model.Resolver) (model.Resolv
 // UpdateResolver replaces a resolver's fields. It returns ErrNotFound if it
 // does not exist and a *ResolverNameTakenError if another one has the name.
 func (t *Tx) UpdateResolver(ctx context.Context, r model.Resolver) (model.Resolver, error) {
+	if err := t.checkDNSChallenge(ctx, r); err != nil {
+		return model.Resolver{}, err
+	}
+	if r.Challenge != model.ChallengeDNS {
+		// Wildcard hosts exist only on a DNS resolver; moving it to another
+		// challenge would leave them unable to get a certificate.
+		domains, err := t.wildcardHostsUsingResolver(ctx, r.ID)
+		if err != nil {
+			return model.Resolver{}, err
+		}
+		if len(domains) > 0 {
+			return model.Resolver{}, &ResolverChallengeLockedError{Domains: domains}
+		}
+	}
 	res, err := t.q.ExecContext(ctx,
 		`UPDATE acme_resolvers SET name = ?, email = ?, challenge = ?, use_staging = ?,
 		        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')

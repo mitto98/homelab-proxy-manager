@@ -347,6 +347,20 @@ does with invalid files, the API with the dashboard off, and the `@file` names.
   the release's `traefik_v<version>_checksums.txt`, and compare with a second
   download) in one pull request, together with the Docker image tag.
 
+### Wildcard hosts (slice 4.5)
+
+`internal/api/wildcard_traefik_test.go` creates a DNS provider (Cloudflare with a
+fake token), a `dns` resolver and wildcard hosts through the API, starts Traefik on
+the generated `traefik.yml` with the credentials from the generated `traefik.env`
+(`traefiktest.WithEnv`) and reads the loaded router back from `/api/http/routers`.
+It proves the configuration is accepted, not that a certificate is issued
+(that is slice 4.6). The CA is pointed at a closed local port so the test never
+reaches Let's Encrypt; Traefik logs "Unable to obtain ACME certificate" lines, which
+are expected, and whose `domains=` field shows exactly what it would order. The
+Panel-side rules are in `internal/store/wildcard_test.go` and
+`internal/api/wildcard_test.go`, the shapes in `internal/render/wildcard_test.go`
+with golden files `dynamic-wildcard-*` and `static-dns-resolver`.
+
 ### Real ACME issuance with Pebble
 
 `internal/api/acme_pebble_test.go` (`TestPebbleHTTP01`, `TestPebbleTLSALPN01`)
@@ -376,6 +390,18 @@ through Traefik to an upstream and waits for the Panel to call the host `active`
   failure (CI sets it). Run just these with `go test -run Pebble ./internal/api/`.
 - Not tested: renewal. It needs a Pebble profile with a short lifetime and a
   Traefik restart (`docs/research/pebble-acme-ci.md`, section 5).
+
+## Migrations
+
+Numbered files in `migrations/`, applied in order, each in one transaction, and
+recorded in `schema_migrations`. Check the highest number on the shared branch
+before choosing one. A migration that rebuilds a table other tables reference
+(SQLite cannot alter a `CHECK` or a column in place) starts with the line
+`-- hpm:foreign-keys-off`: the runner then switches foreign keys off around the
+file and runs `PRAGMA foreign_key_check` before committing (see
+`0009_resolver_dns_challenge.sql` and `store.ForeignKeysOffDirective`). Without
+it the drop fails or fires `ON DELETE` actions. Test such a migration on a
+database filled by the earlier ones, as `internal/store/migrate_dns_test.go` does.
 
 ## Secrets encryption
 

@@ -893,3 +893,27 @@ without `--force-confold` over an edited env file with a changed default fails o
 non-interactive stdin; the test does not repeat that failure, it only asserts that the new
 default really differs between the two versions (otherwise both formats keep the file
 trivially).
+
+## User documentation (slice 7.6)
+
+The README and `docs/user/` are for people who run the Panel; `docs/architecture.md`
+and this file are for people who change it. Keep them apart: put install, operating
+and troubleshooting text in `docs/user/`, and design reasons here or in the architecture.
+`docs/verifying-releases.md` is user documentation too (it predates the `user/` folder
+and the release workflow and scripts refer to it by that path).
+
+`scripts/check-docs.sh` is the cheap check (bash and python3, no network, no Docker):
+every relative link and `#fragment` in the README and the user docs resolves, and the
+facts the docs repeat equal their source: the Traefik version and its two sha256 values
+(`internal/traefiktest/pin.go`), the image name and ports (compose example, Dockerfile),
+the default paths and the three settings (`packaging/linux/`), the `HPM_*` variables
+(they must exist in code or packaging), the subcommands (the usage text of
+`cmd/homelab-proxy-manager/cli.go`) and the rpm and dpkg flags (the install test). It does
+not run the commands; the package matrix (7.4) and the image smoke test (2.8) do that for
+the install paths. `scripts/check-docs_test.sh` breaks a copy of the docs in eight ways and
+requires the check to notice each. **No CI job runs either script yet**: slice 7.6 did not touch the
+workflow files. The job to add to `ci.yml` is two steps after the checkout,
+`scripts/check-docs.sh` and `scripts/check-docs_test.sh`, on `ubuntu-24.04` (bash,
+python3 and git are preinstalled there).
+When you change a documented value (a path, a port, a flag, the pinned Traefik), run
+`scripts/check-docs.sh` and update the docs in the same change.

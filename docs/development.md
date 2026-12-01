@@ -705,3 +705,57 @@ arm64; `flow.sh` against a Panel and a real Traefik; `smoke.sh`'s control flow
 against a fake `docker`; every pinned digest and sha256 against the registry and
 the release. The CI job in `pending-workflows/2.8.jobs.yml` is what builds and
 tests the real image.
+
+## The release pipeline (slice 7.2)
+
+A `vX.Y.Z` tag (or `vX.Y.Z-rc.1`, any suffix) builds a release. **None of the
+workflow files below has run on GitHub yet**: they sit in `pending-workflows/`
+until the maintainer moves them to `.github/workflows/` (`release.yml` as it is;
+the job in `7.2.jobs.yml` into `ci.yml`). The first tag is therefore also the
+first run of `packaging/Dockerfile` on GitHub; try a throwaway prerelease tag
+such as `v0.0.1-rc.1` first (it moves no floating image tag).
+
+| Path | What it is |
+|---|---|
+| `.goreleaser.yaml` | Binaries, archives, `checksums.txt`, prerelease handling |
+| `pending-workflows/release.yml` | The tag workflow: job `release` (GoReleaser) and job `docker` (buildx, push to GHCR) |
+| `pending-workflows/7.2.jobs.yml` | Job `release-snapshot` for `ci.yml`: the same build on every pull request, nothing published |
+| `scripts/release-tags.sh`, `release-tags_test.sh` | Which image tags a release tag gets, and its test |
+| `scripts/check-release-dist.sh` | Checks a snapshot's `dist/` (both archives, checksums, version stamped, clean work tree) |
+
+**GoReleaser** is pinned to v2.20.3 (`goreleaser-action` `version:`). It builds
+`CGO_ENABLED=0 -trimpath` linux amd64 and arm64 binaries from `./cmd/homelab-proxy-manager`,
+tar.gz archives and `checksums.txt`, and sets `internal/version.Version` to the tag
+without its `v` (`-X .../internal/version.Version={{ .Version }}`). `release.prerelease: auto`
+makes a tag with a suffix a GitHub prerelease. The frontend is built once in
+`before.hooks` (`npm ci` and `npm run build` in `web/`); `web/dist` is ignored
+except `placeholder.txt` (see "`web/dist` and the placeholder"), so the work tree
+stays clean, which GoReleaser would not notice but `check-release-dist.sh` does,
+including a later `.gitignore` rule that would ignore the placeholder.
+
+**The image** is built with `docker buildx` (`docker/build-push-action`), not with
+GoReleaser's `dockers_v2`: that expects prebuilt binaries in its build context, and
+our Dockerfile compiles the Panel itself in its own stages. The job repeats the build
+and smoke-test steps of the `docker` job in `ci.yml`, then logs in to GHCR with
+`GITHUB_TOKEN` and pushes `linux/amd64,linux/arm64` (QEMU for the arm64 stages that
+run commands). Tags come from `scripts/release-tags.sh`: `X.Y.Z` always, `X.Y` and
+`latest` only when the tag has no suffix, so `v1.2.3-rc.1` never moves them; the
+script refuses anything that is not `vX.Y.Z[-suffix]`.
+
+**Try it locally** (needs Go 1.27.4 for `go install`, or download the release binary):
+
+```bash
+go install github.com/goreleaser/goreleaser/v2@v2.20.3
+goreleaser release --snapshot --clean --skip=publish,sign
+scripts/check-release-dist.sh
+scripts/release-tags_test.sh
+```
+
+A snapshot version looks like `0.0.0-SNAPSHOT-<sha>` without a tag. To see a real
+version, create a local tag, run `goreleaser release --clean --skip=publish,sign,validate`
+and delete the tag again.
+
+**Not in this slice:** `.deb` and `.rpm` packages (nfpm), systemd units and the cosign
+signature of `checksums.txt`. The workflow already grants `id-token: write` for the
+signing step to come, and the snapshot command passes `--skip=sign` so it keeps working
+once a `signs:` block exists.

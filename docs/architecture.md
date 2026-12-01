@@ -400,9 +400,9 @@ The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and tal
 
 **Naming.** Binary, packages, system user, `/etc/homelab-proxy-manager/` and `/var/lib/homelab-proxy-manager/` all use `homelab-proxy-manager`.
 
-**Pipeline.** GoReleaser on GitHub Actions for each `vX.Y.Z` tag builds linux amd64 and arm64 binaries, nfpm `.deb` and `.rpm` packages and the multi-arch Docker image. The version is embedded in the binary from the tag.
+**Pipeline.** GoReleaser on GitHub Actions for each `vX.Y.Z` tag builds linux amd64 and arm64 binaries, nfpm `.deb` and `.rpm` packages and the multi-arch Docker image. The version is embedded in the binary from the tag. The Docker image is built with `docker buildx` from `packaging/Dockerfile` (not with GoReleaser's `dockers_v2`, which expects prebuilt binaries) and pushed to GHCR in a second job of the same workflow. A snapshot build (`goreleaser release --snapshot --skip=publish,sign`) runs on every pull request.
 
-**Distribution in v1.** Packages are GitHub Release assets with a signed checksums file. The Docker image goes to GitHub Container Registry with tags `latest`, `X.Y.Z` and `X.Y`. Hosted package repositories are deferred.
+**Distribution in v1.** Packages are GitHub Release assets with a signed checksums file. The Docker image goes to GitHub Container Registry with the tag `X.Y.Z`, plus `X.Y` and `latest` for tags without a prerelease suffix (`vX.Y.Z-rc.N` moves neither). Hosted package repositories are deferred.
 
 **Targets.** Debian 12+, Ubuntu 22.04+, Fedora (current) and RHEL-family 9+, all with systemd, on amd64 and arm64.
 

@@ -1,0 +1,145 @@
+# PENDING: move this file to .github/workflows/release.yml (slice [7.2]).
+# The session that wrote it cannot push under .github/workflows/, and THIS
+# WORKFLOW HAS NEVER RUN ON GITHUB. Nothing in it has been executed as a workflow:
+# only the pieces were run locally (GoReleaser v2.20.3 snapshot and tagged builds,
+# scripts/release-tags_test.sh). The Docker image has never been built anywhere
+# (no Docker daemon in the authoring sandbox), and the `docker` job of ci.yml
+# (slice [2.8]) has not run either, so the first tag is also the first proof that
+# packaging/Dockerfile builds. Try it with a throwaway tag such as v0.0.1-rc.1 (a
+# prerelease: it moves no floating image tag) before the first real release.
+#
+# For every vX.Y.Z or vX.Y.Z-suffix tag:
+#   release  GoReleaser builds the linux amd64 + arm64 binaries, tar.gz archives and
+#            checksums.txt and publishes them as a GitHub Release (prerelease for
+#            tags with a suffix).
+#   docker   builds packaging/Dockerfile for amd64 + arm64 with docker buildx
+#            (the same steps as the `docker` job in ci.yml), smoke-tests the amd64
+#            image, then pushes it to GHCR. Tags: X.Y.Z always; X.Y and latest
+#            only for tags without a suffix (scripts/release-tags.sh).
+# The two jobs do not depend on each other, so either can be re-run alone.
+#
+# The snapshot build that runs on pull requests is the `release-snapshot` job in
+# pending-workflows/7.2.jobs.yml (for ci.yml).
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+# contents: write  create the GitHub Release and upload its assets
+# packages: write  push the image to GHCR with GITHUB_TOKEN
+# id-token: write  the OIDC token for keyless signing of checksums.txt (a later slice)
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+# A release is never cancelled half way: a second tag waits for the first.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release (GoReleaser)
+    # Pinned: ubuntu-latest is moving to Ubuntu 26.04 in November 2026.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GoReleaser reads the tag, the previous tag (changelog) and the commit
+          # date from the history.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The frontend is built once, in .goreleaser.yaml's before.hooks.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker:
+    name: docker image (build, smoke test, push to GHCR)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Refuses a tag that is not vX.Y.Z[-suffix] before anything is built, and
+      # decides the tags in one place that has its own test.
+      - name: Work out the image name and tags
+        id: meta
+        run: |
+          set -eu
+          scripts/release-tags_test.sh
+          # GHCR names must be lowercase; the repository owner may not be.
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "version=${GITHUB_REF_NAME#v}"
+            echo "tags<<EOF"
+            scripts/release-tags.sh "$GITHUB_REF_NAME" "$image"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # 1. Same build and smoke test as the `docker` job of ci.yml, so a broken
+      #    image is never pushed.
+      - name: Build the image (linux/amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packaging/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: homelab-proxy-manager:smoke
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=docker-amd64
+          cache-to: type=gha,scope=docker-amd64,mode=max
+
+      - name: Smoke test (amd64)
+        run: packaging/test/smoke.sh homelab-proxy-manager:smoke
+
+      # 2. Multi-arch build and push. The arm64 stages that run commands do so
+      #    under QEMU; the Go and frontend stages run natively on the runner.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the multi-arch image (linux/amd64, linux/arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packaging/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=docker-multiarch
+          cache-to: type=gha,scope=docker-multiarch,mode=max

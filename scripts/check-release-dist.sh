@@ -40,7 +40,7 @@ esac
 # A tracked file stays tracked even when a later .gitignore rule matches it, so
 # the status check alone would not notice a rule that defeats the "!placeholder"
 # line; ask git directly: the placeholder must not be ignored, build output must be.
-if git check-ignore -q web/dist/placeholder.txt; then fail "a .gitignore rule ignores web/dist/placeholder.txt"; fi
+if git check-ignore -q --no-index web/dist/placeholder.txt; then fail "a .gitignore rule ignores web/dist/placeholder.txt"; fi
 git check-ignore -q web/dist/index.html || fail "web/dist/index.html is not ignored, build output would be committed"
 [ -z "$(git status --porcelain)" ] || { git status --short >&2; fail "the build left the work tree dirty"; }
 [ -f web/dist/placeholder.txt ] || fail "web/dist/placeholder.txt is gone"

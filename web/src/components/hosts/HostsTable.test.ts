@@ -154,8 +154,10 @@ describe('HostsTable', () => {
       host({ id: 1 }),
       host({ id: 2, domains: ['b.example.com'], acmeResolverId: 1 }),
       host({ id: 3, domains: ['c.example.com'], acmeResolverId: 1, forceHttps: true }),
+      host({ id: 4, domains: ['d.example.com'], customCertificateId: 2 }),
     ])
-    const [plain, tls, forced] = w.findAll('tbody tr')
+    const [plain, tls, forced, custom] = w.findAll('tbody tr')
+    expect(custom!.get('[data-testid=tls-indicator]').text()).toBe('TLS')
     expect(plain!.find('[data-testid=tls-indicator]').exists()).toBe(false)
     expect(tls!.get('[data-testid=tls-indicator]').text()).toBe('TLS')
     expect(tls!.get('[data-testid=tls-indicator]').attributes('title')).toBe(

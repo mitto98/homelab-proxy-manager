@@ -19,10 +19,12 @@ export const hostFormSchema = z.object({
     .max(65535, 'The port must be between 1 and 65535'),
   upstreamSkipTlsVerify: z.boolean(),
   enabled: z.boolean(),
-  // The certificate: an ACME resolver id, or null for plain HTTP. The options
+  // The certificate: an ACME resolver id or a custom certificate id (at most one),
+  // or neither for plain HTTP. The options
   // below only mean something with a certificate; the form keeps them off
   // without one and the server refuses them (see internal/model/host.go).
   acmeResolverId: z.number().int().nullable(),
+  customCertificateId: z.number().int().nullable(),
   forceHttps: z.boolean(),
   hstsEnabled: z.boolean(),
   hstsIncludeSubdomains: z.boolean(),
@@ -39,6 +41,7 @@ export const hostFormFields = [
   'upstreamSkipTlsVerify',
   'enabled',
   'acmeResolverId',
+  'customCertificateId',
   'forceHttps',
   'hstsEnabled',
   'hstsIncludeSubdomains',
@@ -54,6 +57,7 @@ export const newHostValues: HostFormValues = {
   upstreamSkipTlsVerify: false,
   enabled: true,
   acmeResolverId: null,
+  customCertificateId: null,
   forceHttps: false,
   hstsEnabled: false,
   hstsIncludeSubdomains: false,
@@ -69,6 +73,7 @@ export function hostToFormValues(host: Host | null): HostFormValues {
     upstreamSkipTlsVerify: host.upstreamSkipTlsVerify,
     enabled: host.enabled,
     acmeResolverId: host.acmeResolverId,
+    customCertificateId: host.customCertificateId,
     forceHttps: host.forceHttps,
     hstsEnabled: host.hstsEnabled,
     hstsIncludeSubdomains: host.hstsIncludeSubdomains,
@@ -76,7 +81,7 @@ export function hostToFormValues(host: Host | null): HostFormValues {
 }
 
 export function formValuesToInput(v: HostFormValues): HostInput {
-  const hasCertificate = v.acmeResolverId !== null
+  const hasCertificate = v.acmeResolverId !== null || v.customCertificateId !== null
   return {
     domains: v.domains,
     upstreamScheme: v.upstreamScheme,
@@ -86,6 +91,7 @@ export function formValuesToInput(v: HostFormValues): HostInput {
     upstreamSkipTlsVerify: v.upstreamScheme === 'https' && v.upstreamSkipTlsVerify,
     enabled: v.enabled,
     acmeResolverId: v.acmeResolverId,
+    customCertificateId: v.customCertificateId,
     // Never send an option the certificate does not allow, even if the form
     // somehow held one: the server would answer 400 for something the user
     // cannot see.

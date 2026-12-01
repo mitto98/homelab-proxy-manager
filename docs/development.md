@@ -215,6 +215,31 @@ custom certificates); this one has Resolvers, `components/certificates/Resolvers
   navigating to another page. Host mutations do not touch it. Slice 6.4 replaces
   the banner with toasts; callers only use `show`, `dismiss` and `traefikRestarted`.
 
+### The Custom certificates tab
+
+The Certificates page has a Custom tab (`components/certificates/CustomTab.vue`): a table
+with an expiry badge (`ExpiryBadge.vue`, thresholds in `certificates/schema.ts`), and
+`CertificateSheet.vue` / `CertificateForm.vue` (same sheet pattern as resolvers) with two
+textareas, certificate and private key, pasted as PEM. On an existing certificate the key
+field starts empty and an empty key is not sent, so the stored key stays. Server errors
+show on the field they name; a `409` lists the hosts' domains (`ApiError.domains`).
+`certificates/queries.ts` holds the query (`['custom-certificates']`) and mutations, which
+also refetch the hosts. The host SSL section has one `Certificate` select with two
+optgroups, ACME resolvers (`acme:<id>`) and Custom certificates (`custom:<id>`).
+The e2e spec `06-custom-certificates.spec.ts` needs the `openssl` CLI to make certificates.
+
+### Custom certificates on the backend
+
+- Parsing and coverage rules: `internal/model/certificate.go`. Storage (the store encrypts
+  the key with the `secrets.Cipher` passed to `store.Open(..., store.WithCipher(c))`; a
+  store without one refuses with `ErrNoCipher`): `internal/store/certificates.go`. The
+  files: `internal/apply` writes `certs/<id>-<8 hex of sha256>.pem` (0600, directory 0700)
+  before `panel.yml` and deletes unreferenced ones after it. `certs/` is a sibling of
+  `dynamic/`, so the stray-file warning never sees it.
+- Tests generate certificates with `internal/testcert` (self-signed, chains, expired,
+  no-SAN). `internal/api/certificates_traefik_test.go` serves an uploaded chain from a real
+  Traefik, replaces it and checks the served serial.
+
 ### Traefik status in tests
 
 `internal/traefik` unit tests use handcrafted API responses; `internal/api/status_test.go`
@@ -260,7 +285,8 @@ and cleans up after itself;
 `06-status.spec.ts` checks host status and the system banner (see "Host status in the UI");
 `05-users.spec.ts` creates a viewer through the UI, signs in as them (no Users
 entry, `403` on `GET /api/users`), changes their own password, then as admin
-promotes and deletes them and meets the last-admin `409`s. Add a spec with the next number prefix.
+promotes and deletes them and meets the last-admin `409`s.
+`06-custom-certificates.spec.ts` uploads a certificate (a non-matching key is refused), uses it from a host (an uncovered domain is refused), meets the in-use and narrowing `409`s and cleans up. Add a spec with the next number prefix.
 
 - Browser: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium
   (default `/opt/pw-browsers/chromium` when that exists). Otherwise install one

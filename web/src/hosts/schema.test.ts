@@ -16,6 +16,7 @@ const valid: HostFormValues = {
   upstreamSkipTlsVerify: false,
   enabled: true,
   acmeResolverId: null,
+  customCertificateId: null,
   forceHttps: false,
   hstsEnabled: false,
   hstsIncludeSubdomains: false,

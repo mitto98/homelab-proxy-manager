@@ -4,7 +4,9 @@ import { useForm } from 'vee-validate'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { challengeLabel } from '@/acme/schema'
+import { expiryOf } from '@/certificates/schema'
 import { useResolversQuery } from '@/acme/queries'
+import { useCertificatesQuery } from '@/certificates/queries'
 import { ApiError, type Host } from '@/api/client'
 import type { StatusView } from '@/hosts/status'
 import StatusBox from '@/components/hosts/StatusBox.vue'
@@ -23,7 +25,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
+} from '@/components/ui/native-select'
 import { SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { useCreateHost, useDeleteHost, useUpdateHost } from '@/hosts/queries'
@@ -68,15 +74,38 @@ const dirty = computed(() => meta.value.dirty)
 // there shows up here.
 const resolversQuery = useResolversQuery()
 const resolvers = computed(() => resolversQuery.data.value ?? [])
-const noResolvers = computed(() => resolversQuery.isSuccess.value && resolvers.value.length === 0)
-const summary = computed(() => describeHost(values, resolvers.value))
-const hasCertificate = computed(() => values.acmeResolverId != null)
+const certificatesQuery = useCertificatesQuery()
+const certificates = computed(() => certificatesQuery.data.value ?? [])
+const noCertificateSources = computed(
+  () =>
+    resolversQuery.isSuccess.value &&
+    certificatesQuery.isSuccess.value &&
+    resolvers.value.length === 0 &&
+    certificates.value.length === 0,
+)
+const summary = computed(() => describeHost(values, resolvers.value, certificates.value))
+const hasCertificate = computed(
+  () => values.acmeResolverId != null || values.customCertificateId != null,
+)
+// The one select holds both kinds: "acme:<id>" and "custom:<id>", or '' for none.
+const certificateChoice = computed(() => {
+  if (values.acmeResolverId != null) return `acme:${values.acmeResolverId}`
+  if (values.customCertificateId != null) return `custom:${values.customCertificateId}`
+  return ''
+})
+const unlistedCertificateId = computed(() => {
+  const id = values.customCertificateId
+  return id != null && !certificates.value.some((c) => c.id === id) ? id : null
+})
 // A host may refer to a resolver the list does not (yet) contain, for example
 // while it loads; keep the select showing it instead of silently showing "None".
 const unlistedResolverId = computed(() => {
   const id = values.acmeResolverId
   return id != null && !resolvers.value.some((r) => r.id === id) ? id : null
 })
+function certificateLabel(c: { name: string; domains: string[]; notAfter: string }) {
+  return `${c.name} (${c.domains.join(', ')}, ${expiryOf(c.notAfter).label})`
+}
 function resolverLabel(r: { name: string; challenge: 'http' | 'tls'; useStaging: boolean }) {
   return `${r.name} (${challengeLabel(r.challenge)}${r.useStaging ? ', staging' : ''})`
 }
@@ -122,9 +151,11 @@ function setScheme(value: unknown) {
   if (value === 'http') setFieldValue('upstreamSkipTlsVerify', false)
 }
 
-function setResolver(value: unknown) {
-  const id = value === '' || value == null ? null : Number(value)
-  setFieldValue('acmeResolverId', id)
+function setCertificate(value: unknown) {
+  const [kind, rest] = String(value ?? '').split(':')
+  const id = rest === undefined ? null : Number(rest)
+  setFieldValue('acmeResolverId', kind === 'acme' ? id : null)
+  setFieldValue('customCertificateId', kind === 'custom' ? id : null)
   // Without a certificate there is no HTTPS to force or pin.
   if (id === null) {
     setFieldValue('forceHttps', false)
@@ -237,36 +268,69 @@ defineExpose({ dirty })
 
       <FormSection
         title="SSL"
-        description="Serve this host over HTTPS with a certificate that is issued and renewed automatically."
+        description="Serve this host over HTTPS with a certificate that is issued and renewed automatically, or one you uploaded."
       >
-        <FormField v-slot="{ value }" name="acmeResolverId">
+        <FormField name="acmeResolverId">
           <FormItem>
             <FormLabel>Certificate</FormLabel>
             <FormControl>
               <NativeSelect
-                :model-value="value == null ? '' : String(value)"
+                :model-value="certificateChoice"
                 class="w-full"
-                @update:model-value="setResolver"
+                @update:model-value="setCertificate"
               >
                 <NativeSelectOption value="">None</NativeSelectOption>
-                <NativeSelectOption v-for="r in resolvers" :key="r.id" :value="String(r.id)">
-                  {{ resolverLabel(r) }}
-                </NativeSelectOption>
-                <NativeSelectOption
-                  v-if="unlistedResolverId !== null"
-                  :value="String(unlistedResolverId)"
+                <NativeSelectOptGroup
+                  v-if="resolvers.length > 0 || unlistedResolverId !== null"
+                  label="ACME resolvers"
                 >
-                  Resolver {{ unlistedResolverId }}
-                </NativeSelectOption>
+                  <NativeSelectOption v-for="r in resolvers" :key="r.id" :value="`acme:${r.id}`">
+                    {{ resolverLabel(r) }}
+                  </NativeSelectOption>
+                  <NativeSelectOption
+                    v-if="unlistedResolverId !== null"
+                    :value="`acme:${unlistedResolverId}`"
+                  >
+                    Resolver {{ unlistedResolverId }}
+                  </NativeSelectOption>
+                </NativeSelectOptGroup>
+                <NativeSelectOptGroup
+                  v-if="certificates.length > 0 || unlistedCertificateId !== null"
+                  label="Custom certificates"
+                >
+                  <NativeSelectOption
+                    v-for="c in certificates"
+                    :key="c.id"
+                    :value="`custom:${c.id}`"
+                  >
+                    {{ certificateLabel(c) }}
+                  </NativeSelectOption>
+                  <NativeSelectOption
+                    v-if="unlistedCertificateId !== null"
+                    :value="`custom:${unlistedCertificateId}`"
+                  >
+                    Certificate {{ unlistedCertificateId }}
+                  </NativeSelectOption>
+                </NativeSelectOptGroup>
               </NativeSelect>
             </FormControl>
-            <p v-if="noResolvers" class="text-muted-foreground text-sm" data-testid="no-resolvers">
-              There is no ACME resolver yet.
+            <p
+              v-if="noCertificateSources"
+              class="text-muted-foreground text-sm"
+              data-testid="no-resolvers"
+            >
+              There is no ACME resolver or custom certificate yet.
               <RouterLink to="/certificates" class="text-foreground underline underline-offset-2">
                 Create one on the Certificates page
               </RouterLink>
               to serve this host over HTTPS.
             </p>
+            <FormMessage />
+          </FormItem>
+        </FormField>
+        <!-- A certificate error (uncovered domain) is about the select, not a second input. -->
+        <FormField name="customCertificateId">
+          <FormItem>
             <FormMessage />
           </FormItem>
         </FormField>

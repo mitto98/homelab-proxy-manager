@@ -14,6 +14,9 @@ export type SystemStatus = components['schemas']['SystemStatus']
 export type SystemWarning = components['schemas']['SystemWarning']
 export type AcmeResolver = components['schemas']['AcmeResolver']
 export type AcmeResolverInput = components['schemas']['AcmeResolverInput']
+export type CustomCertificate = components['schemas']['CustomCertificate']
+export type CustomCertificateCreate = components['schemas']['CustomCertificateCreate']
+export type CustomCertificateUpdate = components['schemas']['CustomCertificateUpdate']
 export type Settings = components['schemas']['Settings']
 export type SettingsInput = components['schemas']['SettingsInput']
 
@@ -137,6 +140,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       runApplied(client.PUT('/acme-resolvers/{id}', { params: { path: { id } }, body })),
     deleteResolver: (id: number) =>
       runApplied(client.DELETE('/acme-resolvers/{id}', { params: { path: { id } } })),
+    listCertificates: () => run(client.GET('/custom-certificates')),
+    createCertificate: (body: CustomCertificateCreate) =>
+      runApplied(client.POST('/custom-certificates', { body })),
+    updateCertificate: (id: number, body: CustomCertificateUpdate) =>
+      runApplied(client.PUT('/custom-certificates/{id}', { params: { path: { id } }, body })),
+    deleteCertificate: (id: number) =>
+      runApplied(client.DELETE('/custom-certificates/{id}', { params: { path: { id } } })),
     getSettings: () => run(client.GET('/settings')),
     updateSettings: (body: SettingsInput) => runApplied(client.PUT('/settings', { body })),
   }

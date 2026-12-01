@@ -277,3 +277,54 @@ describe('Defaults', () => {
     expect(wrapper.text()).toContain('"nope" is not a valid email address')
   })
 })
+
+describe('Custom tab', () => {
+  const cert = (over: object = {}) => ({
+    id: 1,
+    name: 'wildcard',
+    domains: ['*.example.com'],
+    certificatePem: 'PEM',
+    notAfter: new Date(Date.now() + 200 * 86_400_000).toISOString(),
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...over,
+  })
+  const routes = (certs: object[]) => ({
+    ...signedIn,
+    'GET /api/acme-resolvers': () => json(200, []),
+    'GET /api/settings': () => json(200, noDefaults),
+    'GET /api/custom-certificates': () => json(200, certs),
+  })
+  async function openTab(certs: object[]) {
+    mockApi(routes(certs))
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    const tab = wrapper.findAll('[role=tab]').find((t) => t.text() === 'Custom')!
+    expect(tab).toBeDefined()
+    await tab.trigger('mousedown')
+    await tab.trigger('click')
+    await settle()
+    return wrapper
+  }
+
+  it('lists certificates with their domains and an expiry badge for each state', async () => {
+    const wrapper = await openTab([
+      cert({ id: 1 }),
+      cert({ id: 2, name: 'soon', notAfter: new Date(Date.now() + 5 * 86_400_000).toISOString() }),
+      cert({ id: 3, name: 'old', notAfter: new Date(Date.now() - 86_400_000).toISOString() }),
+    ])
+    const rows = wrapper.findAll('[data-testid^=certificate-row-]')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]!.text()).toContain('*.example.com')
+    expect(rows[0]!.get('[data-testid=expiry-badge]').text()).toMatch(/^valid for \d+ days$/)
+    expect(rows[1]!.get('[data-testid=expiry-badge]').text()).toMatch(/^expires in \d+ days$/)
+    expect(rows[2]!.get('[data-testid=expiry-badge]').text()).toBe('expired')
+    expect(wrapper.text()).toContain('never renewed automatically')
+  })
+
+  it('shows the empty state and the add button', async () => {
+    const wrapper = await openTab([])
+    expect(wrapper.text()).toContain('No custom certificates yet')
+    expect(wrapper.text()).toContain('Add custom certificate')
+  })
+})

@@ -3,7 +3,7 @@ import { DOMWrapper, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import HostSheet from './HostSheet.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import type { AcmeResolver, Host } from '@/api/client'
+import type { AcmeResolver, CustomCertificate, Host } from '@/api/client'
 import { createQueryClient } from '@/query'
 import { json, mockApi as baseMockApi, settle } from '@/test/helpers'
 import { host } from '@/test/hosts'
@@ -32,15 +32,21 @@ const resolvers: AcmeResolver[] = [
 // The form always loads the resolver list; tests that are about something else
 // neither see that request in `calls` nor have to mock it.
 let resolverList = resolvers
+let certificateList: CustomCertificate[] = []
 const mockApi = (routes: Parameters<typeof baseMockApi>[0]) =>
   baseMockApi(
-    { 'GET /api/acme-resolvers': () => json(200, resolverList), ...routes },
     {
-      quiet: ['GET /api/acme-resolvers'],
+      'GET /api/acme-resolvers': () => json(200, resolverList),
+      'GET /api/custom-certificates': () => json(200, certificateList),
+      ...routes,
+    },
+    {
+      quiet: ['GET /api/acme-resolvers', 'GET /api/custom-certificates'],
     },
   )
 beforeEach(() => {
   resolverList = resolvers
+  certificateList = []
   mockApi({})
 })
 
@@ -315,6 +321,7 @@ describe('requests', () => {
       upstreamSkipTlsVerify: false,
       enabled: true,
       acmeResolverId: null,
+      customCertificateId: null,
       forceHttps: false,
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
@@ -339,6 +346,7 @@ describe('requests', () => {
       upstreamSkipTlsVerify: false,
       enabled: false,
       acmeResolverId: null,
+      customCertificateId: null,
       forceHttps: false,
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
@@ -599,11 +607,11 @@ describe('SSL section', () => {
     await open()
     expect([...certificate().options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
       ['', 'None'],
-      ['1', 'production (HTTP-01)'],
-      ['2', 'testing (TLS-ALPN-01, staging)'],
+      ['acme:1', 'production (HTTP-01)'],
+      ['acme:2', 'testing (TLS-ALPN-01, staging)'],
     ])
     expect(certificate().value).toBe('')
-    expect(text()).not.toContain('There is no ACME resolver yet')
+    expect(text()).not.toContain('There is no ACME resolver or custom certificate yet')
   })
 
   it('keeps the three options off and disabled until a certificate is chosen', async () => {
@@ -613,7 +621,7 @@ describe('SSL section', () => {
       expect(on(label), label).toBe(false)
     }
     expect(text()).toContain('Force HTTPS and HSTS need a certificate')
-    await pick('1')
+    await pick('acme:1')
     expect(disabled('Force HTTPS')).toBe(false)
     expect(disabled('HSTS')).toBe(false)
     // Subdomains also wait for HSTS.
@@ -633,7 +641,7 @@ describe('SSL section', () => {
         hstsIncludeSubdomains: true,
       }),
     )
-    expect(certificate().value).toBe('1')
+    expect(certificate().value).toBe('acme:1')
     expect(['Force HTTPS', 'HSTS', 'Include subdomains'].map(on)).toEqual([true, true, true])
     await pick('')
     expect(['Force HTTPS', 'HSTS', 'Include subdomains'].map(on)).toEqual([false, false, false])
@@ -652,7 +660,7 @@ describe('SSL section', () => {
     resolverList = []
     await open()
     const hint = dom('[data-testid=no-resolvers]')
-    expect(hint.text()).toContain('There is no ACME resolver yet')
+    expect(hint.text()).toContain('There is no ACME resolver or custom certificate yet')
     expect(hint.get('a').attributes('href')).toBe('/certificates')
     expect([...certificate().options].map((o) => o.value)).toEqual([''])
   })
@@ -660,7 +668,7 @@ describe('SSL section', () => {
   it('updates the summary live', async () => {
     await open(created)
     expect(summary()).not.toContain('certificate')
-    await pick('2')
+    await pick('acme:2')
     expect(summary()).toContain("A certificate is issued by testing (Let's Encrypt staging)")
     expect(summary()).toContain('Requests on HTTP are still forwarded')
     await byLabel('Force HTTPS').trigger('click')
@@ -677,7 +685,7 @@ describe('SSL section', () => {
   it('saves the certificate and options with the exact payload', async () => {
     const { calls } = mockApi({ 'PUT /api/hosts/7': () => json(200, created) })
     await open(created)
-    await pick('1')
+    await pick('acme:1')
     await byLabel('Force HTTPS').trigger('click')
     await byLabel('HSTS').trigger('click')
     await settle()
@@ -692,6 +700,7 @@ describe('SSL section', () => {
       upstreamSkipTlsVerify: false,
       enabled: true,
       acmeResolverId: 1,
+      customCertificateId: null,
       forceHttps: true,
       hstsEnabled: true,
       hstsIncludeSubdomains: false,
@@ -704,7 +713,7 @@ describe('SSL section', () => {
         json(400, { error: 'certificate resolver 1 does not exist', field: 'acmeResolverId' }),
     })
     await open(created)
-    await pick('1')
+    await pick('acme:1')
     await button('Save').trigger('click')
     await settle()
     const id = byLabel('Certificate').attributes('aria-describedby') ?? ''
@@ -719,6 +728,92 @@ describe('SSL section', () => {
   it('keeps a host whose resolver is not in the list selected', async () => {
     resolverList = []
     await open(host({ id: 7, acmeResolverId: 9 }))
-    expect(certificate().value).toBe('9')
+    expect(certificate().value).toBe('acme:9')
+  })
+
+  describe('custom certificates', () => {
+    const farFuture = new Date(Date.now() + 200 * 86_400_000).toISOString()
+    const wild: CustomCertificate = {
+      id: 5,
+      name: 'wildcard',
+      domains: ['*.example.com'],
+      certificatePem: 'PEM',
+      notAfter: farFuture,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }
+    beforeEach(() => {
+      certificateList = [wild]
+    })
+
+    it('lists them in their own group next to the resolvers', async () => {
+      await open()
+      const groups = [...document.body.querySelectorAll('optgroup')].map((g) => [
+        g.label,
+        [...g.querySelectorAll('option')].map((o) => o.value),
+      ])
+      expect(groups).toEqual([
+        ['ACME resolvers', ['acme:1', 'acme:2']],
+        ['Custom certificates', ['custom:5']],
+      ])
+      expect(certificate().selectedOptions[0]?.value).toBe('')
+    })
+
+    it('choosing one enables the options, clears the resolver and sends the exact payload', async () => {
+      const { calls } = mockApi({ 'PUT /api/hosts/7': () => json(200, created) })
+      await open(host({ ...created, acmeResolverId: 1 }))
+      await pick('custom:5')
+      expect(certificate().value).toBe('custom:5')
+      expect(disabled('Force HTTPS')).toBe(false)
+      expect(summary()).toContain('The uploaded certificate wildcard is served')
+      expect(summary()).toContain('not renewed automatically')
+      await byLabel('Force HTTPS').trigger('click')
+      await settle()
+      await button('Save').trigger('click')
+      await settle()
+      expect(calls[0]!.body).toMatchObject({
+        acmeResolverId: null,
+        customCertificateId: 5,
+        forceHttps: true,
+      })
+    })
+
+    it('switching to a resolver clears the custom certificate', async () => {
+      await open(host({ id: 7, customCertificateId: 5 }))
+      expect(certificate().value).toBe('custom:5')
+      await pick('acme:2')
+      expect(certificate().value).toBe('acme:2')
+    })
+
+    it('None clears the options of a custom certificate too', async () => {
+      await open(host({ id: 7, customCertificateId: 5, forceHttps: true }))
+      expect(on('Force HTTPS')).toBe(true)
+      await pick('')
+      expect(on('Force HTTPS')).toBe(false)
+      expect(disabled('Force HTTPS')).toBe(true)
+    })
+
+    it('shows an uncovered-domain 400 on the form and keeps it open', async () => {
+      mockApi({
+        'PUT /api/hosts/7': () =>
+          json(400, {
+            error:
+              'domain "other.org" is not covered by certificate "wildcard", which covers *.example.com',
+            field: 'customCertificateId',
+          }),
+      })
+      await open(created)
+      await pick('custom:5')
+      await button('Save').trigger('click')
+      await settle()
+      expect(text()).toContain('other.org" is not covered by certificate')
+      expect(wrapper.emitted('close')).toBeUndefined()
+    })
+
+    it('keeps a host whose certificate is not in the list selected', async () => {
+      certificateList = []
+      await open(host({ id: 7, customCertificateId: 9 }))
+      expect(certificate().value).toBe('custom:9')
+    })
   })
 })

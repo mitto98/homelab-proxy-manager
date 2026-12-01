@@ -25,7 +25,9 @@ test('serve a Proxy Host over HTTPS with force HTTPS and HSTS', async ({ page })
     'SSL',
     'What will happen',
   ])
-  await expect(hostSheet.getByTestId('no-resolvers')).toContainText('no ACME resolver yet')
+  await expect(hostSheet.getByTestId('no-resolvers')).toContainText(
+    'no ACME resolver or custom certificate yet',
+  )
   await expect(hostSheet.getByLabel('Force HTTPS')).toBeDisabled()
   await hostSheet.getByRole('link', { name: 'Create one on the Certificates page' }).click()
   await expect(page).toHaveURL(/\/certificates$/)

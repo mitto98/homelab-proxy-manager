@@ -46,7 +46,7 @@ const columns = columnHelper.columns([
       const [first, ...more] = row.original.domains
       return h('div', { class: 'flex items-center gap-2' }, [
         h('span', { class: 'font-medium' }, first),
-        row.original.acmeResolverId != null
+        row.original.acmeResolverId != null || row.original.customCertificateId != null
           ? h(
               Badge,
               {

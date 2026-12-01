@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import type { CustomCertificate } from '@/api/client'
+import { expiryDate } from '@/certificates/schema'
+import ExpiryBadge from '@/components/certificates/ExpiryBadge.vue'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+defineProps<{ certificates: CustomCertificate[] }>()
+const emit = defineEmits<{ add: []; edit: [certificate: CustomCertificate] }>()
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex items-center justify-between gap-4">
+      <p class="text-muted-foreground text-sm">
+        Certificates you upload are never renewed automatically: replace them before they expire.
+      </p>
+      <Button @click="emit('add')">Add custom certificate</Button>
+    </div>
+    <div class="overflow-hidden rounded-lg border">
+      <Table>
+        <TableHeader class="bg-muted/50">
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Domains</TableHead>
+            <TableHead>Expires</TableHead>
+            <TableHead><span class="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow v-for="c in certificates" :key="c.id" :data-testid="`certificate-row-${c.id}`">
+            <TableCell class="font-medium">{{ c.name }}</TableCell>
+            <TableCell>{{ c.domains.join(', ') }}</TableCell>
+            <TableCell>
+              <div class="flex items-center gap-2">
+                <span>{{ expiryDate(c.notAfter) }}</span>
+                <ExpiryBadge :not-after="c.notAfter" />
+              </div>
+            </TableCell>
+            <TableCell class="text-right">
+              <Button
+                variant="ghost"
+                size="sm"
+                :aria-label="`Edit ${c.name}`"
+                @click="emit('edit', c)"
+              >
+                Edit
+              </Button>
+            </TableCell>
+          </TableRow>
+          <TableRow v-if="certificates.length === 0">
+            <TableCell :colspan="4" class="text-muted-foreground h-24 text-center">
+              No custom certificates yet
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </div>
+  </div>
+</template>

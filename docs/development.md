@@ -217,6 +217,29 @@ to add or edit one.
   (`keepValuesOnUnmount`): the skip-TLS-verify switch is only rendered for
   `https`, and dropping its value would make the schema reject the host.
 
+### The Redirection Hosts page (slice 5.5)
+
+`src/pages/RedirectionHostsPage.vue` follows the Proxy Hosts page piece by
+piece: `components/redirects/RedirectionHostsTable.vue`, `RedirectionHostSheet.vue`
+(the discard prompt) and `RedirectionHostForm.vue` (Details, SSL, "What will
+happen", the unsaved-changes indicator), with `redirects/queries.ts`,
+`redirects/schema.ts` and `redirects/summary.ts` (`describeRedirect`). The
+contract has its own routes (`/redirection-hosts`) and schemas, so the Proxy Host
+types are untouched; the form's Zod schema only checks that the target starts with
+`http://` or `https://`, and the server's message for anything else shows on the
+field. Status comes from the shared `/hosts/status` poll. Two traps: a `//` inside
+an attribute value of a slotted element (the target placeholder) makes `vue-tsc`
+lose the slot's scope, so the placeholder writes the slashes as entities; and
+`describeRedirect` says "Visitors" where Proxy Hosts say "Requests".
+
+Backend: `internal/model/redirect.go` (target rules), `internal/render/redirect.go`
+(the `redirectRegex` middleware, `$` doubled, `${1}` for the path), the cycle check
+in `internal/store/hosts.go`. Tests: `render/redirect_test.go` and the
+`dynamic-redirect-*.golden.yml` files, `store/redirect_hosts_test.go`,
+`api/redirection_hosts_test.go`, and `api/redirection_traefik_test.go`, which
+creates hosts through the API and asserts status and `Location` from a real
+Traefik. The upstream probe skips Redirection Hosts (there is nothing to dial).
+
 ### Host status in the UI
 
 - **Polling.** `status/queries.ts` has `useHostStatusesQuery` (`GET /hosts/status`, only while the

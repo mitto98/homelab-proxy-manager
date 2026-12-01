@@ -98,10 +98,12 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	// An id of the other kind is unknown, before any other check can answer
 	// something about it (a domain conflict, say).
-	if cur, err := t.GetHost(ctx, h.ID); err != nil {
-		return model.Host{}, err
-	} else if cur.Kind != h.Kind {
+	// A host that does not exist at all keeps the order of the other checks
+	// (validation first, then ErrNotFound from the UPDATE below).
+	if cur, err := t.GetHost(ctx, h.ID); err == nil && cur.Kind != h.Kind {
 		return model.Host{}, ErrNotFound
+	} else if err != nil && !errors.Is(err, ErrNotFound) {
+		return model.Host{}, err
 	}
 	if err := t.checkDomains(ctx, h.ID, h.Domains); err != nil {
 		return model.Host{}, err

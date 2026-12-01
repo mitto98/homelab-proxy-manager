@@ -162,6 +162,57 @@ func (e IssuedCertificatesStatus) Valid() bool {
 	}
 }
 
+// Defines values for RedirectionHostKind.
+const (
+	Redirect RedirectionHostKind = "redirect"
+)
+
+// Valid indicates whether the value is a known member of the RedirectionHostKind enum.
+func (e RedirectionHostKind) Valid() bool {
+	switch e {
+	case Redirect:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedirectionHostRedirectStatusCode.
+const (
+	RedirectionHostRedirectStatusCodeN301 RedirectionHostRedirectStatusCode = 301
+	RedirectionHostRedirectStatusCodeN302 RedirectionHostRedirectStatusCode = 302
+)
+
+// Valid indicates whether the value is a known member of the RedirectionHostRedirectStatusCode enum.
+func (e RedirectionHostRedirectStatusCode) Valid() bool {
+	switch e {
+	case RedirectionHostRedirectStatusCodeN301:
+		return true
+	case RedirectionHostRedirectStatusCodeN302:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedirectionHostInputRedirectStatusCode.
+const (
+	RedirectionHostInputRedirectStatusCodeN301 RedirectionHostInputRedirectStatusCode = 301
+	RedirectionHostInputRedirectStatusCodeN302 RedirectionHostInputRedirectStatusCode = 302
+)
+
+// Valid indicates whether the value is a known member of the RedirectionHostInputRedirectStatusCode enum.
+func (e RedirectionHostInputRedirectStatusCode) Valid() bool {
+	switch e {
+	case RedirectionHostInputRedirectStatusCodeN301:
+		return true
+	case RedirectionHostInputRedirectStatusCodeN302:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SystemWarningCode.
 const (
 	StrayFiles         SystemWarningCode = "stray_files"
@@ -548,6 +599,63 @@ type PasswordChange struct {
 	NewPassword NewPassword `json:"newPassword"`
 }
 
+// RedirectionHost defines model for RedirectionHost.
+type RedirectionHost struct {
+	AcmeResolverId       *int64                            `json:"acmeResolverId"`
+	CreatedAt            time.Time                         `json:"createdAt"`
+	CustomCertificateId  *int64                            `json:"customCertificateId"`
+	Domains              []string                          `json:"domains"`
+	Enabled              bool                              `json:"enabled"`
+	ForceHttps           bool                              `json:"forceHttps"`
+	Id                   int64                             `json:"id"`
+	Kind                 RedirectionHostKind               `json:"kind"`
+	RedirectPreservePath bool                              `json:"redirectPreservePath"`
+	RedirectStatusCode   RedirectionHostRedirectStatusCode `json:"redirectStatusCode"`
+	RedirectTarget       string                            `json:"redirectTarget"`
+	UpdatedAt            time.Time                         `json:"updatedAt"`
+}
+
+// RedirectionHostKind defines model for RedirectionHost.Kind.
+type RedirectionHostKind string
+
+// RedirectionHostRedirectStatusCode defines model for RedirectionHost.RedirectStatusCode.
+type RedirectionHostRedirectStatusCode int
+
+// RedirectionHostInput The editable fields of a Redirection Host. Domains are lower-cased by the
+// server. There is no Access List, and no HSTS, on a Redirection Host.
+type RedirectionHostInput struct {
+	// AcmeResolverId The ACME resolver that obtains the certificate, or `null` (the default) for plain HTTP only. It must exist.
+	AcmeResolverId *int64 `json:"acmeResolverId"`
+
+	// CustomCertificateId A custom certificate to serve instead, or `null`. It must exist and cover every domain. At most one of `acmeResolverId` and `customCertificateId` may be set.
+	CustomCertificateId *int64 `json:"customCertificateId"`
+
+	// Domains Domain names that redirect, in the order shown to users. Each must be unique across all hosts.
+	Domains []string `json:"domains"`
+	Enabled *bool    `json:"enabled,omitempty"`
+
+	// ForceHttps Send HTTP requests to HTTPS first, then to the target. Needs a certificate.
+	ForceHttps *bool `json:"forceHttps,omitempty"`
+
+	// RedirectPreservePath Append the request's path and query to the target. When false every
+	// request goes to the target as written.
+	RedirectPreservePath *bool `json:"redirectPreservePath,omitempty"`
+
+	// RedirectStatusCode `301` is permanent, `302` temporary. Requests other than GET are answered 308 and 307, which keep the method.
+	RedirectStatusCode *RedirectionHostInputRedirectStatusCode `json:"redirectStatusCode,omitempty"`
+
+	// RedirectTarget Where visitors are sent: an absolute `http` or `https` URL with an
+	// ASCII host (punycode for international names), an optional port, and
+	// no spaces, user name or password, query string (`?`) or fragment
+	// (`#`). It must not point at one of the host's own domains, or lead
+	// back to the host through other Redirection Hosts (`400`, `field:
+	// redirectTarget`).
+	RedirectTarget string `json:"redirectTarget"`
+}
+
+// RedirectionHostInputRedirectStatusCode `301` is permanent, `302` temporary. Requests other than GET are answered 308 and 307, which keep the method.
+type RedirectionHostInputRedirectStatusCode int
+
 // ResolverInUse The error body of a refused resolver deletion
 type ResolverInUse struct {
 	// Domains The first domain of every host that uses the resolver
@@ -660,6 +768,12 @@ type CreateHostJSONRequestBody = HostInput
 // UpdateHostJSONRequestBody defines body for UpdateHost for application/json ContentType.
 type UpdateHostJSONRequestBody = HostInput
 
+// CreateRedirectionHostJSONRequestBody defines body for CreateRedirectionHost for application/json ContentType.
+type CreateRedirectionHostJSONRequestBody = RedirectionHostInput
+
+// UpdateRedirectionHostJSONRequestBody defines body for UpdateRedirectionHost for application/json ContentType.
+type UpdateRedirectionHostJSONRequestBody = RedirectionHostInput
+
 // UpdateSettingsJSONRequestBody defines body for UpdateSettings for application/json ContentType.
 type UpdateSettingsJSONRequestBody = SettingsInput
 
@@ -740,7 +854,7 @@ type ServerInterface interface {
 	// ListDnsProviders The DNS challenge providers the Panel accepts
 	// (GET /dns-providers)
 	ListDnsProviders(w http.ResponseWriter, r *http.Request)
-	// ListHosts List all hosts, oldest first
+	// ListHosts List all Proxy Hosts, oldest first
 	// (GET /hosts)
 	ListHosts(w http.ResponseWriter, r *http.Request)
 	// CreateHost Create a Proxy Host
@@ -761,6 +875,21 @@ type ServerInterface interface {
 	// GetHostStatus The status of one host
 	// (GET /hosts/{id}/status)
 	GetHostStatus(w http.ResponseWriter, r *http.Request, id int64)
+	// ListRedirectionHosts List all Redirection Hosts, oldest first
+	// (GET /redirection-hosts)
+	ListRedirectionHosts(w http.ResponseWriter, r *http.Request)
+	// CreateRedirectionHost Create a Redirection Host
+	// (POST /redirection-hosts)
+	CreateRedirectionHost(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /redirection-hosts/{id})
+	DeleteRedirectionHost(w http.ResponseWriter, r *http.Request, id int64)
+
+	// (GET /redirection-hosts/{id})
+	GetRedirectionHost(w http.ResponseWriter, r *http.Request, id int64)
+	// UpdateRedirectionHost Replace a Redirection Host's fields and domains
+	// (PUT /redirection-hosts/{id})
+	UpdateRedirectionHost(w http.ResponseWriter, r *http.Request, id int64)
 	// GetSettings The instance settings the Panel exposes
 	// (GET /settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
@@ -1356,6 +1485,112 @@ func (siw *ServerInterfaceWrapper) GetHostStatus(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListRedirectionHosts operation middleware
+func (siw *ServerInterfaceWrapper) ListRedirectionHosts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRedirectionHosts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRedirectionHost operation middleware
+func (siw *ServerInterfaceWrapper) CreateRedirectionHost(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRedirectionHost(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRedirectionHost operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRedirectionHost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRedirectionHost(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRedirectionHost operation middleware
+func (siw *ServerInterfaceWrapper) GetRedirectionHost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRedirectionHost(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRedirectionHost operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRedirectionHost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRedirectionHost(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -1696,6 +1931,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/hosts/{id}", wrapper.DeleteHost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{id}", wrapper.GetHost)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/hosts/{id}", wrapper.UpdateHost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/redirection-hosts", wrapper.ListRedirectionHosts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/redirection-hosts", wrapper.CreateRedirectionHost)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/redirection-hosts/{id}", wrapper.DeleteRedirectionHost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/redirection-hosts/{id}", wrapper.GetRedirectionHost)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/redirection-hosts/{id}", wrapper.UpdateRedirectionHost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/status", wrapper.ListHostStatuses)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{id}/status", wrapper.GetHostStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/status", wrapper.GetSystemStatus)
@@ -4115,6 +4355,458 @@ func (response GetHostStatus500JSONResponse) VisitGetHostStatusResponse(w http.R
 	return err
 }
 
+type ListRedirectionHostsRequestObject struct {
+}
+
+type ListRedirectionHostsResponseObject interface {
+	VisitListRedirectionHostsResponse(w http.ResponseWriter) error
+}
+
+type ListRedirectionHosts200JSONResponse []RedirectionHost
+
+func (response ListRedirectionHosts200JSONResponse) VisitListRedirectionHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRedirectionHosts401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListRedirectionHosts401JSONResponse) VisitListRedirectionHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRedirectionHosts403JSONResponse Error
+
+func (response ListRedirectionHosts403JSONResponse) VisitListRedirectionHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRedirectionHosts500JSONResponse Error
+
+func (response ListRedirectionHosts500JSONResponse) VisitListRedirectionHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRedirectionHostRequestObject struct {
+	Body *CreateRedirectionHostJSONRequestBody
+}
+
+type CreateRedirectionHostResponseObject interface {
+	VisitCreateRedirectionHostResponse(w http.ResponseWriter) error
+}
+
+type CreateRedirectionHost201ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type CreateRedirectionHost201JSONResponse struct {
+	Body    RedirectionHost
+	Headers CreateRedirectionHost201ResponseHeaders
+}
+
+func (response CreateRedirectionHost201JSONResponse) VisitCreateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRedirectionHost400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateRedirectionHost400JSONResponse) VisitCreateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRedirectionHost401JSONResponse Error
+
+func (response CreateRedirectionHost401JSONResponse) VisitCreateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRedirectionHost403JSONResponse Error
+
+func (response CreateRedirectionHost403JSONResponse) VisitCreateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRedirectionHost409JSONResponse Error
+
+func (response CreateRedirectionHost409JSONResponse) VisitCreateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRedirectionHost500JSONResponse Error
+
+func (response CreateRedirectionHost500JSONResponse) VisitCreateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRedirectionHostRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type DeleteRedirectionHostResponseObject interface {
+	VisitDeleteRedirectionHostResponse(w http.ResponseWriter) error
+}
+
+type DeleteRedirectionHost204ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type DeleteRedirectionHost204Response struct {
+	Headers DeleteRedirectionHost204ResponseHeaders
+}
+
+func (response DeleteRedirectionHost204Response) VisitDeleteRedirectionHostResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRedirectionHost401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteRedirectionHost401JSONResponse) VisitDeleteRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRedirectionHost403JSONResponse Error
+
+func (response DeleteRedirectionHost403JSONResponse) VisitDeleteRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRedirectionHost404JSONResponse Error
+
+func (response DeleteRedirectionHost404JSONResponse) VisitDeleteRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRedirectionHost500JSONResponse Error
+
+func (response DeleteRedirectionHost500JSONResponse) VisitDeleteRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRedirectionHostRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type GetRedirectionHostResponseObject interface {
+	VisitGetRedirectionHostResponse(w http.ResponseWriter) error
+}
+
+type GetRedirectionHost200JSONResponse RedirectionHost
+
+func (response GetRedirectionHost200JSONResponse) VisitGetRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRedirectionHost401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetRedirectionHost401JSONResponse) VisitGetRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRedirectionHost403JSONResponse Error
+
+func (response GetRedirectionHost403JSONResponse) VisitGetRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRedirectionHost404JSONResponse Error
+
+func (response GetRedirectionHost404JSONResponse) VisitGetRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRedirectionHost500JSONResponse Error
+
+func (response GetRedirectionHost500JSONResponse) VisitGetRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRedirectionHostRequestObject struct {
+	Id   int64 `json:"id"`
+	Body *UpdateRedirectionHostJSONRequestBody
+}
+
+type UpdateRedirectionHostResponseObject interface {
+	VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error
+}
+
+type UpdateRedirectionHost200ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type UpdateRedirectionHost200JSONResponse struct {
+	Body    RedirectionHost
+	Headers UpdateRedirectionHost200ResponseHeaders
+}
+
+func (response UpdateRedirectionHost200JSONResponse) VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRedirectionHost400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateRedirectionHost400JSONResponse) VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRedirectionHost401JSONResponse Error
+
+func (response UpdateRedirectionHost401JSONResponse) VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRedirectionHost403JSONResponse Error
+
+func (response UpdateRedirectionHost403JSONResponse) VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRedirectionHost404JSONResponse Error
+
+func (response UpdateRedirectionHost404JSONResponse) VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRedirectionHost409JSONResponse Error
+
+func (response UpdateRedirectionHost409JSONResponse) VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRedirectionHost500JSONResponse Error
+
+func (response UpdateRedirectionHost500JSONResponse) VisitUpdateRedirectionHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSettingsRequestObject struct {
 }
 
@@ -5134,7 +5826,7 @@ type StrictServerInterface interface {
 	// ListDnsProviders The DNS challenge providers the Panel accepts
 	// (GET /dns-providers)
 	ListDnsProviders(ctx context.Context, request ListDnsProvidersRequestObject) (ListDnsProvidersResponseObject, error)
-	// ListHosts List all hosts, oldest first
+	// ListHosts List all Proxy Hosts, oldest first
 	// (GET /hosts)
 	ListHosts(ctx context.Context, request ListHostsRequestObject) (ListHostsResponseObject, error)
 	// CreateHost Create a Proxy Host
@@ -5155,6 +5847,21 @@ type StrictServerInterface interface {
 	// GetHostStatus The status of one host
 	// (GET /hosts/{id}/status)
 	GetHostStatus(ctx context.Context, request GetHostStatusRequestObject) (GetHostStatusResponseObject, error)
+	// ListRedirectionHosts List all Redirection Hosts, oldest first
+	// (GET /redirection-hosts)
+	ListRedirectionHosts(ctx context.Context, request ListRedirectionHostsRequestObject) (ListRedirectionHostsResponseObject, error)
+	// CreateRedirectionHost Create a Redirection Host
+	// (POST /redirection-hosts)
+	CreateRedirectionHost(ctx context.Context, request CreateRedirectionHostRequestObject) (CreateRedirectionHostResponseObject, error)
+
+	// (DELETE /redirection-hosts/{id})
+	DeleteRedirectionHost(ctx context.Context, request DeleteRedirectionHostRequestObject) (DeleteRedirectionHostResponseObject, error)
+
+	// (GET /redirection-hosts/{id})
+	GetRedirectionHost(ctx context.Context, request GetRedirectionHostRequestObject) (GetRedirectionHostResponseObject, error)
+	// UpdateRedirectionHost Replace a Redirection Host's fields and domains
+	// (PUT /redirection-hosts/{id})
+	UpdateRedirectionHost(ctx context.Context, request UpdateRedirectionHostRequestObject) (UpdateRedirectionHostResponseObject, error)
 	// GetSettings The instance settings the Panel exposes
 	// (GET /settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
@@ -6003,6 +6710,146 @@ func (sh *strictHandler) GetHostStatus(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
+// ListRedirectionHosts operation middleware
+func (sh *strictHandler) ListRedirectionHosts(w http.ResponseWriter, r *http.Request) {
+	var request ListRedirectionHostsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRedirectionHosts(ctx, request.(ListRedirectionHostsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRedirectionHosts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRedirectionHostsResponseObject); ok {
+		if err := validResponse.VisitListRedirectionHostsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRedirectionHost operation middleware
+func (sh *strictHandler) CreateRedirectionHost(w http.ResponseWriter, r *http.Request) {
+	var request CreateRedirectionHostRequestObject
+
+	var body CreateRedirectionHostJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRedirectionHost(ctx, request.(CreateRedirectionHostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRedirectionHost")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRedirectionHostResponseObject); ok {
+		if err := validResponse.VisitCreateRedirectionHostResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRedirectionHost operation middleware
+func (sh *strictHandler) DeleteRedirectionHost(w http.ResponseWriter, r *http.Request, id int64) {
+	var request DeleteRedirectionHostRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteRedirectionHost(ctx, request.(DeleteRedirectionHostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRedirectionHost")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRedirectionHostResponseObject); ok {
+		if err := validResponse.VisitDeleteRedirectionHostResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRedirectionHost operation middleware
+func (sh *strictHandler) GetRedirectionHost(w http.ResponseWriter, r *http.Request, id int64) {
+	var request GetRedirectionHostRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRedirectionHost(ctx, request.(GetRedirectionHostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRedirectionHost")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRedirectionHostResponseObject); ok {
+		if err := validResponse.VisitGetRedirectionHostResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRedirectionHost operation middleware
+func (sh *strictHandler) UpdateRedirectionHost(w http.ResponseWriter, r *http.Request, id int64) {
+	var request UpdateRedirectionHostRequestObject
+
+	request.Id = id
+
+	var body UpdateRedirectionHostJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateRedirectionHost(ctx, request.(UpdateRedirectionHostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRedirectionHost")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRedirectionHostResponseObject); ok {
+		if err := validResponse.VisitUpdateRedirectionHostResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetSettings operation middleware
 func (sh *strictHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	var request GetSettingsRequestObject
@@ -6337,130 +7184,142 @@ func (sh *strictHandler) UpdateUser(w http.ResponseWriter, r *http.Request, id i
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"9/8TAAD//w==",
+	"7H17cxs3su9XQfHcKktbI0p+JLuR/7iXx/ZJdDdxVJa859YNXRlwpiliNQS4AEY0K+XvfqobwLyIoUjJ",
+	"oq2N/9iNxZnBo9Hox68bjT8GmZovlARpzeD0j8EMeA6a/nmpOUzF9TswlmsLOf6Wg8m0WFih5OB08N8z",
+	"sDPQzM6EYRr+VYKxbM5zYHYG7JxLKJh2nzPfGptAxkvj3jCWW5GNZabkVFyVmmO77CC17t3hal6khyyb",
+	"cXkFecKmSjP4yOeLAhifWtCM+4fMKsblWI5e/fKGvQOjihvQQ5ZOeWEgpQ/di4bZGa8HwxeLQoBhS2Fn",
+	"qrSMj6Ufb8JMmc0YN2ymjA1fD9kFSMuUZHADeoXvZGDMtCzYvLRu+Ebh3Mby/RnLuGRmppZMSWBSWZEB",
+	"jYXLFVtoMNSWZtPSlhqYKUQGw7EcJAOkpdBIcqtLSAYmm8Gc4wLY1QIGp4OJUgVwOfj06RO+bRZKGqBV",
+	"e6O10viPTEkL0uI/aZoZDe/4nwaX7o9Gk/9Lw3RwOviP45oTjt1Tc+xao17aSx8ehLFR3yOixs/CUK8L",
+	"rRagrXDjQjK+UqUbULutn9SSzZEm+I5hgTsKbCcJMxbSwhXowadkIIgVp0rPuXVPvn8RfVHyOTSIZqwW",
+	"8gof6LJwoxIW5ib6iv+Ba81X+Hdp/LaoPmnPD5/39PepuaC/1W9+qHpRk39CZte77Xwp8oGfVBhPmErS",
+	"oG+s2XplzuR7A+trcDkDBrimbKLyFVNTxpmGaWkgZ+5jhl+zHAqgT5LO/HM150KaeMtTofFbegXbdruH",
+	"dhbtx9LQzqzWfPtlgcDum2nuXkuqUd5Go0Vpe2iUC8snBU4JitwQoWSTQkM2qkVhiaJDzYFNtZqThOJ5",
+	"rvHVObfZTMgrJHNZADtYzkAiCTQwroF+NIds9PY1y7jWK8bZDS9EPpaBfRiXOVtwY5ZK52vfE3sc4mCQ",
+	"pCTgmASBLzgZp0VmDQolHIWTOu0FDczcpsF7Kf5VAhNXUiGhWcYNcuOcf/wZ5JWdDU6/f5EM5kKGP58m",
+	"G7Zfu+1RUagl5EyCXSp9bRIGHGUwe3X2+l0lj9OnPzwbPv3+b8OT4cnx0+9TlKCcTXDSZ+cVgYfswioN",
+	"ORMSxbCSIuMFCt85OyC+mwhrWFYA15C/DA34j8dyArhshh0/f4btHz999jckJg7wSMlidVqpkBlHKrIc",
+	"5OoISe1I2c/Ac/7xzD18dnKyjZjZJJ5rln1vQDu2bfXxdL2Pzs6IipPN26Pua00KBn4krVMUv04Hp79t",
+	"nsJbWJ6Hjz596KqZd36kTm0yCUvi7JdMzYVFrX8NsMAdCB+FsciQ+PiJqTZGoGmcmy+1mM9x/UvH1rhN",
+	"hKwk0Utc2UwVSibuX9JqVaAxoHlmQRv6Of3jj3THLbCLRhhlcwgmzTrBsxkvCpBXNDmQ5Rzbm1m7QIVY",
+	"4IrmLXFXM2KmgVvIR7alTHNu4cgK4om1T2DORRHl6vur5HKR7zqc0sCF5Vf4V8wy6tedbh5Jg3itxpq0",
+	"aQ7sttXZXW10zFUcXuq0xgQCTx4EWTuWKGwPhwwbTHNpUlZNgAnDeJbBwkLOUECx5Uygmcxev71gC61u",
+	"RA6aCTOWBizzPI7PDFjcN4YdpC9OTtLEjZClVdPpYUKqBu0BN1LS2WPprDXSLEtR5BnXuVfxzobLuJTK",
+	"sgL4DTBhqYMf0sOYrrk7F1cs2ab5KyUtz2wQ6CQ+cMZEcZ5laCglHalfaxiez4X8P97VGGZqnsbYL7Dy",
+	"brqvzbQ5THlZ2MEpeSpd6ffeAPsZ7BPD3shMrxb4L+M+Zq9GCVvOFNIZ6ThF+x4Mm2i1RFHOcoXKnVld",
+	"Nq3ovt3RuzFiPP+q7vCVktNCZBGuHzFabsYn5FixrDRWzZuDPaUVIVNGGGb5NaDvR+x3Sj8T541lMDkZ",
+	"OZnOJA1eZO0xEIN59ktd0x2rcyzJnMBPDhNnNWhYFDyDOTpixKem4mA19Y0HA5UJO5alzNQNoEKqRtqY",
+	"0TnM04R1RlF/4n+P7oCG+Xx/4zcZ0Ni2NYuja6whB2kFLyKG2s/qSkgnhyoDtCCexzXKoRAT0NxCsSIe",
+	"LMRcWHTgjWK8/gIFUSlRLHHJVIH/IFPYWFEUzIgraZiQwzVSNW2M2Pba1Q1L6hajlCDGbfB8RAm3WCA6",
+	"rjto240eFYpuHL1hBxejt+YQ+RW5rTGUpBLLSMesKHPId/Kt7q/UpbKjqXV2yxp0JLsDZvBxITR5s1sa",
+	"ALvaDBtsgkDtpLuajVnsYhissc0r+jQmKJskyGYorFDfon+y0OIGf72GVcImys7Y+Ztf3MZzi48vEtVW",
+	"Y0luI/DcOZsd2r50PxQCRZ3XzLgB7QzmUY28xtLrPGhAozXQHP5UeR9usqIJIJPoOeQClVOCo9+kSWOu",
+	"JnJsy9k8lWVR7OpxekL+HVbxqZQSnIaFvE10ovdbwHlqsKWWkA/XppAMllpY+FUWK4fY9ajXNc5qDGsr",
+	"HnpPLHcnAXQ3a2UT3UbkjjWo1fHKHMJLTriS8GBUjBHutTQX3q6Nr7eQxnKZwRNDkrS2o4OpPGT/4Fqg",
+	"yW4cguL2m/P9CYspYSyFYbI1q4SlBmxK5nix5CuDBpgHfQMxbnzD0W1Xq933Ejczvtiz+0JrRQkmbOkJ",
+	"sBwCIx9UKDzajZBpsLhMAVA/HLI0jMWkNBmLUhnmC7siyYLf+/aDUwK4oSFn/IoL6WbQNS1pTkTE9YEX",
+	"cKVqdwRp+tL3NwcuDZNKRiV9Nc4NCGyvFjJgt3AQPXfhyzsDs9WEmyNNelbzFobtQ1buQFOH+qmK4zzg",
+	"ZZiw9yVyewi/jY7+/+8f8P9Pjn74/cNfErL7zkeXPyXs59e//wWt7ct3ozf/dfb33/8S77ooI+3+2iNP",
+	"6HVn8ghTb6jPJGJiC1RDas+f3YUZYm1WoZo2ibew6ttU+i+lHTjsAlD0vUmIXgGJdk49/jIHY7gHDMg1",
+	"O2iG1SrfBVcsLRfGauDzc6VtenirOdXvTfykYiEhXgPucUsTNb0TgC4Mtm558ib8ctdG7mCbZ13NfOfO",
+	"7+b4SWw0j0k1sp0z+MnahYk/nxlr3mxqAF84cw7DRTlpDHD91a1dhGsh8ya4s9Dq4yqK6NwFCPR8Gtis",
+	"9wVk5MYLjfGFNy6yGcxjMNSMCPphQ+8X12JxWZh/gBbT1baIJNGlXtCmH9IZUmeanUn1DWNti8R5N2lv",
+	"xhYTtTmmjz128Y1wAjuCpewcGYbhl0P22mM06PGgu6GP0DMgp4NC784xGdYCrEWT1AGkIfZvFUtpcVMW",
+	"Xnd+lTBj6QNEZMDRW2nMausKsvUpNUOoIfqGHs1ypticr9Bvy2ZOm82UsQRPpSg8KHlhLCVZ0Gc+pEjB",
+	"Dg/YOiUfwKjmSFKm7Az0UhjwkNNnEbCRyb365U0bHGZqYmmFqhk9MW1ooprfWJKZ6oHQQ1wOWj62KNAT",
+	"/uny8pzWa8Psx7KefnO0HQKMXMCZ6MW7kDU7SP8ybCK+CSVtFMBzXKeCT6A4HEsJkJsuFF6Hr7uofHSQ",
+	"tYqtRue888aQgEKzLkpMz/gCPiZjuZyJjEA29EkgZwYW3CNtFABecmkhv/Nq96i1NcBiDcutlw09K+B5",
+	"M8KhZHPBcSHHsrGSuNcIIvVpAXWaAE7cbYeKNOSGjWXAs6KbIDKLFiuwEQ4AeQGXWE1Z2uUbHFIabQY3",
+	"6wSYATtkIxcD6eMo75KVBqLw950XqRcXPC8nhchC90SpJIR6lEbnwMzUUuJaUbh3yN6g1OnEm3imlUH3",
+	"tXAA+HBzOFvIEGreaKZUgY7WrHqtls1xkXeQCw2ZddLB27gkyfGHC/QD3DZtkjvqqXZsoc3dXgCFwZSE",
+	"oxVwzdILkuNHl5pLs1DaHl1AVmphVylzeXRMyTsNKWp9bR7cKM9ZKqrvXgchYykdjf10cXnhBxXGkjYm",
+	"n8bH0jWsuoKA2J8iOEqzs/MqknYgFaMAPyQMCYOPF9zODjdZb8E4m/OPYo621/fffff8O2Ix9/fTZE+G",
+	"W5fStxhydzTZ+iyjC8ttGXG90WBZVXHDdhpDCT7gG0TmE8O0Ki3FfF0QRnGUlyuwbFLaRoKmR4PG0me0",
+	"PDFsKgj2wpW0My7Z0++YgUxJZOArNWSpsdwCoVyEGKU8s+IG0rEkweldTHo+Hoz8sEMO5XjgtN37MxKm",
+	"lB/JmVkIKZE3CWkfy2aXYSaka4XxAaK5MAabFYalUy6QidnBeODflcqOpZvzeHDYB1Qhpc62dWH8tNbJ",
+	"/8aBLXUClqgSq0gv8tWQoY9eDVNYNlNo2VYkH0sUzC4BzzGocQbIAjQrBCrQUvqVelnrMiTcTGk7lvBx",
+	"UXBJAMCQnZPpZOGjdUDMT5e//NwiQQMbs9GgRFjROs/J8w+BCo7EBwEibBl2YupscCcaSNAoiUo3XXIt",
+	"hbxKT5nP7pq4wHDDivC8KowpkSORWZWuhqC5QCu/4gff4LAibD3aXBiSa2NZD5hsEGE9YuvmM2RpeDU9",
+	"ZWYpbDYDNF6mlTOBqhJdCXmNa1T38cSw0fkZDrmUZL7XmG6QQI6Ig2TgR4r6nkaKfp7vFqWCazoiozqC",
+	"xrNrWLWaJZNaOMSkyhnRc2MIEyXYZwzhvWRox7ADP7VDzxbtUJcqi5zVqLVy8cmoy99jFTVSChsZUuse",
+	"Snj6xBAALiR5CsN/Gko3D0+PxuXJyfNM5PRfnzfexNDDiyaqx8LTt/FUs5Dr4O3aVu6PMyGdfMuJT4l8",
+	"Ykr8qlih5BXax2gvm23IYfhukFKH0SpqdmaVOD7x7TeYYyuuMxsDV9tnPa6zcwQiM5UWjZ9ZqBnA8eHE",
+	"BU+HbCRXTnSjeErVdepDEyEpEHe8g9ebRxlQZbY5GltL/B/uvaATltx4ETdsCAt1jeR1So2EQiRg0CMX",
+	"/FyTNjlja/IWlhszO+pkbcqBSpgHdVAaGrDlYnM6xtaJnu1Ejc+ROnlLFkez93VDlrJ/jGVPnzWSO13W",
+	"m2XkKf71GZusLBgXVJtQiM0ltrwMu5PSk7A/wHUnJWN1KXEx8sMhe6uc3qYkl+GgPc1nkT0cxvuK1H5k",
+	"75Rag7Tnm9JhZHvaW69Ph8rdrtoNx+gdXDShZB/4/w253xW5vzParv1qRN2g8PBcA0E45xxZMtZ/eNN5",
+	"KK9U3vS3np88TZ6fPPsQG0/48JLrK7CfJ/93RzS9M4ToZHposTWG3gLNt4fDO3tlV2S88fmO+Phl7a00",
+	"EWqX7ysVgQbohsQ6icLg98SKoQcjZm2IGM2yzejw8EvDnx28k90Kdw7ZyGuae2GSnxlRfN2AEt1ihQ3y",
+	"7wksEsIXBxWdWZQ4wMODapZkyQ7YXp+o7Uyiw3CLBXhP24+KzrfYGbHEv0pkos6AyDWjGTomG8uQCHCl",
+	"XMirfptxw5ZaWAu9+TxxuV8NGiV/Fz94fvKU8J8F6DlHQyNh6fOTZymzMF8ozfVqyN4FGit/iphL9uOb",
+	"SxJbXJolJRo9P/kbzfP5yV8T5sIfVTbIHOxMNY3o3XTQmmOggd0II6zSTnYakPaUccn4xKiitOBjgCxE",
+	"A03K3r/72QcA5FiOLl6dnTlU9GBRyhX6tCSuKA/SwTO8cPuJjlUwtfC/LZR2gncspWJmwTMwCW2nCmAN",
+	"Bm7iF91tFnaQ/u/0kM4Ra341B2nH8iD9j/SwFjzohCyUkBbNWS9fGkAhbl0vAkhuFcDzsZzw7Dpwij+p",
+	"qVV5NfOr1VUI9QESH4ZBnmtSPJz8aBj7z05e/O02vd6rweOaNJzE2fmQa6WTHviEa8O1/iKnXJt5kZ35",
+	"uf08yubwpvegl3/pnpZ7d427Pcf62TSZDSZTdb4JtzH6tHQq35cNIB0mDLsBbQg5TbtDSSkNYKHhaCqK",
+	"wp0nlbCsoSB20M1fPHSqem0GLsUSmzJQkJtIogFbm/kN5KydRlOoW+jQblW/gMvVWF6BpAMWOeEO0fMk",
+	"j3Axe+IehDu8q3qIOSZ+/W7fIe226g+j41kZC/O+UfkaFesPKiz41qF2gzgBVvav1FUpqjSE8eBmPGhn",
+	"7D0f/nX49IfDKuUTNX8TkL7VcarHu5kcHsPeHqZz9PtvD33fBjkGejY66l+U0Og6JtL2SUOrvzcoggTx",
+	"v4bpJkgbvvqd4l5RH7kR+9lMzcz5keH92BTem+hB3t2hjK3hAK2KFlVIDuJyC1i2wNu7nKMix7sBw1Fn",
+	"Tfe3jwb1gZjPAijec5KbD4bfp97BFoilH30fpfqOfXzu0/Zr6dYe92udpt+Zzl15E58p5em77AkXPfey",
+	"3wRpKXCEmVLXAsKprdPBbDH/PbxTC5iF+DusXNUaIadqfXn/78Wvbyl65w1hCvAM2SXaAoTku8g2M0Je",
+	"FcCMKnXmrGZd2pk71/mjCkAKw34dXDzjMi/IKki9yV8c84XA/w2vQA6vVHpYHa24XC3ggkY1lv5klmvp",
+	"IF3C5NjojL51azfMh9bgxxpYQ/1rNWfCDsfofBQFVVSCI7IVkFsrL5bcAINuZPrK1QU6wt5PWbc0UJqM",
+	"JdyArMLZKzbjN8CkIpt5yEYlesDWf0Np5MyvAHOrg+5HY13SQzpoNlmx9JiXdnZcqCshnQ91TPrY51Ra",
+	"YQtaUzWHgk+OKEX4aM4lvwKNq9VQUKeDk+HT4Qnyo1qA5AsxOB08H54Mn9O2sjPinmOXDkl1OeiHqOMX",
+	"NkRYQTMD5/7JtdMEuPlo3mgqDX4WxtZVMZyL0qjE9OzkZKc6TDtW/Iho1LUqTZ3UU4PfvDh52tdJNfxQ",
+	"9wnffr7D29+5KW/1dmPDk9iqtvpvH1AymXI+53rlyUyoUXMmCZ0YppMNmlJrPh45wRTk0KdksIhmLb0h",
+	"z8w51h63CeJt2OqCeCBfST4XGWuVKDslH71KS3AVwxwTtznEqbjGmjlRCMb+p8pXn61KV7dy0ae2zKWD",
+	"LmvM+fQBuu/jwRBF9OWdGkXm/t+RJ+NRq85crDv/1fFaXTrq9MUOrPewm+DFyQ9fess4vutUpmpuEqe0",
+	"scGWjDz+Q+Sf3JYpwFkcbYZ+Tb93GLrFVi8iKDJ9lD/Ywj/kUr7YfeE/+5Z+byC2sRzq5pLhmjXzXrYS",
+	"DXJP/IdiNbe4HVZzmJdUDgArDZ2G7DJfEtRxm8V+BLuJv072KLaam+er4rTPuJIxvck1n4OljfqbN7wX",
+	"LhDqzW7y+fqLVK65pJtSeHEQUfRu5JQ0LzTwfMUadbnIQSELXdSouLNY0/CnA+7UXFjrCryF2mF1UmL0",
+	"8AAFsNLDIXtvfA7IWFJRNFbA1DJV2uA0EIbsii7M1U04ddFmZue5fZ0GwD53kg+A/1kMgBePy1x458og",
+	"dYT4E0ORJxeEcs5RKDYatyPmcFTB4g1vK+Y01aHtfblNjSJ6WzpO9Vwet9fUTDS9h980qkNklIPPrcgq",
+	"H6jlHlGhJzL50QhBQetdJFMdMmAHBoClkc0fwoRxR6qxig8lSbv1/PbuTDU5dbM71YglfnOp9udSNTfU",
+	"VsJwa7eqw97fHKvP71i1UwS2dKvCSn4Z16qTL3cPt2oTf53sVYTphjL+5lft1a96FaIDyNlU8dPViqmP",
+	"rftjL6HU6LTg9ek92bqdwVmFXrsHa+Al0yD5HD8NJ9k3+UZfq07f74YIHtKfSKc/Vi+peZzMJWL3WQFV",
+	"uIuitd6s7vhD9PhhGL951GfPLE9JDhFWvxBXkrKo2vx9AfbolYvtRrO4WgHFTrxxELkfpYo9PzTP78hp",
+	"H48WVKShrj5WMYnyVd/6uASfb2MUegq717ck8Rt3atPVMGmReksS77rhqk2Fo8WxvqTotAlxZjp852ww",
+	"B9fhyChq77mTIuWDfoK6pI4+S+gXGHwB3qd0RFqdIyEJVXlEyMKaPVORupmFEocO3lZL2E0oGbIRW2rl",
+	"YQJKJljHZMeyc/4sZQdSWffu0zSkhbu0yfFAqiAgxoPDIftVhmuaKLNBr3wCcxAiHs0laJiO8N2oa8hd",
+	"jQIc1JxfB2PJy+ixNJavjF9LFupgdhALspd+XcrGobmHkPGdU4JbifkX/UkQoRzEv7358TAggb+NbG2j",
+	"+yz7RsJXdD81z+8euyPCvWkr/wnGMphOlbbeCue5v5umLu7hUlio6KVxR4qGLssnlJgeS+dUIOvXGahq",
+	"KX02lGtgykVhqnPMfsdQ6jEbhUIcYxkyp1J3Hvk0PPG1tMh5revUUqlqOtWgDbhqa9WH9eFnP1KqfX0l",
+	"bgiAcZmuhb9sqXkMiy5EGMsC+LRdEVfl1EUom+WkSzi9fsr8KbNQrcBV2MZ3KWWbjji543Ou1nbCjFKy",
+	"QlET5j9kBTdRV4ciM+vH4R9QB0V669FIjs1at0g8zr3XvAajeTuTm2DSqI1e7YPefUjH7I661Qmi+9DV",
+	"nPWVl1ol282wUU+VzgQEjkvZWrH2sWwVQrEGimkfK63VBd9PEGX9JoQtIymPnreqYMr60c97RFQuZ6He",
+	"v0vPpHsyfSWQWHV9B9M0GIy+G0tXJVA4NTBpFbNPWKRIT30obBIKtuRjGa2k177bhHI265LwqReUfqQ5",
+	"aHEDxpXc8XdTVPxfZ706ERq9pMA1RxVaDBpZVOu5LsxPp5LbOZn+6NlCZNdrs/RVF2NHZmsclyw+CUts",
+	"vrRqzq3IeFGs+oNQ67vggZz3ngsk9hyPimz6Hs/GLVfWIsyfIiz1eegcuVQpQumRdN5Lk9FRyYU992Ai",
+	"8P2iUDzv1OuK3FPSA4VFNOqWUbH4fvsWGvtiLBgLkLVumvkiMbJWNYZ7hcm2YLiT/YvXrG12fYuZ7TVm",
+	"5ng+nIsSaIFMQYPMYMjo1FTTLIrdWEHX45CZL2G5boxRVYlgx3mris/RPITs2jBOx5dLL4IXC7JPzqad",
+	"C7O7kpl0Qqe3qrS0K0HCi2IsnT8vdF0EoGEdeTyoatAVZiA3n+73C/Zq8268yurrD/t9MSvKn6Xbczhk",
+	"620ewoB/LjPqK9d4l917KpMQIu9ury0ukawvhNxDpLI5NqrXGuqNFO5+tmtYHfpLGG2QOSLvseFyaY7C",
+	"5Tb9eAhBZ2tXEpmAGtKjcMJdyIDUJFWxzeozdOpAx4/dvZbmvBrJPfdt/J6l+5TPrNuInHNd467zFp0S",
+	"ZpT2FtOjw0nCzZTr96mZBijtLio2feAb7Zhe9lqvO0PX3RMLp8e6fnpE7aRx/qEv9wKaUfXDLXEyN/NH",
+	"DZDV17TsBIzFgBZfM/0hrIK6zN6e0RTHDZuzemfq2yHJfWb0Nni2R/HRvjyuKwpHBdOv0t2GzMiwbhcJ",
+	"n6kl4ZZzLlfeIqBigJQp74vhZ1yyhUJ7XFhfPmoKy1AFf8heKSo31NhgZJOvycMkxKvGcrJiImcHzW14",
+	"6IvDbSpi7nv3RfZ8KXc0+EMN9L64RH17AexPuPoCPVuIWFwht4hUVn+mHv5Y34NpWT+PdqUxISnQmvGi",
+	"2Khct0TeKgH8DWx7OKjjVjgqvgone1FJ+9gi39CmtVV3GMXXY//sh9kC9PEnsX8ebfazrxrqS1CjDVLX",
+	"6Oy3nlDlrJtQUWl3Ea4zeFA2DHZDv+R7Yrya/bcVgX02BVoRM9XrtO1ZSiITrTn2Gw8Ydyqq78cY7V55",
+	"sKXTv2bAP24AIOaP3DE/Zh3qMTOuXayjecnhAuUSxSEaztEp4/6lsaxTAYV0qYQHFLyoahVXd3K6jJa6",
+	"5lnjOPxwLC8pSuK3CWWO8JBL+OObS7Yu6VJWiOu2i/nE9KeWdDnoYZR/9LqBPeMga3tlMyTS5YRv8Mge",
+	"4ZEI8WNqfk1Cb+llxpj+m8O5P4czkhGcd6/cdgCRy3GmMvkoP1+kh3V6octKWvIV06qUkWKJP4K9daVP",
+	"9i1f1lj7m6/7ZXzdr13z7Z0zgzP8J9R8j9Yx7q7VLk6yaVzL0OcbV1c3PCB7Vn30ZflWzx8pcC6ksVxm",
+	"jYsh6sA0fFyoTrZgQ172S6/Wwnx+sdW+5WLP8upWhnD5baYmwbdzg3eWIba5wzYLiuNcbhQWr6XZh7xo",
+	"dtPDIa/fXjx+sRHPaqnTLEOKk7CG3XAt+KQAww78NaCEG9zwogS6OrhfurSp9w/6ghJc6AjnkbvqblT1",
+	"UF0RklLjaV0Y0/Xmd+dYhhQv7q/rP3hxcuLvZA43AEo4fMl4u+mqXe0Y1IylsPiW3/XVy+Fqdrpp3p2x",
+	"JHzEFcZko3BoMw2US8eSOpCqQa6sAO4zhVoF5YbdWtumKk/fvAunqkwD8iatLsw56K0y9wq7C2e7qyWl",
+	"cbs7ocKNVqTFG2M/9Jft15VA6JpwXz8hlyateaU/Bba7Qz+/4mj08EV0xxbCwTNSS0Z8UyH3VCEbhFVL",
+	"PvWrmHLRX4vkgh4/DMd27qfeMyrZV7hj5O4N82AkktE8gjI2D+kZdVFC2743/CVdysp4Uagl5F5aSnc7",
+	"aH2LfaR2y+0BwocPDvYHBn/9+71odU6z9fEDKqsbruRl78+YVSyHTOTAJmCXANJduE7sVvgiUTGK0YVY",
+	"tyWnvZcUiCBF50bhIhY+TJG4a/DCfRieMU+ZsEzDDfDCOF0b1HDI38axLb3q9/W5c245c36w0tFjtLiI",
+	"zavVHnIpm/30aSB6Z0+R3oexTyvjiBL4RCHsKmmtkZ9jdbNaT3IYFXreGFilouh7iaa+N9tXanbjftRh",
+	"U5pCf6i0Au03JUwTyR5GLzfua/tKdHIzPFiabzWQ9xoS9ASPGY/EyFuG/iqG/Rbv+2rWuDpQ7S7fcPiG",
+	"qMqlGVcYreDB1GvVWaJVYgcvTn443OnIdZwR9lORbx91+L6iqO9XcqD6NcyVDdhLg5tCCcAf0iEb0fHK",
+	"6n4XV5nPkLp0hwkJddFPTMWcCYOPGSysg5DQAQ6V1wJe5H9lkFPxMzuDuYHiBkw/TvPAavXLHEjeuCN8",
+	"7PFPolYfmYD2NQZ5qCuIG5x1jvYasP7Go1jFwaCtqUt9E0RBqYvB6eCYL8Tg04dP/xMAAP//",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

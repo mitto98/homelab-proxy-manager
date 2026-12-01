@@ -1,4 +1,4 @@
-import { Network, ShieldCheck, Users } from '@lucide/vue'
+import { Network, Settings, ShieldCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 
 export interface NavItem {
@@ -14,4 +14,5 @@ export const navItems: NavItem[] = [
   { label: 'Proxy Hosts', to: '/hosts', icon: Network },
   { label: 'Certificates', to: '/certificates', icon: ShieldCheck },
   { label: 'Users', to: '/users', icon: Users, adminOnly: true },
+  { label: 'Settings', to: '/settings', icon: Settings, adminOnly: true },
 ]

@@ -53,6 +53,12 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
             meta: { title: 'Certificates' },
           },
           {
+            path: 'settings',
+            name: 'settings',
+            component: () => import('@/pages/SettingsPage.vue'),
+            meta: { title: 'Settings', adminOnly: true },
+          },
+          {
             path: 'users',
             name: 'users',
             component: () => import('@/pages/UsersPage.vue'),

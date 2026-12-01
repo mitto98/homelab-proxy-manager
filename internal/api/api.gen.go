@@ -293,6 +293,34 @@ type CustomCertificateUpdate struct {
 	PrivateKey *string `json:"privateKey,omitempty"`
 }
 
+// DnsSettings The instance's DNS challenge provider. Variables list names only: a value
+// is never returned, `set` is always true for a stored variable.
+type DnsSettings struct {
+	// CredentialsUnreadable The stored values cannot be decrypted (the Panel's secret key changed). `variables`
+	// is then empty and the values must be entered again.
+	CredentialsUnreadable bool `json:"credentialsUnreadable"`
+
+	// Provider lego provider name; empty means none
+	Provider  string `json:"provider"`
+	Variables []struct {
+		Name string `json:"name"`
+		Set  bool   `json:"set"`
+	} `json:"variables"`
+}
+
+// DnsSettingsInput defines model for DnsSettingsInput.
+type DnsSettingsInput struct {
+	// Provider lego provider name; empty with no variables clears it
+	Provider  string `json:"provider"`
+	Variables []struct {
+		// Name [A-Z_][A-Z0-9_]*, not PATH, LD_* or TRAEFIK_*
+		Name string `json:"name"`
+
+		// Value Omit to keep the stored value of this variable. Never returned.
+		Value *string `json:"value,omitempty"`
+	} `json:"variables"`
+}
+
 // Error defines model for Error.
 type Error struct {
 	Error string `json:"error"`
@@ -521,6 +549,9 @@ type UpdateHostJSONRequestBody = HostInput
 // UpdateSettingsJSONRequestBody defines body for UpdateSettings for application/json ContentType.
 type UpdateSettingsJSONRequestBody = SettingsInput
 
+// UpdateDnsSettingsJSONRequestBody defines body for UpdateDnsSettings for application/json ContentType.
+type UpdateDnsSettingsJSONRequestBody = DnsSettingsInput
+
 // SetupJSONRequestBody defines body for Setup for application/json ContentType.
 type SetupJSONRequestBody = NewCredentials
 
@@ -574,6 +605,9 @@ type ServerInterface interface {
 	// UpdateCustomCertificate Replace a certificate (and optionally its key) under the same id
 	// (PUT /custom-certificates/{id})
 	UpdateCustomCertificate(w http.ResponseWriter, r *http.Request, id int64)
+	// ListDnsProviders The DNS challenge providers the Panel accepts
+	// (GET /dns-providers)
+	ListDnsProviders(w http.ResponseWriter, r *http.Request)
 	// ListHosts List all hosts, oldest first
 	// (GET /hosts)
 	ListHosts(w http.ResponseWriter, r *http.Request)
@@ -601,6 +635,12 @@ type ServerInterface interface {
 	// UpdateSettings Replace the settings
 	// (PUT /settings)
 	UpdateSettings(w http.ResponseWriter, r *http.Request)
+	// GetDnsSettings The DNS challenge provider and the names of its variables (never their values)
+	// (GET /settings/dns)
+	GetDnsSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateDnsSettings Replace the DNS challenge provider and its variables
+	// (PUT /settings/dns)
+	UpdateDnsSettings(w http.ResponseWriter, r *http.Request)
 	// Setup Create the first admin; only allowed while no user exists
 	// (POST /setup)
 	Setup(w http.ResponseWriter, r *http.Request)
@@ -904,6 +944,20 @@ func (siw *ServerInterfaceWrapper) UpdateCustomCertificate(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// ListDnsProviders operation middleware
+func (siw *ServerInterfaceWrapper) ListDnsProviders(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDnsProviders(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListHosts operation middleware
 func (siw *ServerInterfaceWrapper) ListHosts(w http.ResponseWriter, r *http.Request) {
 
@@ -1069,6 +1123,34 @@ func (siw *ServerInterfaceWrapper) UpdateSettings(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDnsSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetDnsSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDnsSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateDnsSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateDnsSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateDnsSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1377,6 +1459,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/custom-certificates/{id}", wrapper.UpdateCustomCertificate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.UpdateSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings/dns", wrapper.GetDnsSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings/dns", wrapper.UpdateDnsSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dns-providers", wrapper.ListDnsProviders)
 
 	return m
 }
@@ -2585,6 +2670,71 @@ func (response UpdateCustomCertificate500JSONResponse) VisitUpdateCustomCertific
 	return err
 }
 
+type ListDnsProvidersRequestObject struct {
+}
+
+type ListDnsProvidersResponseObject interface {
+	VisitListDnsProvidersResponse(w http.ResponseWriter) error
+}
+
+type ListDnsProviders200JSONResponse struct {
+	Providers []string `json:"providers"`
+}
+
+func (response ListDnsProviders200JSONResponse) VisitListDnsProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDnsProviders401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListDnsProviders401JSONResponse) VisitListDnsProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDnsProviders403JSONResponse Error
+
+func (response ListDnsProviders403JSONResponse) VisitListDnsProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDnsProviders500JSONResponse Error
+
+func (response ListDnsProviders500JSONResponse) VisitListDnsProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListHostsRequestObject struct {
 }
 
@@ -3333,6 +3483,161 @@ func (response UpdateSettings500JSONResponse) VisitUpdateSettingsResponse(w http
 	return err
 }
 
+type GetDnsSettingsRequestObject struct {
+}
+
+type GetDnsSettingsResponseObject interface {
+	VisitGetDnsSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetDnsSettings200JSONResponse DnsSettings
+
+func (response GetDnsSettings200JSONResponse) VisitGetDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDnsSettings401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetDnsSettings401JSONResponse) VisitGetDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDnsSettings403JSONResponse Error
+
+func (response GetDnsSettings403JSONResponse) VisitGetDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDnsSettings500JSONResponse Error
+
+func (response GetDnsSettings500JSONResponse) VisitGetDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateDnsSettingsRequestObject struct {
+	Body *UpdateDnsSettingsJSONRequestBody
+}
+
+type UpdateDnsSettingsResponseObject interface {
+	VisitUpdateDnsSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateDnsSettings200ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type UpdateDnsSettings200JSONResponse struct {
+	Body    DnsSettings
+	Headers UpdateDnsSettings200ResponseHeaders
+}
+
+func (response UpdateDnsSettings200JSONResponse) VisitUpdateDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateDnsSettings400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateDnsSettings400JSONResponse) VisitUpdateDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateDnsSettings401JSONResponse Error
+
+func (response UpdateDnsSettings401JSONResponse) VisitUpdateDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateDnsSettings403JSONResponse Error
+
+func (response UpdateDnsSettings403JSONResponse) VisitUpdateDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateDnsSettings500JSONResponse Error
+
+func (response UpdateDnsSettings500JSONResponse) VisitUpdateDnsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetupRequestObject struct {
 	Body *SetupJSONRequestBody
 }
@@ -4021,6 +4326,9 @@ type StrictServerInterface interface {
 	// UpdateCustomCertificate Replace a certificate (and optionally its key) under the same id
 	// (PUT /custom-certificates/{id})
 	UpdateCustomCertificate(ctx context.Context, request UpdateCustomCertificateRequestObject) (UpdateCustomCertificateResponseObject, error)
+	// ListDnsProviders The DNS challenge providers the Panel accepts
+	// (GET /dns-providers)
+	ListDnsProviders(ctx context.Context, request ListDnsProvidersRequestObject) (ListDnsProvidersResponseObject, error)
 	// ListHosts List all hosts, oldest first
 	// (GET /hosts)
 	ListHosts(ctx context.Context, request ListHostsRequestObject) (ListHostsResponseObject, error)
@@ -4048,6 +4356,12 @@ type StrictServerInterface interface {
 	// UpdateSettings Replace the settings
 	// (PUT /settings)
 	UpdateSettings(ctx context.Context, request UpdateSettingsRequestObject) (UpdateSettingsResponseObject, error)
+	// GetDnsSettings The DNS challenge provider and the names of its variables (never their values)
+	// (GET /settings/dns)
+	GetDnsSettings(ctx context.Context, request GetDnsSettingsRequestObject) (GetDnsSettingsResponseObject, error)
+	// UpdateDnsSettings Replace the DNS challenge provider and its variables
+	// (PUT /settings/dns)
+	UpdateDnsSettings(ctx context.Context, request UpdateDnsSettingsRequestObject) (UpdateDnsSettingsResponseObject, error)
 	// Setup Create the first admin; only allowed while no user exists
 	// (POST /setup)
 	Setup(ctx context.Context, request SetupRequestObject) (SetupResponseObject, error)
@@ -4506,6 +4820,30 @@ func (sh *strictHandler) UpdateCustomCertificate(w http.ResponseWriter, r *http.
 	}
 }
 
+// ListDnsProviders operation middleware
+func (sh *strictHandler) ListDnsProviders(w http.ResponseWriter, r *http.Request) {
+	var request ListDnsProvidersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDnsProviders(ctx, request.(ListDnsProvidersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDnsProviders")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDnsProvidersResponseObject); ok {
+		if err := validResponse.VisitListDnsProvidersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListHosts operation middleware
 func (sh *strictHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 	var request ListHostsRequestObject
@@ -4751,6 +5089,61 @@ func (sh *strictHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// GetDnsSettings operation middleware
+func (sh *strictHandler) GetDnsSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetDnsSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDnsSettings(ctx, request.(GetDnsSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDnsSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDnsSettingsResponseObject); ok {
+		if err := validResponse.VisitGetDnsSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateDnsSettings operation middleware
+func (sh *strictHandler) UpdateDnsSettings(w http.ResponseWriter, r *http.Request) {
+	var request UpdateDnsSettingsRequestObject
+
+	var body UpdateDnsSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateDnsSettings(ctx, request.(UpdateDnsSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateDnsSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateDnsSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdateDnsSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Setup operation middleware
 func (sh *strictHandler) Setup(w http.ResponseWriter, r *http.Request) {
 	var request SetupRequestObject
@@ -4975,98 +5368,108 @@ func (sh *strictHandler) UpdateUser(w http.ResponseWriter, r *http.Request, id i
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"AQAA//8=",
+	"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",
+	"/w==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

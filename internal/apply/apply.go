@@ -42,6 +42,9 @@ const (
 	StaticFile  = "traefik.yml"
 	DynamicDir  = "dynamic"
 	DynamicFile = "panel.yml"
+	// EnvFile holds the DNS provider's credentials as NAME=value lines, mode 0600.
+	// The container's run script and the systemd unit's EnvironmentFile= read it.
+	EnvFile = "traefik.env"
 	// CertsDir holds the custom certificate files (certificate chain and private
 	// key in one PEM, mode 0600). It is a sibling of DynamicDir on purpose: a
 	// file inside the watched directory is a stray file to the status warning,
@@ -65,6 +68,8 @@ type Result struct {
 	// from what was on disk and was rewritten.
 	DynamicChanged bool
 	StaticChanged  bool
+	// EnvChanged says the same for traefik.env.
+	EnvChanged bool
 	// Restarted is true when the controller was asked to restart Traefik.
 	Restarted bool
 	// RestartErr is the controller's error, if any. It does not fail the apply.
@@ -174,7 +179,7 @@ func (a *Applier) LastApply() time.Time {
 func (a *Applier) DynamicDir() string { return a.dynDir }
 
 func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result, error) {
-	var dynamic, static []byte
+	var dynamic, static, envFile []byte
 	var certFiles []render.CertFile
 	err := a.st.WithTx(ctx, func(tx *store.Tx) error {
 		// 1. Apply the change.
@@ -223,6 +228,9 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 			return err
 		}
 		certFiles = m.CertFiles
+		if envFile, err = a.renderEnv(ctx, tx); err != nil {
+			return err
+		}
 		return nil
 		// 4. WithTx commits when this function returns nil.
 	})
@@ -231,12 +239,13 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 	}
 
 	// 5. Write the files.
-	res, err := a.publish(dynamic, static, certFiles)
+	res, err := a.publish(dynamic, static, envFile, certFiles)
 	if err != nil {
 		return res, err
 	}
-	// 6. Restart Traefik only if the static config content changed.
-	if res.StaticChanged {
+	// 6. Restart Traefik only if the static config or the env file content
+	// changed: Traefik reads both once, at start.
+	if res.StaticChanged || res.EnvChanged {
 		res.Restarted = true
 		if err := a.ctrl.Restart(ctx); err != nil {
 			res.RestartErr = err
@@ -249,11 +258,11 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 // publish writes the dynamic file first, then the static one. Files are only
 // replaced when their content differs, which also keeps Traefik's file watcher
 // quiet for changes that do not alter a file.
-func (a *Applier) publish(dynamic, static []byte, certFiles []render.CertFile) (res Result, err error) {
+func (a *Applier) publish(dynamic, static, envFile []byte, certFiles []render.CertFile) (res Result, err error) {
 	// Record the time even when a later write fails: the dynamic file may
 	// already have changed, and Traefik is then reloading.
 	defer func() {
-		if res.DynamicChanged || res.StaticChanged {
+		if res.DynamicChanged || res.StaticChanged || res.EnvChanged {
 			a.lastApply.Store(a.now().UnixNano())
 		}
 	}()
@@ -272,6 +281,11 @@ func (a *Applier) publish(dynamic, static []byte, certFiles []render.CertFile) (
 	}
 	if err := a.removeStaleCertFiles(certFiles); err != nil {
 		return res, fmt.Errorf("remove old certificate files: %w", err)
+	}
+	// The env file goes before the static config so that a restart triggered by
+	// either one reads the new credentials. Mode 0600: it holds secrets.
+	if res.EnvChanged, err = a.writeFileIfChanged(filepath.Dir(a.staticP), EnvFile, envFile, certFileMode); err != nil {
+		return res, fmt.Errorf("write %s: %w (the change is stored; files are rewritten by the next apply or start)", EnvFile, err)
 	}
 	if res.StaticChanged, err = a.writeIfChanged(filepath.Dir(a.staticP), StaticFile, static); err != nil {
 		return res, fmt.Errorf("write static config: %w (the change is stored; files are rewritten by the next apply or start)", err)
@@ -309,4 +323,25 @@ func (a *Applier) loadCertificates(ctx context.Context, tx *store.Tx, hosts []mo
 		out = append(out, render.Certificate{ID: id, Combined: combined})
 	}
 	return out, nil
+}
+
+// renderEnv builds the content of traefik.env from the stored DNS settings. An
+// unreadable credential blob (secret.key replaced, value damaged) is logged and
+// rendered as no credentials, never an error: failing here would block every
+// change and the Panel's start, and the credentials can only be entered again
+// through the Panel. The database keeps the blob, so restoring the right key
+// brings the credentials back at the next apply.
+func (a *Applier) renderEnv(ctx context.Context, tx *store.Tx) ([]byte, error) {
+	cfg, err := tx.GetDNS(ctx)
+	if errors.Is(err, store.ErrDNSUnreadable) {
+		a.log.Error("DNS provider credentials skipped: they cannot be decrypted; enter them again in Settings", "provider", cfg.Provider, "error", err)
+		cfg.Env = nil
+	} else if err != nil {
+		return nil, fmt.Errorf("read DNS settings: %w", err)
+	}
+	b, err := render.EnvFile(cfg)
+	if err != nil {
+		return nil, &InvalidConfigError{Err: err}
+	}
+	return b, nil
 }

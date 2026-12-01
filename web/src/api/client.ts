@@ -19,6 +19,8 @@ export type CustomCertificateCreate = components['schemas']['CustomCertificateCr
 export type CustomCertificateUpdate = components['schemas']['CustomCertificateUpdate']
 export type Settings = components['schemas']['Settings']
 export type SettingsInput = components['schemas']['SettingsInput']
+export type DnsSettings = components['schemas']['DnsSettings']
+export type DnsSettingsInput = components['schemas']['DnsSettingsInput']
 
 /** A mutation's result plus whether the server restarted Traefik to apply it. */
 export interface Applied<T> {
@@ -149,6 +151,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       runApplied(client.DELETE('/custom-certificates/{id}', { params: { path: { id } } })),
     getSettings: () => run(client.GET('/settings')),
     updateSettings: (body: SettingsInput) => runApplied(client.PUT('/settings', { body })),
+    getDnsSettings: () => run(client.GET('/settings/dns')),
+    updateDnsSettings: (body: DnsSettingsInput) =>
+      runApplied(client.PUT('/settings/dns', { body })),
+    listDnsProviders: async () => (await run(client.GET('/dns-providers'))).providers,
   }
 }
 

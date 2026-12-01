@@ -240,6 +240,25 @@ The e2e spec `07-custom-certificates.spec.ts` needs the `openssl` CLI to make ce
   no-SAN). `internal/api/certificates_traefik_test.go` serves an uploaded chain from a real
   Traefik, replaces it and checks the served serial.
 
+### The Settings page (DNS provider)
+
+`src/pages/SettingsPage.vue` (admin only, `/settings`) holds one `FormSection` per
+group of settings; today `components/settings/DnsProviderSection.vue`. Later slices
+add their own sections below it.
+
+- **Presets** live in `dns/schema.ts` (Cloudflare, DigitalOcean, Hetzner, Route 53)
+  with their variable names, taken from lego v5.6.0's `providers/dns/*/*.toml`
+  (the version in Traefik v3.7.19). Check them again when the Traefik pin moves.
+  "Other" takes a provider name (a `datalist` fed by `GET /dns-providers`) and manual
+  variables.
+- **Write-only values.** A value field is a password input that starts empty and is
+  rebuilt empty from the server's answer after every save; a stored variable shows a
+  "set" badge and the placeholder says an empty field keeps it. `buildInput` sends a
+  stored variable without `value` to keep it. Nothing the user typed is kept in
+  component state once the save succeeded, and no test or spec may log one.
+- **Tests.** `dns/schema.test.ts` (pure), `pages/SettingsPage.test.ts` (Vitest, the
+  mocked API) and `e2e/06-dns-settings.spec.ts` (Playwright, real Panel).
+
 ### Traefik status in tests
 
 `internal/traefik` unit tests use handcrafted API responses; `internal/api/status_test.go`
@@ -464,6 +483,17 @@ Every pin is an `ARG` at the top of `packaging/Dockerfile`, a base image by tag
 | `S6_OVERLAY_VERSION` and the three `S6_OVERLAY_SHA256_*` | Take the hashes from the release's `s6-overlay-noarch.tar.xz.sha256`, `...-x86_64...` and `...-aarch64...`, and confirm them against a second download. The hashes are in the Dockerfile on purpose: the `.sha256` files sit next to the tarballs, so they detect corruption but not a replaced release. |
 | `WHOAMI_IMAGE` in `smoke.sh` | Tag and digest of `traefik/whoami`. |
 
+### The DNS provider list
+
+`internal/dnsprovider/providers_gen.go` lists the providers lego knows, for the lego
+version that Traefik requires. After bumping `TRAEFIK_IMAGE`, change `TraefikVersion`
+in `internal/dnsprovider/gen/main.go` and run `scripts/generate-dns-providers.sh`
+(it needs the Go module proxy; it downloads Traefik's and lego's modules into the
+module cache and does not touch `go.mod`). Two tests catch a forgotten step:
+`TestTraefikVersionMatchesImage` (offline) and `TestGeneratedFileIsCurrent`, which
+regenerates the list and compares it; it skips without network unless
+`HPM_REQUIRE_LEGO=1` or `HPM_REQUIRE_TRAEFIK=1` (the CI gate) is set.
+
 ### How the container is supervised
 
 `/init` (s6-overlay) runs as root and starts, in order: the oneshot `init-data`
@@ -487,8 +517,13 @@ s6-overlay 3.2.3.2); at runtime the service directories are `/run/service/<name>
   that one service to group `hpm`. This was exercised against the real
   s6-overlay 3.2.3.2 binaries (a user in the group could `s6-svc -r`, a user
   without the grant got "Permission denied").
-- **Not generated yet:** `traefik.env` (DNS credentials, architecture 7.2) does not
-  exist until a later slice; that slice must make `traefik/run` read it.
+- **`traefik.env`** (DNS credentials, architecture 7.6) is written by the Panel into `/data`
+  with mode 0600. `traefik/run` reads it line by line (never sourced), skips lines whose
+  name is invalid or is `PATH`, `LD_*` or `TRAEFIK_*`, and exports the rest before it
+  execs Traefik. Run as root, so a file owned by `hpm` with mode 0600 is readable. Tried
+  with dash and bash against a hostile file (`$(...)` in a value, `PATH=`, `LD_PRELOAD=`,
+  no final newline); BusyBox ash was not available to test, but the script uses only POSIX
+  constructs.
 
 ### Privileged ports without root (the capability decision)
 

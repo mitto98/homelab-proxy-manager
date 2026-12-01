@@ -36,6 +36,28 @@ while [ ! -s "$conf" ]; do
 	sleep 1
 done
 
+# DNS provider credentials: the Panel writes them to /data/traefik.env (mode 0600,
+# owned by hpm) as NAME=value lines, and Traefik reads them from its environment.
+# The file is read line by line and each line exported as one quoted word, never
+# sourced: a value is data, and `. file` would run `$(...)` in it as root. The
+# Panel already refuses bad names and values; this skips them as well so a file
+# edited by hand cannot change PATH or the dynamic loader or stop the service.
+envf=/data/traefik.env
+if [ -r "$envf" ]; then
+	while IFS= read -r line || [ -n "$line" ]; do
+		name=${line%%=*}
+		case $line in '' | '#'*) continue ;; esac
+		case $line in *=*) ;; *) continue ;; esac
+		case $name in
+		'' | *[!A-Z0-9_]* | [0-9]* | PATH | LD_* | TRAEFIK_*)
+			echo "traefik: ignoring invalid line in $envf (variable name $name)" >&2
+			continue
+			;;
+		esac
+		export "$line"
+	done <"$envf"
+fi
+
 # The working directory is the data volume, where Traefik finds acme.json by the
 # relative path the Panel writes. The binary carries cap_net_bind_service (see the
 # Dockerfile), which survives the uid change because file capabilities are

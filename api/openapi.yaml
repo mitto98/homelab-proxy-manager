@@ -655,6 +655,71 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /settings/dns:
+    get:
+      operationId: getDnsSettings
+      summary: The DNS challenge provider and the names of its variables (never their values)
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The DNS settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnsSettings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateDnsSettings
+      summary: Replace the DNS challenge provider and its variables
+      description: |
+        Values are write-only. A variable without `value` keeps the value stored
+        under that name (400 if there is none); a variable with `value` replaces
+        it; a stored variable that is not listed is removed. An empty `provider`
+        with no variables clears the configuration. Traefik restarts when the
+        generated `traefik.env` changes (`X-Traefik-Restarted`).
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DnsSettingsInput" }
+      responses:
+        "200":
+          description: The stored DNS settings
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnsSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /dns-providers:
+    get:
+      operationId: listDnsProviders
+      summary: The DNS challenge providers the Panel accepts
+      description: The lego provider names of the lego version in Traefik, for the provider picker.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: Provider names, sorted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [providers]
+                properties:
+                  providers:
+                    type: array
+                    items: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:
@@ -889,6 +954,44 @@ components:
           type: array
           items: { type: string }
           description: The first domain of every host that uses the resolver
+    DnsSettings:
+      description: |
+        The instance's DNS challenge provider. Variables list names only: a value
+        is never returned, `set` is always true for a stored variable.
+      type: object
+      required: [provider, variables, credentialsUnreadable]
+      properties:
+        provider: { type: string, description: "lego provider name; empty means none" }
+        variables:
+          type: array
+          items:
+            type: object
+            required: [name, set]
+            properties:
+              name: { type: string }
+              set: { type: boolean }
+        credentialsUnreadable:
+          type: boolean
+          description: |
+            The stored values cannot be decrypted (the Panel's secret key changed). `variables`
+            is then empty and the values must be entered again.
+    DnsSettingsInput:
+      type: object
+      required: [provider, variables]
+      properties:
+        provider: { type: string, description: "lego provider name; empty with no variables clears it" }
+        variables:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string, description: "[A-Z_][A-Z0-9_]*, not PATH, LD_* or TRAEFIK_*" }
+              value:
+                type: string
+                writeOnly: true
+                description: Omit to keep the stored value of this variable. Never returned.
     CustomCertificateCreate:
       description: |
         A certificate chain and its private key, both PEM. The names and expiry

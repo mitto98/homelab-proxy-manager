@@ -373,6 +373,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The DNS challenge provider and the names of its variables (never their values) */
+        get: operations["getDnsSettings"];
+        /**
+         * Replace the DNS challenge provider and its variables
+         * @description Values are write-only. A variable without `value` keeps the value stored
+         *     under that name (400 if there is none); a variable with `value` replaces
+         *     it; a stored variable that is not listed is removed. An empty `provider`
+         *     with no variables clears the configuration. Traefik restarts when the
+         *     generated `traefik.env` changes (`X-Traefik-Restarted`).
+         */
+        put: operations["updateDnsSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dns-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The DNS challenge providers the Panel accepts
+         * @description The lego provider names of the lego version in Traefik, for the provider picker.
+         */
+        get: operations["listDnsProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -565,6 +610,33 @@ export interface components {
             error: string;
             /** @description The first domain of every host that uses the resolver */
             domains: string[];
+        };
+        /**
+         * @description The instance's DNS challenge provider. Variables list names only: a value
+         *     is never returned, `set` is always true for a stored variable.
+         */
+        DnsSettings: {
+            /** @description lego provider name; empty means none */
+            provider: string;
+            variables: {
+                name: string;
+                set: boolean;
+            }[];
+            /**
+             * @description The stored values cannot be decrypted (the Panel's secret key changed). `variables`
+             *     is then empty and the values must be entered again.
+             */
+            credentialsUnreadable: boolean;
+        };
+        DnsSettingsInput: {
+            /** @description lego provider name; empty with no variables clears it */
+            provider: string;
+            variables: {
+                /** @description [A-Z_][A-Z0-9_]*, not PATH, LD_* or TRAEFIK_* */
+                name: string;
+                /** @description Omit to keep the stored value of this variable. Never returned. */
+                value?: string;
+            }[];
         };
         /**
          * @description A certificate chain and its private key, both PEM. The names and expiry
@@ -1513,6 +1585,83 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getDnsSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DNS settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSettings"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateDnsSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The stored DNS settings */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSettings"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listDnsProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Provider names, sorted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        providers: string[];
+                    };
+                };
+            };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             500: components["responses"]["Error"];

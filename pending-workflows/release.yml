@@ -8,8 +8,8 @@
 # packaging/Dockerfile builds. Try it with a throwaway tag such as v0.0.1-rc.1 (a
 # prerelease: it moves no floating image tag) before the first real release.
 #
-# BEFORE MOVING IT: replace both COSIGN_INSTALLER_SHA placeholders (slice 7.5) with
-# the commit SHA of sigstore/cosign-installer v4.1.3. The file is invalid until then.
+# sigstore/cosign-installer is pinned to the commit of its v4.1.3 tag (a lightweight
+# tag, so the tag object is the commit: resolved with `git ls-remote --tags`).
 # Keyless signing has not run anywhere (tuf-repo-cdn.sigstore.dev is blocked in the
 # authoring sandbox); the first tag is also its first proof.
 #
@@ -74,12 +74,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       # GoReleaser's signs block calls cosign.
-      # PLACEHOLDER: replace COSIGN_INSTALLER_SHA with the commit SHA of the
-      # v4.1.3 tag of sigstore/cosign-installer (the authoring sandbox could not
-      # resolve it). v4.1.3 installs cosign v3.1.4 by default, the version the
+      # v4.1.3 installs cosign v3.1.4 by default, the version the
       # signs block and docs/verifying-releases.md are written for; pinned
       # explicitly so a new installer default cannot change it unnoticed.
-      - uses: sigstore/cosign-installer@COSIGN_INSTALLER_SHA # v4.1.3
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
           cosign-release: v3.1.4
 
@@ -169,8 +167,7 @@ jobs:
       #    of what was just pushed cannot. One signature covers every tag of this
       #    digest. docker_signs is not used because the image is not built by
       #    GoReleaser, and its default arguments use --key anyway.
-      # PLACEHOLDER: same COSIGN_INSTALLER_SHA as in the release job.
-      - uses: sigstore/cosign-installer@COSIGN_INSTALLER_SHA # v4.1.3
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
           cosign-release: v3.1.4
 

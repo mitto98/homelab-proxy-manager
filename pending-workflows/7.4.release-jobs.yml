@@ -1,0 +1,24 @@
+# PENDING: add this job under `jobs:` in .github/workflows/release.yml (slice [7.4]),
+# after pending-workflows/release.yml has been moved into place. THIS JOB HAS NEVER
+# RUN ON GITHUB; only scripts/check-release-assets_test.sh ran (against a fake gh).
+#
+# What it settles: prerelease packages are named with "~"
+# (homelab-proxy-manager-0.9.0~rc.1-1.x86_64.rpm) and GoReleaser writes that name into
+# checksums.txt. Does GitHub keep "~" in the asset name? If not, `sha256sum --check`
+# in docs/verifying-releases.md would silently skip those files. The first prerelease
+# tag (v0.x.y-rc.1) answers it: this job fails then, and its message says which asset
+# names changed. A release without a suffix has no "~" and passes trivially.
+verify-release-assets:
+  name: published asset names match checksums.txt
+  needs: release
+  runs-on: ubuntu-24.04
+  timeout-minutes: 10
+  permissions:
+    contents: read
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Compare the release's assets with checksums.txt
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: scripts/check-release-assets.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"

@@ -796,3 +796,100 @@ Lintian reports nothing today (three tags are overridden in `.goreleaser.yaml` w
 reason each); the `copyright` file says `UNSPECIFIED` until the project picks a license.
 `rpmlint` is informational only and was not run locally (its Python `rpm` module is
 missing on the dev sandbox).
+
+## Testing the packages on real systems (slice 7.4)
+
+`scripts/check-packages.sh` (slice 7.3) only unpacks the packages. This slice installs
+them, with systemd as PID 1, in a container of every supported distribution on both
+architectures. **The matrix has never run on GitHub**: the authoring sandbox has neither
+a Docker daemon nor systemd. The jobs are `package-fixtures` and `package-install` in
+`pending-workflows/7.4.jobs.yml` (for `ci.yml`), plus `verify-release-assets` in
+`pending-workflows/7.4.release-jobs.yml` (for `release.yml`). Expect the first run to
+need fixes, and read each leg's job summary: it lists the facts the test records
+(`FINDING` lines).
+
+| Path | What it is |
+|---|---|
+| `packaging/test/build-fixtures.sh` | Builds two package versions with GoReleaser, from generated copies of `.goreleaser.yaml`: `old` = `0.9.0-rc.1`, `new` = `0.9.0` whose env file has one more default line. The packages are built once, on amd64, and installed on both architectures (pure Go) |
+| `packaging/test/run-in-container.sh` | Starts the container (`--privileged --cgroupns=host`, writable `/sys/fs/cgroup`, tmpfs on `/run`, `/run/lock`, `/tmp`), waits for `running` or `degraded`, runs the test in it |
+| `packaging/test/install-test.sh` | The test, POSIX sh, runs inside the container (see its header for the seven steps) |
+| `packaging/test/fetch-traefik.sh` | Downloads the Traefik pinned in `internal/traefiktest/pin.go` and checks its sha256 there |
+| `packaging/test/maintainer-scripts_test.sh` | Runs on any machine: the `$1` conventions of the three maintainer scripts against stub `systemctl`, `useradd`, `getent` |
+| `scripts/check-release-assets.sh` (+ `_test.sh`) | After a release is published: every name in `checksums.txt` exists as an asset, and the checksums pass |
+
+Run the parts that need no container locally: `packaging/test/maintainer-scripts_test.sh`,
+`scripts/check-release-assets_test.sh`, and
+`packaging/test/build-fixtures.sh /tmp/fx` (needs `goreleaser`; set
+`BUILD_FIXTURES_SKIP_BEFORE=1` when `web/dist` and `packaging/linux/changelog.gz` already
+exist) followed by `scripts/check-packages.sh /tmp/fx/new`. With Docker and a Traefik from
+`fetch-traefik.sh`:
+`TRAEFIK_VERSION=3.7.19 packaging/test/run-in-container.sh almalinux/9-init rpm /tmp/fx /tmp/traefik/traefik`
+(an image that has no init needs the fifth argument, a script that installs systemd and
+ends in `exec`; see the matrix).
+
+**The matrix** (10 legs): Debian 12, Ubuntu 22.04, AlmaLinux 9, Rocky 9 and Fedora, each
+on `ubuntu-24.04` and `ubuntu-24.04-arm` (never `ubuntu-latest`, which moves to 26.04).
+Images are pinned by digest. `jrei/systemd-debian:12` and `jrei/systemd-ubuntu:22.04` are
+published for amd64 only (Docker Hub, 2026-12-01), so the arm64 legs use the official
+`debian:12` and `ubuntu:22.04` and install systemd when the container starts, the same
+way Fedora (no init image) always does. To bump an image: take the digest of the
+multi-arch index from Docker Hub (`GET https://hub.docker.com/v2/repositories/<repo>/tags/<tag>`,
+field `digest`) and change it in every row that uses the image.
+
+**What the test proves, per target:** install creates the system user (home is the data
+directory, shell `nologin`), the units, the env file and the docs, enables three units and
+starts nothing, and does not create `/var/lib/homelab-proxy-manager`. Started as the
+README says, the Panel runs as its user, `StateDirectory=` creates the data directory as
+`user:user 0750`, the Panel writes `traefik.yml` and answers `/api/status`. Without a
+Traefik the unit fails with the message that says how to install it. With the real
+Traefik (the pinned version, not a stub) the unit starts from the Panel's own
+`traefik.yml`, its API reports the pinned version, it runs as the service user with
+`CapAmb`/`CapEff` exactly `CAP_NET_BIND_SERVICE` and listens on 80 and 443. The path unit
+restarts it after an in-place write and after an atomic `mv` of `traefik.yml` and of
+`traefik.env`, not after an unrelated file, and not when Traefik was stopped. An upgrade
+from the rc to the final version (so `~` ordering is exercised) keeps a local edit of the
+env file, offers the new default as `.dpkg-dist` (deb, installed with `--force-confold`)
+or `.rpmnew` (rpm), restarts the running Panel and Traefik, and leaves secret, database
+and user alone. Removal stops and disables the units and removes them and the binary but
+keeps `/var/lib/homelab-proxy-manager`, the user, and the env file; `dpkg -P` then removes
+`/etc/homelab-proxy-manager`; a reinstall starts on the kept data.
+
+### What the 7.4 work found (and what is still open)
+
+Checked here, without a container:
+
+- **GoReleaser and nfpm write `~` into prerelease package names** in both formats:
+  `homelab-proxy-manager_0.9.0~rc.1-1_amd64.deb`, `homelab-proxy-manager-0.9.0~rc.1-1.x86_64.rpm`.
+  `0.9.0~rc.1-1` sorts before `0.9.0-1` in dpkg (`dpkg --compare-versions`) and rpm
+  (`rpm.vercmp`), so the rc-to-final upgrade the test performs is a real upgrade.
+- **rpm and a modified `%config(noreplace)` file** (rpm 4.18.2, run with `--root`,
+  `--noscripts` in a scratch root): an upgrade whose shipped default changed keeps the local
+  file and writes `homelab-proxy-manager.env.rpmnew`; **removal (`rpm -e`) renames the
+  modified file to `homelab-proxy-manager.env.rpmsave`**, so after `dnf remove` the env
+  file is no longer at its path, and a reinstall installs the shipped default again. dpkg
+  keeps a conffile on `dpkg -r`. This is how rpm treats config files, not a defect of the
+  package; the content is kept under the `.rpmsave` name and the test accepts either.
+- **Docker Hub:** `rockylinux/rockylinux:9-ubi-init` exists (amd64, arm64, ppc64le, s390x);
+  `almalinux/9-init` has amd64 and arm64; the official `fedora:latest` was Fedora 45 and has
+  amd64 and arm64; the two jrei images are amd64 only (see above).
+
+Not settled until the matrix has run (each shows up as a failure or a `FINDING` line):
+whether the flag set brings up systemd on a real runner for every image; Fedora's
+install-then-`exec` init; arm64 behaviour; the rpm scriptlet arguments under systemd (the
+test checks their effects, not the arguments: a `%preun` that wrongly saw `$1 = 1` on
+removal would leave units running and fail "is stopped"; the arguments themselves are
+tested by `maintainer-scripts_test.sh`); **SELinux**: the runners' kernel has no SELinux, so a
+Fedora or Rocky container runs unconfined and `StateDirectory=` and
+`/usr/local/bin/traefik` under `init_t` are *not* tested. Each leg prints a `selinux:`
+finding saying so. Check once by hand on a real Fedora or RHEL 9 host
+(`getenforce`, `ausearch -m avc -ts recent` after starting both units; a `traefik` copied to
+`/usr/local/bin` gets `bin_t`, which a service may execute); and whether GitHub keeps `~`
+in uploaded asset names (`verify-release-assets` asks the first prerelease; if it fails,
+`checksums.txt` names files the release does not have under that name).
+
+`dnf install ./x.rpm` and `apt install ./x.deb` are not exercised: the test uses `rpm -i/-U/-e`
+and `dpkg -i/-r/-P`, which have no repository metadata or network in the way. A deb upgrade
+without `--force-confold` over an edited env file with a changed default fails on a
+non-interactive stdin; the test does not repeat that failure, it only asserts that the new
+default really differs between the two versions (otherwise both formats keep the file
+trivially).

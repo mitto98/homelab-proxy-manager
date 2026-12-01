@@ -426,6 +426,7 @@ Built by nfpm through GoReleaser's `nfpms:` block in `.goreleaser.yaml`; sources
 - **Maintainer scripts** (`postinstall`, `preremove`, `postremove`; nfpm copies them verbatim, so each handles both conventions: deb `$1` is `configure`/`remove`/`upgrade`, rpm `$1` is the number of instances left). `postinstall` creates the user guarded by `getent`, enables the units but does not start them on first install (Traefik is not there yet) and prints Traefik install instructions; on upgrade it `try-restart`s running units. `preremove` stops and disables only on real removal.
 - No distro or official Traefik package exists, so the package declares **no `Depends:`** on one (`docs/research/traefik-distro-packages.md`). The instructions point to the upstream release tarball, never to `apt install traefik`.
 - Docs shipped: `changelog` (a pointer to the release notes; the deb gets a revision, `-1`, so it is non-native) and `README.Traefik` in both formats, `copyright` in the deb (its license is `UNSPECIFIED` until the project picks one); lintian runs non-blocking in CI and rpmlint is informational. Migrations run when the Panel starts, never in package scripts.
+- **Tested on real systems** (slice 7.4, `docs/development.md`): a CI matrix installs the packages with systemd as PID 1 in containers of Debian 12, Ubuntu 22.04, AlmaLinux 9, Rocky 9 and Fedora on amd64 and arm64, with the pinned Traefik, and checks install, the Panel and Traefik starting, the path-unit restart, an upgrade that keeps a locally edited env file (deb with `--force-confold`), and removal. On rpm systems `rpm -e` renames a modified env file to `.rpmsave` (dpkg keeps it until purge); the data directory and the user are kept either way.
 
 ### Backup and signing
 
@@ -444,6 +445,7 @@ Built by nfpm through GoReleaser's `nfpms:` block in `.goreleaser.yaml`; sources
 - **Renderer**: golden-file tests over a table of host configurations. No Traefik needed.
 - **Store and apply**: tests on a temporary SQLite database, including rollback on validation failure.
 - **Integration**: in CI, start a pinned Traefik with generated config, then assert the routes load through its API and requests are routed. This is where the open points flagged "confirm at build time" get settled.
+- **Packages**: `scripts/check-packages.sh` unpacks them (slice 7.3); a container matrix with systemd installs, upgrades and removes them on every target distribution and architecture (section 10, slice 7.4).
 - **Real ACME**: Pebble, a local ACME test server, runs as a plain loopback process next to the pinned Traefik; a host created through the Panel's API gets a certificate over HTTP-01 and over TLS-ALPN-01 (section 7.4), and a wildcard host with its apex gets one over DNS-01 against the challtestsrv DNS mock (section 7.5); see `docs/development.md`. Renewal is not tested.
 - **API**: handler tests against the OpenAPI spec.
 - **Frontend**: Vitest for components; Playwright end-to-end tests against the built binary.

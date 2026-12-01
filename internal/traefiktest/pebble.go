@@ -185,6 +185,9 @@ type Pebble struct {
 	HTTPPort, TLSPort int
 	// DNSAddr is the address of the DNS mock.
 	DNSAddr string
+	// DNSMgmtAddr is the DNS mock's management API (set-txt, clear-txt), where a
+	// DNS-01 test publishes its challenge records; see [Pebble.StartTXTRelay].
+	DNSMgmtAddr string
 
 	acmeAddr, mgmtAddr string // loopback host:port of the two APIs
 	outPeb             *syncBuffer
@@ -234,15 +237,16 @@ func startPebbleOnce(t testing.TB, f pebbleFiles, httpPort, tlsPort int) (*Pebbl
 	}
 
 	p := &Pebble{
-		ACMEURL:    "https://" + net.JoinHostPort("localhost", strconv.Itoa(acmePort)) + "/dir",
-		CACertFile: f.minica,
-		HTTPPort:   httpPort,
-		TLSPort:    tlsPort,
-		DNSAddr:    loop(dnsPort),
-		acmeAddr:   loop(acmePort),
-		mgmtAddr:   loop(mgmtPort),
-		outPeb:     &syncBuffer{},
-		outDNS:     &syncBuffer{},
+		ACMEURL:     "https://" + net.JoinHostPort("localhost", strconv.Itoa(acmePort)) + "/dir",
+		CACertFile:  f.minica,
+		HTTPPort:    httpPort,
+		TLSPort:     tlsPort,
+		DNSAddr:     loop(dnsPort),
+		DNSMgmtAddr: loop(dnsMgmtPort),
+		acmeAddr:    loop(acmePort),
+		mgmtAddr:    loop(mgmtPort),
+		outPeb:      &syncBuffer{},
+		outDNS:      &syncBuffer{},
 	}
 	pool := x509.NewCertPool()
 	pem, err := os.ReadFile(f.minica)

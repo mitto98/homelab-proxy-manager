@@ -334,7 +334,9 @@ host-1-https:
 
 Traefik loads it (router `enabled`, the block returned by `/api/http/routers`) and its certificate request log line names `["*.example.com","example.com"]`: one order, so one certificate with both names. Once `domains` is set Traefik stops deriving names from the rule, so the renderer lists every domain of the host: a wildcard is one item, its apex (when the host lists it) is that item's `sans`, a plain domain that no wildcard of the host covers gets an item of its own, and `a.example.com` next to `*.example.com` needs none. A host without a wildcard gets no `domains` key, so existing output is byte for byte unchanged.
 
-**The apex as a second `domains` item** (`- main: '*.example.com'`, `- main: example.com`) is accepted by Traefik too, but each item is its own certificate request: the log shows `["*.two.test"]` and `["two.test"]` as separate orders. That means two certificates and two issuances per renewal, which is why the renderer uses `sans`. Only the loading was checked; issuance is slice 4.6.
+**The apex as a second `domains` item** (`- main: '*.example.com'`, `- main: example.com`) is accepted by Traefik too, but each item is its own certificate request: the log shows `["*.two.test"]` and `["two.test"]` as separate orders. That means two certificates and two issuances per renewal, which is why the renderer uses `sans`. Only the loading was checked there.
+
+**Real wildcard issuance (verified by slice 4.6).** `internal/api/acme_pebble_dns_test.go` creates a `dns` resolver and the host `*.example.test` plus `example.test` through the API and has Traefik 3.7.19 obtain the certificate from Pebble over DNS-01: one `acme.json` entry `domain: {main: "*.example.test", sans: ["example.test"]}`, one leaf with both SANs that verifies against Pebble's root for `foo.example.test` and for the apex. The provider is lego's `httpreq` (the Panel refuses `exec`, 7.6), whose `HTTPREQ_ENDPOINT` in `traefik.env` points at a test relay that publishes the TXT records to `pebble-challtestsrv`. The test edits the generated `traefik.yml` only for the mock DNS (see `docs/development.md`). Renewal, CNAME-delegated `_acme-challenge` and a GitHub-hosted runner are not tested.
 
 ### 7.6 DNS challenge credentials
 
@@ -432,7 +434,7 @@ The Vue SPA lives in `web/`, is served by the Go binary from `embed.FS`, and tal
 - **Renderer**: golden-file tests over a table of host configurations. No Traefik needed.
 - **Store and apply**: tests on a temporary SQLite database, including rollback on validation failure.
 - **Integration**: in CI, start a pinned Traefik with generated config, then assert the routes load through its API and requests are routed. This is where the open points flagged "confirm at build time" get settled.
-- **Real ACME**: Pebble, a local ACME test server, runs as a plain loopback process next to the pinned Traefik; a host created through the Panel's API gets a certificate over HTTP-01 and over TLS-ALPN-01 (section 7.4, `docs/development.md`). Renewal is not tested.
+- **Real ACME**: Pebble, a local ACME test server, runs as a plain loopback process next to the pinned Traefik; a host created through the Panel's API gets a certificate over HTTP-01 and over TLS-ALPN-01 (section 7.4), and a wildcard host with its apex gets one over DNS-01 against the challtestsrv DNS mock (section 7.5); see `docs/development.md`. Renewal is not tested.
 - **API**: handler tests against the OpenAPI spec.
 - **Frontend**: Vitest for components; Playwright end-to-end tests against the built binary.
 

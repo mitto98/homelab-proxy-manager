@@ -446,6 +446,33 @@ through Traefik to an upstream and waits for the Panel to call the host `active`
 - Not tested: renewal. It needs a Pebble profile with a short lifetime and a
   Traefik restart (`docs/research/pebble-acme-ci.md`, section 5).
 
+### Wildcard issuance over DNS-01 (slice 4.6)
+
+`TestPebbleDNS01Wildcard` in `internal/api/acme_pebble_dns_test.go` sets a DNS
+provider and a `dns` resolver through the API, creates one host with `*.example.test`
+and `example.test`, and has Traefik obtain the certificate from Pebble. It asserts one
+`acme.json` entry `{main: "*.example.test", sans: ["example.test"]}`, a leaf with both
+SANs, a chain that verifies against Pebble's root for `foo.example.test` and the apex,
+verified HTTPS requests to both, and the Panel calling the host `active`. It takes about
+7 s and runs with the other `Pebble` tests.
+
+- **Provider: `httpreq`, not `exec`.** The issue named lego's `exec`, but the Panel
+  refuses it (architecture 7.6), and a test should configure Traefik as a user can.
+  The DNS settings are `httpreq` with `HTTPREQ_ENDPOINT=<url>`, which reaches Traefik
+  through the Panel's own `traefik.env`. `traefiktest.Pebble.StartTXTRelay` is the
+  endpoint: `/present` becomes challtestsrv's `/set-txt` and `/cleanup` becomes
+  `/clear-txt` (the route is `set-txt`, not `add-txt`; it appends, `clear-txt` removes
+  all values of the name, so one relay serves one issuance). `exec`'s 60 s
+  `EXEC_SEQUENCE_INTERVAL` wait does not exist for `httpreq`, which solves both
+  authorizations in parallel.
+- **Edits to the generated `traefik.yml`**, besides `caServer` and `caCertificates`:
+  `dnsChallenge.resolvers: [<challtestsrv DNS address>]` and
+  `dnsChallenge.propagation.disableANSChecks: true`. challtestsrv answers `SOA` queries
+  with `NOTIMP`, so the default authoritative-nameserver check retries until its 60 s
+  timeout (removing the second edit makes the test fail after 90 s). Pebble itself runs
+  with `-dnsserver` pointing at the same mock (already so in the harness).
+- Not tested: renewal, a GitHub-hosted runner, CNAME-delegated `_acme-challenge`.
+
 ## Migrations
 
 Numbered files in `migrations/`, applied in order, each in one transaction, and

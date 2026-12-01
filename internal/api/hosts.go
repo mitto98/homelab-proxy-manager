@@ -78,6 +78,20 @@ func invalidBody(err error) Error {
 
 var hostNotFound = Error{Error: "host not found"}
 
+// deleteHostOfKind deletes a host only if it is of the given kind, so that the
+// Proxy Hosts routes cannot remove a Redirection Host and the other way round
+// (the id is "not found" there, as it is for reads and updates).
+func deleteHostOfKind(ctx context.Context, tx *store.Tx, id int64, kind string) error {
+	h, err := tx.GetHost(ctx, id)
+	if err != nil {
+		return err
+	}
+	if h.Kind != kind {
+		return store.ErrNotFound
+	}
+	return tx.DeleteHost(ctx, id)
+}
+
 func (s *Server) ListHosts(ctx context.Context, _ ListHostsRequestObject) (ListHostsResponseObject, error) {
 	hosts, err := s.store.ListHosts(ctx)
 	if err != nil {
@@ -85,7 +99,9 @@ func (s *Server) ListHosts(ctx context.Context, _ ListHostsRequestObject) (ListH
 	}
 	out := make(ListHosts200JSONResponse, 0, len(hosts))
 	for _, h := range hosts {
-		out = append(out, toHost(h))
+		if h.Kind == model.KindProxy { // Redirection Hosts have their own routes
+			out = append(out, toHost(h))
+		}
 	}
 	return out, nil
 }
@@ -118,6 +134,9 @@ func (s *Server) CreateHost(ctx context.Context, req CreateHostRequestObject) (C
 
 func (s *Server) GetHost(ctx context.Context, req GetHostRequestObject) (GetHostResponseObject, error) {
 	h, err := s.store.GetHost(ctx, req.Id)
+	if err == nil && h.Kind != model.KindProxy {
+		err = store.ErrNotFound
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return GetHost404JSONResponse(hostNotFound), nil
 	}
@@ -155,7 +174,7 @@ func (s *Server) UpdateHost(ctx context.Context, req UpdateHostRequestObject) (U
 }
 
 func (s *Server) DeleteHost(ctx context.Context, req DeleteHostRequestObject) (DeleteHostResponseObject, error) {
-	res, err := s.applier.Apply(ctx, func(tx *store.Tx) error { return tx.DeleteHost(ctx, req.Id) })
+	res, err := s.applier.Apply(ctx, func(tx *store.Tx) error { return deleteHostOfKind(ctx, tx, req.Id, model.KindProxy) })
 	if errors.Is(err, store.ErrNotFound) {
 		return DeleteHost404JSONResponse(hostNotFound), nil
 	}

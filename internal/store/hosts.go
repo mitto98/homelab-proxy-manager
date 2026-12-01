@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,11 +68,17 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkAccessList(ctx, h.AccessListID); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkRedirectCycle(ctx, h); err != nil {
+		return model.Host{}, err
+	}
+	target, code, preserve := redirectColumns(h)
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO hosts (kind, enabled, upstream_scheme, upstream_host, upstream_port, upstream_skip_tls_verify,
+		                    redirect_target, redirect_status_code, redirect_preserve_path,
 		                    acme_resolver_id, custom_certificate_id, access_list_id, force_https, hsts_enabled, hsts_include_subdomains)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		h.Kind, h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		h.Kind, h.Enabled, nullString(h.UpstreamScheme), nullString(h.UpstreamHost), nullPort(h.UpstreamPort), h.UpstreamSkipTLSVerify,
+		target, code, preserve,
 		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
 	if err != nil {
 		return model.Host{}, err
@@ -89,6 +96,13 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 // UpdateHost replaces a host's fields and domains. It returns ErrNotFound if
 // the host does not exist.
 func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
+	// An id of the other kind is unknown, before any other check can answer
+	// something about it (a domain conflict, say).
+	if cur, err := t.GetHost(ctx, h.ID); err != nil {
+		return model.Host{}, err
+	} else if cur.Kind != h.Kind {
+		return model.Host{}, ErrNotFound
+	}
 	if err := t.checkDomains(ctx, h.ID, h.Domains); err != nil {
 		return model.Host{}, err
 	}
@@ -101,13 +115,21 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkAccessList(ctx, h.AccessListID); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkRedirectCycle(ctx, h); err != nil {
+		return model.Host{}, err
+	}
+	target, code, preserve := redirectColumns(h)
+	// A host never changes kind: the kind in the WHERE clause makes a Proxy
+	// Host's id unknown to the Redirection Hosts routes and the other way round.
 	res, err := t.q.ExecContext(ctx,
 		`UPDATE hosts SET enabled = ?, upstream_scheme = ?, upstream_host = ?, upstream_port = ?,
-		        upstream_skip_tls_verify = ?, acme_resolver_id = ?, custom_certificate_id = ?, access_list_id = ?, force_https = ?, hsts_enabled = ?,
+		        upstream_skip_tls_verify = ?, redirect_target = ?, redirect_status_code = ?, redirect_preserve_path = ?,
+		        acme_resolver_id = ?, custom_certificate_id = ?, access_list_id = ?, force_https = ?, hsts_enabled = ?,
 		        hsts_include_subdomains = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-		  WHERE id = ?`,
-		h.Enabled, h.UpstreamScheme, h.UpstreamHost, h.UpstreamPort, h.UpstreamSkipTLSVerify,
-		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID)
+		  WHERE id = ? AND kind = ?`,
+		h.Enabled, nullString(h.UpstreamScheme), nullString(h.UpstreamHost), nullPort(h.UpstreamPort), h.UpstreamSkipTLSVerify,
+		target, code, preserve,
+		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID, h.Kind)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -274,7 +296,8 @@ func (t *Tx) insertDomains(ctx context.Context, hostID int64, domains []string) 
 func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.Host, error) {
 	rows, err := t.q.QueryContext(ctx,
 		`SELECT h.id, h.kind, h.enabled, COALESCE(h.upstream_scheme, ''), COALESCE(h.upstream_host, ''),
-		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify, h.acme_resolver_id, h.custom_certificate_id,
+		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify,
+		        COALESCE(h.redirect_target, ''), h.redirect_status_code, h.redirect_preserve_path, h.acme_resolver_id, h.custom_certificate_id,
 		        h.access_list_id, h.force_https, h.hsts_enabled, h.hsts_include_subdomains, h.created_at, h.updated_at
 		   FROM hosts h `+where+` ORDER BY h.id`, args...)
 	if err != nil {
@@ -287,7 +310,8 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		var h model.Host
 		var created, updated string
 		if err := rows.Scan(&h.ID, &h.Kind, &h.Enabled, &h.UpstreamScheme, &h.UpstreamHost,
-			&h.UpstreamPort, &h.UpstreamSkipTLSVerify, &h.ACMEResolverID, &h.CustomCertificateID,
+			&h.UpstreamPort, &h.UpstreamSkipTLSVerify,
+			&h.RedirectTarget, &h.RedirectStatusCode, &h.RedirectPreservePath, &h.ACMEResolverID, &h.CustomCertificateID,
 			&h.AccessListID, &h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
 			return nil, err
 		}
@@ -296,6 +320,10 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		}
 		if h.UpdatedAt, err = time.Parse(timeLayout, updated); err != nil {
 			return nil, err
+		}
+		if h.Kind != model.KindRedirect {
+			// The columns hold defaults for a Proxy Host; they mean nothing there.
+			h.RedirectStatusCode, h.RedirectPreservePath = 0, false
 		}
 		h.Domains = []string{}
 		byID[h.ID] = len(hosts)
@@ -324,6 +352,77 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		}
 	}
 	return hosts, drows.Err()
+}
+
+// nullString and nullPort store an empty upstream field as NULL, which is what
+// a Redirection Host has (the schema's CHECK wants them set for a Proxy Host).
+func nullString(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
+}
+
+func nullPort(v int) any {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+
+// redirectColumns are the values stored in the redirect columns. A Proxy Host
+// stores the column defaults (its model fields are zero).
+func redirectColumns(h model.Host) (target any, code int, preserve bool) {
+	if h.Kind != model.KindRedirect {
+		return nil, model.RedirectPermanent, true
+	}
+	return h.RedirectTarget, h.RedirectStatusCode, h.RedirectPreservePath
+}
+
+// checkRedirectCycle returns a *model.ValidationError on redirectTarget when h is
+// a Redirection Host whose target leads back to itself through other
+// Redirection Hosts (A redirects to a domain of B, B to a domain of A). Traefik
+// skips a redirect to an identical URL but cannot see a cycle between hosts, so
+// a browser would bounce until it gives up. Disabled hosts count too: enabling
+// one later would otherwise create the loop silently.
+func (t *Tx) checkRedirectCycle(ctx context.Context, h model.Host) error {
+	if h.Kind != model.KindRedirect {
+		return nil
+	}
+	all, err := t.ListHosts(ctx)
+	if err != nil {
+		return err
+	}
+	// hosts[0] is the host being saved, which replaces its stored version.
+	hosts := []model.Host{h}
+	for _, o := range all {
+		if o.Kind == model.KindRedirect && o.ID != h.ID {
+			hosts = append(hosts, o)
+		}
+	}
+	cur := h
+	for range hosts { // a path without a repeat is at most len(hosts) hops
+		tg, err := model.ParseRedirectTarget(cur.RedirectTarget)
+		if err != nil {
+			return nil // validation reports it
+		}
+		next := -1
+		for i := range hosts {
+			if slices.Contains(hosts[i].Domains, tg.Host) {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			return nil
+		}
+		if next == 0 {
+			return &model.ValidationError{Field: "redirectTarget",
+				Message: fmt.Sprintf("the target leads back to this host (through %q), which would redirect in a loop", cur.Domains[0])}
+		}
+		cur = hosts[next]
+	}
+	return nil
 }
 
 func placeholders(n int) string {

@@ -1,0 +1,24 @@
+http:
+    routers:
+        host-7-http:
+            rule: Host(`old.example`) || Host(`www.old.example`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-7-redirect
+        host-7-https:
+            rule: Host(`old.example`) || Host(`www.old.example`)
+            entryPoints:
+                - websecure
+            service: noop@internal
+            middlewares:
+                - host-7-redirect
+            tls:
+                certResolver: resolver-1
+    middlewares:
+        host-7-redirect:
+            redirectRegex:
+                regex: ^https?://[^/]+(.*)$
+                replacement: https://new.example:8443/base${1}
+                permanent: true

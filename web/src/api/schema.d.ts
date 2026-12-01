@@ -160,7 +160,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all hosts, oldest first */
+        /**
+         * List all Proxy Hosts, oldest first
+         * @description Redirection Hosts are under `/redirection-hosts`.
+         */
         get: operations["listHosts"];
         put?: never;
         /** Create a Proxy Host */
@@ -190,6 +193,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/redirection-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all Redirection Hosts, oldest first */
+        get: operations["listRedirectionHosts"];
+        put?: never;
+        /**
+         * Create a Redirection Host
+         * @description Redirection Hosts share the domain namespace with Proxy Hosts: a domain
+         *     cannot be in both (`409`, `field: domains`). They have no Access List.
+         *     Their status is read with `GET /hosts/{id}/status` like a Proxy Host's.
+         */
+        post: operations["createRedirectionHost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/redirection-hosts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /** @description The id of a Proxy Host is unknown here (`404`), and the other way round. */
+        get: operations["getRedirectionHost"];
+        /** Replace a Redirection Host's fields and domains */
+        put: operations["updateRedirectionHost"];
+        post?: never;
+        delete: operations["deleteRedirectionHost"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/status": {
         parameters: {
             query?: never;
@@ -200,8 +246,9 @@ export interface paths {
         /**
          * The status of every host in one call
          * @description One pass over Traefik's API however many hosts exist, so the UI can poll
-         *     it every few seconds. Hosts are ordered like `GET /hosts`. When Traefik's
-         *     API is unreachable every enabled host is `unknown`.
+         *     it every few seconds. Covers Proxy Hosts and Redirection Hosts, ordered
+         *     by id (oldest first). When Traefik's API is unreachable every enabled
+         *     host is `unknown`.
          */
         get: operations["listHostStatuses"];
         put?: never;
@@ -621,6 +668,73 @@ export interface components {
             forceHttps: boolean;
             hstsEnabled: boolean;
             hstsIncludeSubdomains: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /**
+         * @description The editable fields of a Redirection Host. Domains are lower-cased by the
+         *     server. There is no Access List, and no HSTS, on a Redirection Host.
+         */
+        RedirectionHostInput: {
+            /** @description Domain names that redirect, in the order shown to users. Each must be unique across all hosts. */
+            domains: string[];
+            /**
+             * @description Where visitors are sent: an absolute `http` or `https` URL with an
+             *     ASCII host (punycode for international names), an optional port, and
+             *     no spaces, user name or password, query string (`?`) or fragment
+             *     (`#`). It must not point at one of the host's own domains, or lead
+             *     back to the host through other Redirection Hosts (`400`, `field:
+             *     redirectTarget`).
+             */
+            redirectTarget: string;
+            /**
+             * @description `301` is permanent, `302` temporary. Requests other than GET are answered 308 and 307, which keep the method.
+             * @default 301
+             * @enum {integer}
+             */
+            redirectStatusCode: 301 | 302;
+            /**
+             * @description Append the request's path and query to the target. When false every
+             *     request goes to the target as written.
+             * @default true
+             */
+            redirectPreservePath: boolean;
+            /** @default true */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description The ACME resolver that obtains the certificate, or `null` (the default) for plain HTTP only. It must exist.
+             */
+            acmeResolverId?: number | null;
+            /**
+             * Format: int64
+             * @description A custom certificate to serve instead, or `null`. It must exist and cover every domain. At most one of `acmeResolverId` and `customCertificateId` may be set.
+             */
+            customCertificateId?: number | null;
+            /**
+             * @description Send HTTP requests to HTTPS first, then to the target. Needs a certificate.
+             * @default false
+             */
+            forceHttps: boolean;
+        };
+        RedirectionHost: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "redirect";
+            enabled: boolean;
+            domains: string[];
+            redirectTarget: string;
+            /** @enum {integer} */
+            redirectStatusCode: 301 | 302;
+            redirectPreservePath: boolean;
+            /** Format: int64 */
+            acmeResolverId: number | null;
+            /** Format: int64 */
+            customCertificateId: number | null;
+            forceHttps: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1287,6 +1401,143 @@ export interface operations {
         };
     };
     deleteHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listRedirectionHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Redirection Hosts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedirectionHost"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createRedirectionHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedirectionHostInput"];
+            };
+        };
+        responses: {
+            /** @description The created Redirection Host */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedirectionHost"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getRedirectionHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Redirection Host */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedirectionHost"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateRedirectionHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedirectionHostInput"];
+            };
+        };
+        responses: {
+            /** @description The updated Redirection Host */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedirectionHost"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteRedirectionHost: {
         parameters: {
             query?: never;
             header?: never;

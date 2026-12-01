@@ -307,7 +307,7 @@ func (a *Applier) publish(dynamic, static, envFile []byte, certFiles []render.Ce
 	return res, nil
 }
 
-// loadCertificates reads the custom certificates that enabled Proxy Hosts use
+// loadCertificates reads the custom certificates that enabled hosts use
 // and decrypts their keys into the combined PEM the renderer writes to disk. A
 // key that cannot be decrypted (secret.key was replaced or the value is
 // damaged) is logged and left out, not an error: failing here would make every
@@ -317,7 +317,7 @@ func (a *Applier) loadCertificates(ctx context.Context, tx *store.Tx, hosts []mo
 	seen := map[int64]bool{}
 	var out []render.Certificate
 	for _, h := range hosts {
-		if !h.Enabled || h.Kind != model.KindProxy || h.CustomCertificateID == nil || seen[*h.CustomCertificateID] {
+		if !h.Enabled || h.CustomCertificateID == nil || seen[*h.CustomCertificateID] {
 			continue
 		}
 		id := *h.CustomCertificateID

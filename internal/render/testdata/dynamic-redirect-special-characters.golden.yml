@@ -1,0 +1,27 @@
+http:
+    routers:
+        host-7-http:
+            rule: Host(`old.example`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-7-redirect
+        host-8-http:
+            rule: Host(`other.example`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-8-redirect
+    middlewares:
+        host-7-redirect:
+            redirectRegex:
+                regex: ^https?://[^/]+(.*)$
+                replacement: https://new.example/a$$1/b$$$$/%7B%7Bx%7D%7D/c+d%28e%29${1}
+                permanent: true
+        host-8-redirect:
+            redirectRegex:
+                regex: ^https?://[^/]+.*$
+                replacement: https://new.example/a$$1
+                permanent: false

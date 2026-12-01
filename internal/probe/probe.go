@@ -107,7 +107,7 @@ func Address(h model.Host) string {
 // probed (host disabled, or no cycle has reached it yet), which the status
 // model reads as "no information". It never dials and never blocks on a probe.
 func (p *Prober) Health(h model.Host) *traefik.UpstreamHealth {
-	if p == nil || !h.Enabled {
+	if p == nil || !h.Enabled || h.Kind != model.KindProxy {
 		return nil
 	}
 	p.mu.RLock()
@@ -164,7 +164,8 @@ func (p *Prober) cycle(ctx context.Context) {
 	var targets []string
 	want := map[string]bool{}
 	for _, h := range hosts {
-		if !h.Enabled {
+		// A Redirection Host has no upstream to dial.
+		if !h.Enabled || h.Kind != model.KindProxy {
 			continue
 		}
 		if a := Address(h); !want[a] {

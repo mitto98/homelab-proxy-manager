@@ -9,7 +9,18 @@ import (
 )
 
 // Host kinds.
-const KindProxy = "proxy"
+const (
+	KindProxy    = "proxy"
+	KindRedirect = "redirect"
+)
+
+// Redirect status codes a Redirection Host can answer with. Traefik's
+// redirectRegex has only "permanent" or not, which is 301 or 302 (the method is
+// kept as 308 or 307 for non-GET requests); no other code can be had.
+const (
+	RedirectPermanent = 301
+	RedirectTemporary = 302
+)
 
 // Upstream schemes.
 const (
@@ -17,8 +28,9 @@ const (
 	SchemeHTTPS = "https"
 )
 
-// Host is a Proxy Host: one or more public domain names forwarded to an
-// upstream. Redirection Hosts (stage 5) share the storage but are a separate kind.
+// Host is a Proxy Host (one or more public domain names forwarded to an
+// upstream) or a Redirection Host (domain names that redirect to another URL).
+// Both share the storage; Kind says which fields are meaningful.
 type Host struct {
 	ID      int64
 	Kind    string
@@ -29,6 +41,11 @@ type Host struct {
 	UpstreamHost          string
 	UpstreamPort          int
 	UpstreamSkipTLSVerify bool
+	// Redirection Host fields. RedirectTarget is the URL as the user gave it
+	// (see ParseRedirectTarget); RedirectStatusCode is 301 or 302.
+	RedirectTarget       string
+	RedirectStatusCode   int
+	RedirectPreservePath bool
 	// ACMEResolverID is the resolver that obtains this host's certificate and
 	// CustomCertificateID an uploaded certificate to serve instead. A host
 	// references at most one; with neither it is served over plain HTTP.
@@ -69,6 +86,7 @@ func (h *Host) Normalize() {
 	}
 	h.UpstreamScheme = strings.ToLower(strings.TrimSpace(h.UpstreamScheme))
 	h.UpstreamHost = strings.ToLower(strings.TrimSpace(h.UpstreamHost))
+	h.RedirectTarget = strings.TrimSpace(h.RedirectTarget)
 	// Skipping certificate verification only means something for https upstreams.
 	if h.UpstreamScheme != SchemeHTTPS {
 		h.UpstreamSkipTLSVerify = false
@@ -79,11 +97,13 @@ func (h *Host) Normalize() {
 // with: from a resolver, or an uploaded one.
 func (h *Host) HasCertificate() bool { return h.ACMEResolverID != nil || h.CustomCertificateID != nil }
 
-// Validate checks a normalized Proxy Host and returns a *ValidationError for
-// the first problem found.
+// Validate checks a normalized host and returns a *ValidationError for the
+// first problem found.
 func (h *Host) Validate() error {
-	if h.Kind != KindProxy {
-		return invalid("kind", "only %q hosts can be created here", KindProxy)
+	switch h.Kind {
+	case KindProxy, KindRedirect:
+	default:
+		return invalid("kind", "host kind must be %q or %q", KindProxy, KindRedirect)
 	}
 	if len(h.Domains) == 0 {
 		return invalid("domains", "at least one domain is required")
@@ -98,14 +118,12 @@ func (h *Host) Validate() error {
 		}
 		seen[d] = true
 	}
-	if h.UpstreamScheme != SchemeHTTP && h.UpstreamScheme != SchemeHTTPS {
-		return invalid("upstreamScheme", "upstream scheme must be %q or %q", SchemeHTTP, SchemeHTTPS)
-	}
-	if err := validateUpstreamHost(h.UpstreamHost); err != nil {
+	if h.Kind == KindProxy {
+		if err := h.validateUpstream(); err != nil {
+			return err
+		}
+	} else if err := h.validateRedirect(); err != nil {
 		return err
-	}
-	if h.UpstreamPort < 1 || h.UpstreamPort > 65535 {
-		return invalid("upstreamPort", "upstream port must be between 1 and 65535")
 	}
 	if h.ACMEResolverID != nil && *h.ACMEResolverID < 1 {
 		return invalid("acmeResolverId", "certificate resolver id must be a positive number")
@@ -148,6 +166,41 @@ func (h *Host) HasWildcard() bool {
 		}
 	}
 	return false
+}
+
+func (h *Host) validateUpstream() error {
+	if h.UpstreamScheme != SchemeHTTP && h.UpstreamScheme != SchemeHTTPS {
+		return invalid("upstreamScheme", "upstream scheme must be %q or %q", SchemeHTTP, SchemeHTTPS)
+	}
+	if err := validateUpstreamHost(h.UpstreamHost); err != nil {
+		return err
+	}
+	if h.UpstreamPort < 1 || h.UpstreamPort > 65535 {
+		return invalid("upstreamPort", "upstream port must be between 1 and 65535")
+	}
+	return nil
+}
+
+func (h *Host) validateRedirect() error {
+	t, err := ParseRedirectTarget(h.RedirectTarget)
+	if err != nil {
+		return invalid("redirectTarget", "%s", err.Error())
+	}
+	if h.RedirectStatusCode != RedirectPermanent && h.RedirectStatusCode != RedirectTemporary {
+		return invalid("redirectStatusCode", "redirect status code must be %d or %d", RedirectPermanent, RedirectTemporary)
+	}
+	if d, ok := t.SelfRedirect(h.Domains); ok {
+		return invalid("redirectTarget", "the target points back at this host's own domain %q, which would redirect in a loop", d)
+	}
+	// No Access List on a redirect in v1: it would only guard a redirect.
+	if h.AccessListID != nil {
+		return invalid("accessListId", "a Redirection Host cannot have an Access List")
+	}
+	// Redirection Hosts have no HSTS option in v1.
+	if h.HSTSEnabled || h.HSTSIncludeSubdomains {
+		return invalid("hstsEnabled", "HSTS is not available on Redirection Hosts")
+	}
+	return nil
 }
 
 func validateDomain(d string) *ValidationError {

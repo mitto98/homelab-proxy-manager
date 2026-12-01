@@ -123,7 +123,7 @@ func TestValidateRejectsBadHosts(t *testing.T) {
 		"port 0":                          {func(h *Host) { h.UpstreamPort = 0 }, "upstreamPort"},
 		"port negative":                   {func(h *Host) { h.UpstreamPort = -1 }, "upstreamPort"},
 		"port 65536":                      {func(h *Host) { h.UpstreamPort = 65536 }, "upstreamPort"},
-		"redirect kind refused":           {func(h *Host) { h.Kind = "redirect" }, "kind"},
+		"unknown kind refused":            {func(h *Host) { h.Kind = "tcp" }, "kind"},
 		"force https needs a certificate": {func(h *Host) { h.ForceHTTPS = true }, "forceHttps"},
 		"hsts needs a certificate":        {func(h *Host) { h.HSTSEnabled = true }, "hstsEnabled"},
 		"subdomains need hsts":            {func(h *Host) { h.ACMEResolverID = ptr(1); h.HSTSIncludeSubdomains = true }, "hstsIncludeSubdomains"},

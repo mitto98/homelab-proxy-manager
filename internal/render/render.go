@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,6 +111,10 @@ type Model struct {
 	// missingLists records hosts that name an Access List the input lacks. The
 	// host would load without its restriction, so Validate refuses it.
 	missingLists []string
+	// badRedirects records Redirection Hosts whose target the renderer refused
+	// (the model validates targets before they are stored, so this is a
+	// stored value that no longer parses).
+	badRedirects []string
 	// missingCerts records custom certificate ids an enabled host references
 	// that the input does not hold.
 	missingCerts []int64
@@ -180,6 +185,7 @@ type TLSDomain struct {
 // Middleware is one middleware; exactly one field is set.
 type Middleware struct {
 	RedirectScheme *RedirectScheme `yaml:"redirectScheme,omitempty"`
+	RedirectRegex  *RedirectRegex  `yaml:"redirectRegex,omitempty"`
 	Headers        *Headers        `yaml:"headers,omitempty"`
 	IPAllowList    *IPAllowList    `yaml:"ipAllowList,omitempty"`
 	BasicAuth      *BasicAuth      `yaml:"basicAuth,omitempty"`
@@ -333,6 +339,10 @@ func accessIPName(id int64) string    { return "access-list-" + strconv.FormatIn
 func accessAuthName(id int64) string  { return "access-list-" + strconv.FormatInt(id, 10) + "-auth" }
 func hstsName(id int64) string        { return "host-" + strconv.FormatInt(id, 10) + "-hsts" }
 
+// targetRedirectName is a Redirection Host's redirect to its target, not to be
+// confused with redirectName, the redirect from HTTP to HTTPS.
+func targetRedirectName(id int64) string { return "host-" + strconv.FormatInt(id, 10) + "-redirect" }
+
 // ResolverName is the name a resolver has in traefik.yml, and the one hosts
 // refer to in tls.certResolver. Derived from the ID only, never from the
 // user's name for it.
@@ -379,7 +389,7 @@ func Build(in Input) Model {
 	})
 
 	var http HTTP
-	var dups []string
+	var dups, badTargets []string
 	usedCerts := map[int64]bool{}
 	lists := make(map[int64]model.AccessList, len(in.AccessLists))
 	for _, l := range in.AccessLists {
@@ -387,14 +397,20 @@ func Build(in Input) Model {
 	}
 	var missingLists []string
 	for _, h := range hosts {
-		// Disabled hosts are left out entirely; so are kinds the renderer does not
-		// know yet (Redirection Hosts arrive in stage 5).
-		if !h.Enabled || h.Kind != model.KindProxy {
+		// Disabled hosts are left out entirely, and so are kinds the renderer
+		// does not know.
+		if !h.Enabled || (h.Kind != model.KindProxy && h.Kind != model.KindRedirect) {
 			continue
 		}
 		if http.Routers == nil {
 			http.Routers = map[string]Router{}
 			http.Services = map[string]Service{}
+		}
+		if h.Kind == model.KindRedirect {
+			if dup := buildRedirect(&http, in.Settings, h, usedCerts, &badTargets); dup {
+				dups = append(dups, routerName(h.ID))
+			}
+			continue
 		}
 		rules := make([]string, len(h.Domains))
 		for i, d := range h.Domains {
@@ -478,6 +494,7 @@ func Build(in Input) Model {
 
 	return Model{
 		duplicateRouters: dups,
+		badRedirects:     badTargets,
 		missingCerts:     missing,
 		missingLists:     missingLists,
 		CertFiles:        certFiles,
@@ -628,6 +645,9 @@ func (m Model) Validate() error {
 	if len(m.duplicateRouters) > 0 {
 		return fmt.Errorf("router %q is defined more than once", m.duplicateRouters[0])
 	}
+	if len(m.badRedirects) > 0 {
+		return fmt.Errorf("redirection host %s has a redirect target that is not valid", m.badRedirects[0])
+	}
 	if len(m.missingCerts) > 0 {
 		return fmt.Errorf("a host refers to custom certificate %d, which does not exist", m.missingCerts[0])
 	}
@@ -659,6 +679,19 @@ func (m Model) Validate() error {
 		}
 		if len(r.EntryPoints) == 0 {
 			return fmt.Errorf("router %q has no entry points", name)
+		}
+	}
+	for _, name := range sortedKeys(h.Middlewares) {
+		if rr := h.Middlewares[name].RedirectRegex; rr != nil {
+			// An empty regex matches everywhere and produces a garbage Location;
+			// one that does not compile disables the middleware and every router
+			// using it (host answers 404).
+			if strings.TrimSpace(rr.Regex) == "" || strings.TrimSpace(rr.Replacement) == "" {
+				return fmt.Errorf("middleware %q has an empty regex or replacement", name)
+			}
+			if _, err := regexp.Compile(rr.Regex); err != nil {
+				return fmt.Errorf("middleware %q has an invalid regex: %w", name, err)
+			}
 		}
 	}
 	for _, name := range sortedKeys(h.Services) {

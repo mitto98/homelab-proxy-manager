@@ -13,7 +13,7 @@ import (
 )
 
 func host(id int64, enabled bool, addr string, port int) model.Host {
-	return model.Host{ID: id, Enabled: enabled, UpstreamScheme: "http", UpstreamHost: addr, UpstreamPort: port}
+	return model.Host{ID: id, Kind: model.KindProxy, Enabled: enabled, UpstreamScheme: "http", UpstreamHost: addr, UpstreamPort: port}
 }
 
 type hostList struct {
@@ -172,6 +172,20 @@ func TestDisabledHostsAreNotProbed(t *testing.T) {
 	runCycle(t, p)
 	if calls.Load() != 0 || p.Health(off) != nil {
 		t.Errorf("a disabled host was probed (%d dials)", calls.Load())
+	}
+}
+
+// A Redirection Host has no upstream: dialing ":0" would report it unreachable.
+func TestRedirectionHostsAreNotProbed(t *testing.T) {
+	var calls atomic.Int32
+	dial := func(context.Context, string, string) (net.Conn, error) { calls.Add(1); return nil, net.ErrClosed }
+	hl := &hostList{}
+	r := model.Host{ID: 1, Kind: model.KindRedirect, Enabled: true, Domains: []string{"old.example"}, RedirectTarget: "https://new.example"}
+	hl.set(r)
+	p := New(hl.list, WithDialer(dial))
+	runCycle(t, p)
+	if calls.Load() != 0 || p.Health(r) != nil {
+		t.Errorf("a Redirection Host was probed (%d dials)", calls.Load())
 	}
 }
 

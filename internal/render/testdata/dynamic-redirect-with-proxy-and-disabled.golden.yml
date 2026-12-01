@@ -1,0 +1,38 @@
+http:
+    routers:
+        host-1-http:
+            rule: Host(`r.example.com`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-1-redirect-https
+        host-1-https:
+            rule: Host(`r.example.com`)
+            entryPoints:
+                - websecure
+            service: noop@internal
+            middlewares:
+                - host-1-redirect
+            tls:
+                certResolver: resolver-1
+        host-2-http:
+            rule: Host(`app.example.com`)
+            entryPoints:
+                - web
+            service: host-2
+    middlewares:
+        host-1-redirect:
+            redirectRegex:
+                regex: ^https?://[^/]+.*$
+                replacement: http://plain.example
+                permanent: true
+        host-1-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+    services:
+        host-2:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.2:80

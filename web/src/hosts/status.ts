@@ -1,4 +1,4 @@
-import type { Host, HostStatus } from '@/api/client'
+import type { HostStatus } from '@/api/client'
 
 /** What the UI shows for one host: derived once so the table and the slide-over agree. */
 export type StatusKind = 'active' | 'applying' | 'warning' | 'failed' | 'disabled' | 'unknown'
@@ -15,7 +15,7 @@ export interface StatusView {
  * fails). A disabled host is known without asking Traefik; any other host is
  * "unknown" then, not "active": the UI must not claim what it was not told.
  */
-export function statusView(host: Host, status: HostStatus | undefined): StatusView {
+export function statusView(host: { enabled: boolean }, status: HostStatus | undefined): StatusView {
   if (!status) {
     return host.enabled
       ? { kind: 'unknown', label: 'unknown', message: '' }

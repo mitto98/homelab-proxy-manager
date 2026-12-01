@@ -1,4 +1,4 @@
-import { KeyRound, Network, Settings, ShieldCheck, Users } from '@lucide/vue'
+import { CornerUpRight, KeyRound, Network, Settings, ShieldCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 
 export interface NavItem {
@@ -12,6 +12,7 @@ export interface NavItem {
 // Only pages that exist. Later slices add their entry here.
 export const navItems: NavItem[] = [
   { label: 'Proxy Hosts', to: '/hosts', icon: Network },
+  { label: 'Redirection Hosts', to: '/redirection-hosts', icon: CornerUpRight },
   { label: 'Certificates', to: '/certificates', icon: ShieldCheck },
   { label: 'Access Lists', to: '/access-lists', icon: KeyRound },
   { label: 'Users', to: '/users', icon: Users, adminOnly: true },

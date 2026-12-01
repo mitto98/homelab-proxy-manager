@@ -49,6 +49,12 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
             meta: { title: 'Proxy Hosts' },
           },
           {
+            path: 'redirection-hosts',
+            name: 'redirection-hosts',
+            component: () => import('@/pages/RedirectionHostsPage.vue'),
+            meta: { title: 'Redirection Hosts' },
+          },
+          {
             path: 'certificates',
             name: 'certificates',
             component: () => import('@/pages/CertificatesPage.vue'),

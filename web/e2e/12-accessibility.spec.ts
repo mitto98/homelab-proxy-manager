@@ -1,0 +1,361 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+
+// Slice 6.5. Runs after 01-smoke (admin exists) in the shared database. It seeds
+// one host, Access List and resolver through the API, then runs axe (WCAG 2.0/2.1
+// A and AA rules) on every page in both themes and with each slide-over open,
+// and drives the table and slide-over with the keyboard alone. It cleans up.
+const admin = { username: 'admin', password: 'correct horse battery' }
+const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
+
+async function signIn(page: Page) {
+  await page.goto('/login')
+  await page.getByLabel('Username', { exact: true }).fill(admin.username)
+  await page.getByLabel('Password', { exact: true }).fill(admin.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/hosts$/)
+}
+
+/** Fails with a readable list of rule, impact and the first nodes of each violation. */
+async function expectNoViolations(page: Page, where: string) {
+  // Slide-overs and dialogs fade in; contrast measured mid-fade is a false alarm.
+  // (Looping animations such as spinners never finish, so they are not waited for.)
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    ),
+  )
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze()
+  const summary = violations.map(
+    (v) =>
+      `${v.id} (${v.impact}): ${v.help}\n` +
+      v.nodes
+        .slice(0, 3)
+        .map((n) => `    ${n.target.join(' ')}\n      ${n.failureSummary?.replace(/\n/g, ' ')}`)
+        .join('\n'),
+  )
+  expect(summary, `axe violations on ${where}`).toEqual([])
+}
+
+async function setTheme(page: Page, theme: 'light' | 'dark') {
+  // The preference is the same localStorage key the inline script in index.html reads.
+  await page.evaluate((t) => localStorage.setItem('hpm.theme', t), theme)
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*dark).*$/)
+}
+
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
+const dialog = (page: Page) => page.getByRole('dialog')
+
+/** Each opens a screen in the signed-in Panel; axe then runs on what is showing. */
+const scenarios: { name: string; open: (page: Page) => Promise<void> }[] = [
+  {
+    name: 'Proxy Hosts',
+    open: async (page) => {
+      await expect(page.getByRole('row').filter({ hasText: 'a11y.example.com' })).toBeVisible()
+    },
+  },
+  {
+    name: 'Proxy Host slide-over (edit)',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Edit a11y.example.com' }).click()
+      await expect(dialog(page)).toBeVisible()
+    },
+  },
+  {
+    name: 'Proxy Host form with validation errors',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Add Proxy Host' }).click()
+      // Save stays disabled until the form is valid, so provoke the errors by input.
+      const domains = dialog(page).getByLabel('Domain names')
+      await domains.fill('not a domain')
+      await domains.press('Enter')
+      await dialog(page).getByLabel('Port').fill('99999')
+      await dialog(page).getByLabel('Upstream host').fill('x')
+      await dialog(page).getByLabel('Upstream host').clear()
+      await expect(dialog(page).locator('[aria-invalid="true"]').first()).toBeVisible()
+    },
+  },
+  {
+    name: 'Access Lists',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Access Lists' }).click()
+      await expect(page.getByRole('row').filter({ hasText: 'a11y-list' })).toBeVisible()
+    },
+  },
+  {
+    name: 'Access List slide-over',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Access Lists' }).click()
+      await page.getByRole('button', { name: 'Add Access List' }).click()
+      await expect(dialog(page)).toBeVisible()
+    },
+  },
+  {
+    name: 'Certificates, Resolvers tab',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Certificates' }).click()
+      await expect(page.getByRole('row').filter({ hasText: 'a11y-ca' })).toBeVisible()
+    },
+  },
+  {
+    name: 'Resolver slide-over',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Certificates' }).click()
+      await page.getByRole('button', { name: 'Add ACME Resolver' }).click()
+      await expect(dialog(page)).toBeVisible()
+    },
+  },
+  {
+    name: 'Certificates, Custom tab',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Certificates' }).click()
+      await page.getByRole('tab', { name: 'Custom' }).click()
+      await expect(page.getByRole('button', { name: 'Add custom certificate' })).toBeVisible()
+    },
+  },
+  {
+    name: 'Custom certificate slide-over',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Certificates' }).click()
+      await page.getByRole('tab', { name: 'Custom' }).click()
+      await page.getByRole('button', { name: 'Add custom certificate' }).click()
+      await expect(dialog(page)).toBeVisible()
+    },
+  },
+  {
+    name: 'Certificates, Issued tab',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Certificates' }).click()
+      await page.getByRole('tab', { name: 'Issued' }).click()
+      await expect(page.getByRole('tab', { name: 'Issued', selected: true })).toBeVisible()
+    },
+  },
+  {
+    name: 'Users',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Users' }).click()
+      await expect(page.getByRole('row').filter({ hasText: admin.username })).toBeVisible()
+    },
+  },
+  {
+    name: 'User slide-over',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Users' }).click()
+      await page.getByRole('button', { name: 'Add User' }).click()
+      await expect(dialog(page)).toBeVisible()
+    },
+  },
+  {
+    name: 'Settings',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Settings' }).click()
+      await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
+    },
+  },
+  {
+    name: 'Change password dialog',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Change password' }).click()
+      await expect(dialog(page)).toBeVisible()
+    },
+  },
+  {
+    name: '404 page',
+    open: async (page) => {
+      await page.goto('/no/such/page')
+      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+    },
+  },
+]
+
+test.describe('accessibility', () => {
+  const ids: { host?: number; list?: number; resolver?: number } = {}
+
+  test('seed', async ({ page }) => {
+    await signIn(page)
+    const seed = async (path: string, data: unknown) => {
+      const r = await page.request.post(path, { data })
+      expect(r.status(), path).toBe(201)
+      return ((await r.json()) as { id: number }).id
+    }
+    ids.resolver = await seed('/api/acme-resolvers', {
+      name: 'a11y-ca',
+      email: 'admin@example.com',
+      challenge: 'http',
+      useStaging: true,
+    })
+    ids.list = await seed('/api/access-lists', {
+      name: 'a11y-list',
+      users: [{ username: 'alice', password: 'correct horse battery' }],
+      rules: ['192.168.0.0/16'],
+    })
+    ids.host = await seed('/api/hosts', {
+      domains: ['a11y.example.com'],
+      upstreamScheme: 'http',
+      upstreamHost: 'a11y-app',
+      upstreamPort: 8080,
+      upstreamSkipTlsVerify: false,
+      enabled: true,
+      forceHttps: false,
+      hstsEnabled: false,
+      hstsIncludeSubdomains: false,
+    })
+  })
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`axe: signed-out pages, ${theme} theme`, async ({ page }) => {
+      await page.goto('/login')
+      await setTheme(page, theme)
+      await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+      await expectNoViolations(page, `/login (${theme})`)
+      await page.goto('/no/such/page')
+      // Signed out the router sends unknown pages to the login form; the 404 page
+      // itself is covered below.
+      await expectNoViolations(page, `signed-out redirect (${theme})`)
+    })
+
+    // One test per page or slide-over, so a failure names the screen.
+    for (const scenario of scenarios) {
+      test(`axe: ${scenario.name}, ${theme} theme`, async ({ page }) => {
+        await signIn(page)
+        await setTheme(page, theme)
+        await scenario.open(page)
+        await expectNoViolations(page, `${scenario.name} (${theme})`)
+      })
+    }
+
+    test(`axe: delete confirmation, ${theme} theme`, async ({ page }) => {
+      await signIn(page)
+      await setTheme(page, theme)
+      await page.getByRole('button', { name: 'Edit a11y.example.com' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+      await expectNoViolations(page, `delete confirmation (${theme})`)
+      await page.keyboard.press('Escape')
+    })
+  }
+
+  test('keyboard: the theme toggle works from the keyboard', async ({ page }) => {
+    await signIn(page)
+    await page.evaluate(() => localStorage.removeItem('hpm.theme'))
+    await page.reload()
+    const dark = page.getByRole('button', { name: 'Dark theme' })
+    await dark.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await expect(dark).toHaveAttribute('aria-pressed', 'true')
+    const light = page.getByRole('button', { name: 'Light theme' })
+    await light.focus()
+    await page.keyboard.press('Space')
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    await expect(light).toHaveAttribute('aria-pressed', 'true')
+    await page.evaluate(() => localStorage.removeItem('hpm.theme'))
+  })
+
+  test('keyboard: the hosts table and slide-over', async ({ page }) => {
+    await signIn(page)
+    await expect(page.getByRole('row').filter({ hasText: 'a11y.example.com' })).toBeVisible()
+
+    // Tab from the search box reaches the row's Edit button, which has a visible focus ring.
+    const edit = page.getByRole('button', { name: 'Edit a11y.example.com' })
+    await page.getByLabel('Search domains').focus()
+    for (let i = 0; i < 20; i++) {
+      if (await edit.evaluate((el) => el === document.activeElement)) break
+      await page.keyboard.press('Tab')
+    }
+    await expect(edit).toBeFocused()
+    // A focus indicator: an outline or a box-shadow ring that is not "none".
+    const indicator = await edit.evaluate((el) => {
+      const s = getComputedStyle(el)
+      return {
+        outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0,
+        ring: s.boxShadow !== 'none',
+      }
+    })
+    expect(indicator.outline || indicator.ring).toBe(true)
+
+    // Enter opens the slide-over and focus moves into it.
+    await page.keyboard.press('Enter')
+    const sheet = page.getByRole('dialog', { name: /Proxy Host/ })
+    await expect(sheet).toBeVisible()
+    await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+
+    // Tab stays inside the slide-over (focus trap).
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab')
+      expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+    }
+    // Shift+Tab as well.
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Shift+Tab')
+      expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+    }
+
+    // Escape closes it and focus returns to the control that opened it.
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await expect(edit).toBeFocused()
+  })
+
+  test('keyboard: add form opens from the button and returns focus', async ({ page }) => {
+    await signIn(page)
+    const add = page.getByRole('button', { name: 'Add Proxy Host' })
+    await add.focus()
+    await page.keyboard.press('Enter')
+    const sheet = page.getByRole('dialog', { name: /Proxy Host/ })
+    await expect(sheet).toBeVisible()
+    await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await expect(add).toBeFocused()
+  })
+
+  test('layout: no horizontal page scroll from tablet width up', async ({ page }) => {
+    await signIn(page)
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    const pages = ['/hosts', '/access-lists', '/certificates', '/users', '/settings']
+    for (const width of [768, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const path of pages) {
+        await page.goto(path)
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0)
+      }
+    }
+    // At tablet width the whole navigation is still reachable.
+    await page.setViewportSize({ width: 768, height: 800 })
+    await page.goto('/hosts')
+    for (const name of ['Proxy Hosts', 'Certificates', 'Access Lists', 'Users', 'Settings']) {
+      await expect(nav.getByRole('link', { name })).toBeVisible()
+    }
+    // The sidebar is an icon rail there: narrow, with the text kept as accessible names.
+    const rail = await page.locator('aside').boundingBox()
+    expect(rail?.width).toBeLessThan(100)
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    expect((await page.locator('aside').boundingBox())?.width).toBeGreaterThan(200)
+    await page.setViewportSize({ width: 768, height: 800 })
+    // Axe at tablet width, too (reflow and target rules).
+    await expect(page.getByRole('row').filter({ hasText: 'a11y.example.com' })).toBeVisible()
+    await expectNoViolations(page, 'Proxy Hosts at 768px')
+  })
+
+  test('cleanup', async ({ page }) => {
+    await signIn(page)
+    for (const [path, id] of [
+      ['/api/hosts', ids.host],
+      ['/api/access-lists', ids.list],
+      ['/api/acme-resolvers', ids.resolver],
+    ] as const) {
+      if (id)
+        expect((await page.request.delete(`${path}/${id}`, { data: {} })).status(), path).toBe(204)
+    }
+  })
+})

@@ -480,7 +480,7 @@ defineExpose({ dirty })
             </FormControl>
             <p
               v-if="selectedList && isUnrestricted(selectedList)"
-              class="text-sm text-amber-600 dark:text-amber-400"
+              class="text-sm text-amber-700 dark:text-amber-400"
               data-testid="empty-list-warning"
             >
               {{ NO_RESTRICTION }}
@@ -524,7 +524,7 @@ defineExpose({ dirty })
       <span
         v-if="dirty"
         role="status"
-        class="flex items-center gap-1.5 text-sm text-amber-600 dark:text-amber-400"
+        class="flex items-center gap-1.5 text-sm text-amber-700 dark:text-amber-400"
       >
         <span class="size-2 rounded-full bg-current" aria-hidden="true" />
         Unsaved changes

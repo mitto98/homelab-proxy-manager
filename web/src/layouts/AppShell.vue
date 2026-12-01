@@ -67,30 +67,40 @@ const signOut = useMutation({
 
 <template>
   <div class="flex min-h-screen">
+    <!-- Below lg (tablet) the sidebar is an icon rail: the text stays in the
+         accessible name (sr-only) and in a tooltip (title), so no page needs
+         horizontal scrolling. From lg up it shows the labels. -->
     <aside
-      class="bg-sidebar text-sidebar-foreground border-sidebar-border flex w-60 shrink-0 flex-col border-r"
+      class="bg-sidebar text-sidebar-foreground border-sidebar-border flex w-16 shrink-0 flex-col border-r lg:w-60"
     >
-      <div class="px-5 py-4 text-lg font-semibold">Proxy Manager</div>
-      <nav aria-label="Main" class="flex-1 space-y-1 px-3">
+      <div class="px-3 py-4 text-lg font-semibold lg:px-5">
+        <span class="lg:hidden" aria-hidden="true" title="Proxy Manager">PM</span>
+        <span class="sr-only lg:not-sr-only">Proxy Manager</span>
+      </div>
+      <nav aria-label="Main" class="flex-1 space-y-1 px-2 lg:px-3">
         <RouterLink
           v-for="item in visibleNav"
           :key="item.to"
           :to="item.to"
-          class="hover:bg-sidebar-accent text-muted-foreground flex items-center gap-2 rounded-md px-3 py-2 text-sm"
+          :title="item.label"
+          class="hover:bg-sidebar-accent text-muted-foreground flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm lg:justify-start"
           active-class="!bg-sidebar-primary !text-sidebar-primary-foreground"
         >
           <component :is="item.icon" class="size-4" />
-          {{ item.label }}
+          <span class="sr-only lg:not-sr-only">{{ item.label }}</span>
         </RouterLink>
       </nav>
-      <div class="border-sidebar-border space-y-3 border-t p-4 text-sm">
-        <div class="flex items-center justify-between">
-          <span class="truncate font-medium" data-testid="user-name">{{
-            auth.user?.username
-          }}</span>
+      <div class="border-sidebar-border space-y-3 border-t p-2 text-sm lg:p-4">
+        <div class="flex flex-col items-center lg:flex-row lg:justify-between">
+          <span
+            class="max-w-full truncate font-medium"
+            :title="auth.user?.username"
+            data-testid="user-name"
+            >{{ auth.user?.username }}</span
+          >
           <span class="text-muted-foreground text-xs">{{ auth.user?.role }}</span>
         </div>
-        <div role="group" aria-label="Theme" class="flex gap-1">
+        <div role="group" aria-label="Theme" class="flex flex-col items-center gap-1 lg:flex-row">
           <Button
             v-for="t in themes"
             :key="t.mode"
@@ -104,21 +114,28 @@ const signOut = useMutation({
             <component :is="t.icon" />
           </Button>
         </div>
-        <Button variant="outline" size="sm" class="w-full" @click="changingPassword = true">
-          <KeyRound /> Change password
+        <Button
+          variant="outline"
+          size="sm"
+          class="w-full"
+          title="Change password"
+          @click="changingPassword = true"
+        >
+          <KeyRound /> <span class="sr-only lg:not-sr-only">Change password</span>
         </Button>
         <Button
           variant="outline"
           size="sm"
           class="w-full"
+          title="Sign out"
           :disabled="signOut.isPending.value"
           @click="signOut.mutate()"
         >
-          <LogOut /> Sign out
+          <LogOut /> <span class="sr-only lg:not-sr-only">Sign out</span>
         </Button>
       </div>
     </aside>
-    <main class="flex-1 p-8">
+    <main class="min-w-0 flex-1 p-4 lg:p-8">
       <h1 class="mb-6 text-2xl font-semibold">{{ route.meta.title }}</h1>
       <SystemBanner />
       <NoticeBanner />

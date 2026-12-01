@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-// Runs after 01-smoke (admin) and 05-users in the shared database. Creates an
+// Runs after 01-smoke (admin) and the other specs in the shared database. Creates an
 // Access List, uses it from a Proxy Host, checks that it cannot be deleted
 // while in use, and cleans up after itself.
 const username = 'admin'

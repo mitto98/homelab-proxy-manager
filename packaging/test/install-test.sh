@@ -186,8 +186,10 @@ else
 	pkg_version() { rpm -qp --qf '%{VERSION}-%{RELEASE}' "$1"; }
 	installed_version() { rpm -q --qf '%{VERSION}-%{RELEASE}' homelab-proxy-manager; }
 	pkg_installed() { rpm -q homelab-proxy-manager; }
-	pkg_install() { rpm -i "$1"; }
-	pkg_upgrade() { rpm -U "$1"; }
+	# The fixtures are unsigned (release signing covers checksums.txt, not the rpm
+	# header), and a current rpm (Fedora 45) refuses unsigned packages by default.
+	pkg_install() { rpm -i --nosignature --define '_pkgverify_level none' "$1"; }
+	pkg_upgrade() { rpm -U --nosignature --define '_pkgverify_level none' "$1"; }
 	pkg_remove() { rpm -e homelab-proxy-manager; }
 	dist_suffix=.rpmnew
 fi

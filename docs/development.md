@@ -755,7 +755,17 @@ A snapshot version looks like `0.0.0-SNAPSHOT-<sha>` without a tag. To see a rea
 version, create a local tag, run `goreleaser release --clean --skip=publish,sign,validate`
 and delete the tag again.
 
-**Not in this slice:** `.deb` and `.rpm` packages (nfpm), systemd units and the cosign
-signature of `checksums.txt`. The workflow already grants `id-token: write` for the
-signing step to come, and the snapshot command passes `--skip=sign` so it keeps working
-once a `signs:` block exists.
+**Signing.** `.goreleaser.yaml` has a `signs:` block that signs `checksums.txt` with
+cosign keyless (`checksums.txt.sigstore.json` is uploaded with the release), and the
+`docker` job of `release.yml` signs the pushed image by digest with `cosign sign`.
+Both use the run's OIDC token (`id-token: write`), so there is no key or secret. Users
+verify with the commands in `docs/verifying-releases.md`. The snapshot job and local
+runs pass `--skip=sign`. `scripts/cosign-verify_test.sh` checks the flags with a
+throwaway key (keyless needs Sigstore services); it skips without cosign, and
+`HPM_REQUIRE_COSIGN=1` makes a missing cosign a failure. To try the `signs:` block
+locally, put a `cosign` wrapper that adds `--key`, `--use-signing-config=false` and
+`--tlog-upload=false` first on `PATH` and run
+`goreleaser release --snapshot --clean --skip=publish`. Keyless signing end to end
+has not run anywhere: the first tag is its first proof.
+
+**Not in this slice:** `.deb` and `.rpm` packages (nfpm) and systemd units.

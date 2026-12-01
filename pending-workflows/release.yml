@@ -8,14 +8,21 @@
 # packaging/Dockerfile builds. Try it with a throwaway tag such as v0.0.1-rc.1 (a
 # prerelease: it moves no floating image tag) before the first real release.
 #
+# BEFORE MOVING IT: replace both COSIGN_INSTALLER_SHA placeholders (slice 7.5) with
+# the commit SHA of sigstore/cosign-installer v4.1.3. The file is invalid until then.
+# Keyless signing has not run anywhere (tuf-repo-cdn.sigstore.dev is blocked in the
+# authoring sandbox); the first tag is also its first proof.
+#
 # For every vX.Y.Z or vX.Y.Z-suffix tag:
 #   release  GoReleaser builds the linux amd64 + arm64 binaries, tar.gz archives and
-#            checksums.txt and publishes them as a GitHub Release (prerelease for
-#            tags with a suffix).
+#            checksums.txt, signs checksums.txt with cosign keyless (slice 7.5,
+#            checksums.txt.sigstore.json) and publishes them as a GitHub Release
+#            (prerelease for tags with a suffix).
 #   docker   builds packaging/Dockerfile for amd64 + arm64 with docker buildx
 #            (the same steps as the `docker` job in ci.yml), smoke-tests the amd64
 #            image, then pushes it to GHCR. Tags: X.Y.Z always; X.Y and latest
-#            only for tags without a suffix (scripts/release-tags.sh).
+#            only for tags without a suffix (scripts/release-tags.sh). The pushed
+#            digest is then signed with cosign keyless.
 # The two jobs do not depend on each other, so either can be re-run alone.
 #
 # The snapshot build that runs on pull requests is the `release-snapshot` job in
@@ -30,7 +37,8 @@ on:
 
 # contents: write  create the GitHub Release and upload its assets
 # packages: write  push the image to GHCR with GITHUB_TOKEN
-# id-token: write  the OIDC token for keyless signing of checksums.txt (a later slice)
+# id-token: write  the OIDC token for keyless cosign signing (checksums.txt in the
+#                  release job, the image in the docker job)
 permissions:
   contents: write
   packages: write
@@ -65,6 +73,16 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # GoReleaser's signs block calls cosign.
+      # PLACEHOLDER: replace COSIGN_INSTALLER_SHA with the commit SHA of the
+      # v4.1.3 tag of sigstore/cosign-installer (the authoring sandbox could not
+      # resolve it). v4.1.3 installs cosign v3.1.4 by default, the version the
+      # signs block and docs/verifying-releases.md are written for; pinned
+      # explicitly so a new installer default cannot change it unnoticed.
+      - uses: sigstore/cosign-installer@COSIGN_INSTALLER_SHA # v4.1.3
+        with:
+          cosign-release: v3.1.4
+
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
@@ -90,6 +108,7 @@ jobs:
           # GHCR names must be lowercase; the repository owner may not be.
           image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           {
+            echo "image=$image"
             echo "version=${GITHUB_REF_NAME#v}"
             echo "tags<<EOF"
             scripts/release-tags.sh "$GITHUB_REF_NAME" "$image"
@@ -129,6 +148,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push the multi-arch image (linux/amd64, linux/arm64)
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -143,3 +163,22 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=docker-multiarch
           cache-to: type=gha,scope=docker-multiarch,mode=max
+
+      # 3. Keyless signature (id-token: write gives cosign the run's OIDC
+      #    identity). Signed by digest, never by tag: a tag can move, the digest
+      #    of what was just pushed cannot. One signature covers every tag of this
+      #    digest. docker_signs is not used because the image is not built by
+      #    GoReleaser, and its default arguments use --key anyway.
+      # PLACEHOLDER: same COSIGN_INSTALLER_SHA as in the release job.
+      - uses: sigstore/cosign-installer@COSIGN_INSTALLER_SHA # v4.1.3
+        with:
+          cosign-release: v3.1.4
+
+      - name: Sign the image (keyless, by digest)
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -eu
+          case "$DIGEST" in sha256:*) ;; *) echo "no image digest to sign: '$DIGEST'" >&2; exit 1 ;; esac
+          cosign sign "${IMAGE}@${DIGEST}" --yes

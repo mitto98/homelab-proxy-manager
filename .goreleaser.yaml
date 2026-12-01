@@ -51,3 +51,19 @@ checksum:
 release:
   # A tag with a suffix (v1.2.3-rc.1) becomes a GitHub prerelease.
   prerelease: auto
+
+# Keyless cosign signature of checksums.txt (slice [7.5]). The archives are
+# covered through the checksums, so one signature is enough. The identity is the
+# release workflow's OIDC token (id-token: write), which needs no secret.
+# cosign v3 (the cosign-installer default) requires --bundle and writes the new
+# Sigstore bundle; ${signature} is the path GoReleaser then uploads. The
+# snapshot job and local runs pass --skip=sign.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum

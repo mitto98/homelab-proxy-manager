@@ -1,4 +1,5 @@
-import type { AcmeResolver, CustomCertificate } from '@/api/client'
+import { describeAccess } from '@/accesslists/schema'
+import type { AccessList, AcmeResolver, CustomCertificate } from '@/api/client'
 import { expiryOf } from '@/certificates/schema'
 
 /** The fields of the form the summary reads. They may be incomplete or invalid while the user types. */
@@ -14,6 +15,7 @@ export interface HostDraft {
   forceHttps?: boolean
   hstsEnabled?: boolean
   hstsIncludeSubdomains?: boolean
+  accessListId?: number | null
 }
 
 function joinNames(names: string[]): string {
@@ -36,6 +38,7 @@ export function describeHost(
   draft: HostDraft,
   resolvers: AcmeResolver[] = [],
   certificates: CustomCertificate[] = [],
+  accessLists: AccessList[] = [],
 ): string[] {
   const domains = draft.domains ?? []
   const host = (draft.upstreamHost ?? '').trim()
@@ -62,7 +65,15 @@ export function describeHost(
     lines.push('Certificate errors from this upstream are ignored')
   }
   lines.push(...describeTls(draft, resolvers, certificates))
+  lines.push(...describeAccessList(draft, accessLists))
   return lines
+}
+
+/** The Access List part of the summary; nothing for a host without one. */
+function describeAccessList(draft: HostDraft, lists: AccessList[]): string[] {
+  if (draft.accessListId == null) return []
+  const list = lists.find((l) => l.id === draft.accessListId)
+  return [list ? describeAccess(list) : 'Requests are restricted by the selected Access List']
 }
 
 /** The HTTPS part of the summary; nothing for a host with no certificate. */

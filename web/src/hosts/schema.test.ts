@@ -20,6 +20,7 @@ const valid: HostFormValues = {
   forceHttps: false,
   hstsEnabled: false,
   hstsIncludeSubdomains: false,
+  accessListId: null,
 }
 const messages = (v: unknown) => {
   const r = hostFormSchema.safeParse(v)
@@ -137,5 +138,22 @@ describe('HTTPS options in the request', () => {
     expect(messages(secure)).toEqual([])
     expect(messages({ ...valid, acmeResolverId: 'x' })).toHaveLength(1)
     expect(messages({ ...valid, acmeResolverId: undefined })).toHaveLength(1)
+  })
+})
+
+describe('Access List selection', () => {
+  it('sends the chosen list, or null for none', () => {
+    expect(formValuesToInput({ ...valid, accessListId: 7 })).toMatchObject({ accessListId: 7 })
+    expect(formValuesToInput(valid)).toMatchObject({ accessListId: null })
+  })
+
+  it('reads the list of an existing host back into the form', () => {
+    expect(hostToFormValues(host({ id: 1, accessListId: 5 }))).toMatchObject({ accessListId: 5 })
+    expect(hostToFormValues(null)).toMatchObject({ accessListId: null })
+  })
+
+  it('refuses a list id that is not a number', () => {
+    expect(messages({ ...valid, accessListId: 'x' })).toHaveLength(1)
+    expect(messages({ ...valid, accessListId: undefined })).toHaveLength(1)
   })
 })

@@ -1,0 +1,76 @@
+<script setup lang="ts">
+import { isUnrestricted } from '@/accesslists/schema'
+import type { AccessList } from '@/api/client'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+defineProps<{ lists: AccessList[] }>()
+const emit = defineEmits<{ add: []; edit: [list: AccessList] }>()
+
+function plural(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`
+}
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex items-center justify-end">
+      <Button @click="emit('add')">Add Access List</Button>
+    </div>
+    <div class="overflow-hidden rounded-lg border">
+      <Table>
+        <TableHeader class="bg-muted/50">
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Users</TableHead>
+            <TableHead>Allowed networks</TableHead>
+            <TableHead>Used by</TableHead>
+            <TableHead><span class="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow v-for="l in lists" :key="l.id" :data-testid="`access-list-row-${l.id}`">
+            <TableCell>
+              <div class="flex items-center gap-2">
+                <span class="font-medium">{{ l.name }}</span>
+                <Badge
+                  v-if="isUnrestricted(l)"
+                  variant="outline"
+                  class="border-amber-600/40 text-amber-700 dark:text-amber-400"
+                >
+                  no restriction active
+                </Badge>
+              </div>
+            </TableCell>
+            <TableCell>{{ plural(l.users.length, 'user', 'users') }}</TableCell>
+            <TableCell>{{ plural(l.rules.length, 'network', 'networks') }}</TableCell>
+            <TableCell>{{ plural(l.hostCount, 'host', 'hosts') }}</TableCell>
+            <TableCell class="text-right">
+              <Button
+                variant="ghost"
+                size="sm"
+                :aria-label="`Edit ${l.name}`"
+                @click="emit('edit', l)"
+              >
+                Edit
+              </Button>
+            </TableCell>
+          </TableRow>
+          <TableRow v-if="lists.length === 0">
+            <TableCell :colspan="5" class="text-muted-foreground h-24 text-center">
+              No Access Lists yet
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </div>
+  </div>
+</template>

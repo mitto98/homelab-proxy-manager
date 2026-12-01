@@ -19,6 +19,9 @@ export type CustomCertificateCreate = components['schemas']['CustomCertificateCr
 export type CustomCertificateUpdate = components['schemas']['CustomCertificateUpdate']
 export type IssuedCertificates = components['schemas']['IssuedCertificates']
 export type IssuedCertificate = components['schemas']['IssuedCertificate']
+export type AccessList = components['schemas']['AccessList']
+export type AccessListInput = components['schemas']['AccessListInput']
+export type AccessListUserInput = components['schemas']['AccessListUserInput']
 export type Settings = components['schemas']['Settings']
 export type SettingsInput = components['schemas']['SettingsInput']
 export type DnsSettings = components['schemas']['DnsSettings']
@@ -153,6 +156,12 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       runApplied(client.DELETE('/custom-certificates/{id}', { params: { path: { id } } })),
     /** Certificates Traefik issued, from acme.json (best effort; never an error for the file). */
     listIssuedCertificates: () => run(client.GET('/certificates/issued')),
+    listAccessLists: () => run(client.GET('/access-lists')),
+    createAccessList: (body: AccessListInput) => runApplied(client.POST('/access-lists', { body })),
+    updateAccessList: (id: number, body: AccessListInput) =>
+      runApplied(client.PUT('/access-lists/{id}', { params: { path: { id } }, body })),
+    deleteAccessList: (id: number) =>
+      runApplied(client.DELETE('/access-lists/{id}', { params: { path: { id } } })),
     getSettings: () => run(client.GET('/settings')),
     updateSettings: (body: SettingsInput) => runApplied(client.PUT('/settings', { body })),
     getDnsSettings: () => run(client.GET('/settings/dns')),

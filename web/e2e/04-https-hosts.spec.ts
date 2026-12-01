@@ -23,6 +23,7 @@ test('serve a Proxy Host over HTTPS with force HTTPS and HSTS', async ({ page })
   await expect(hostSheet.getByRole('heading', { level: 3 })).toHaveText([
     'Details',
     'SSL',
+    'Access',
     'What will happen',
   ])
   await expect(hostSheet.getByTestId('no-resolvers')).toContainText(

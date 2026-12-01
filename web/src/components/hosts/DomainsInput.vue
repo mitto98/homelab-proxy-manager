@@ -9,10 +9,14 @@ import {
 } from '@/components/ui/tags-input'
 
 // Chips for domain names. Enter, comma or space adds what was typed (so does
-// leaving the field or pasting a list); names are trimmed and lower-cased, and a
+// leaving the field or pasting a list; the Access List rules reuse it with another
+// placeholder); names are trimmed and lower-cased, and a
 // name already in the list is refused. Attributes from FormControl (id, aria-*)
 // go to the elements they belong on.
 defineOptions({ inheritAttrs: false })
+withDefaults(defineProps<{ placeholder?: string }>(), {
+  placeholder: 'app.example.com, then Enter',
+})
 const model = defineModel<string[]>({ default: () => [] })
 const attrs = useAttrs()
 const duplicate = ref('')
@@ -62,7 +66,7 @@ function update(value: unknown) {
       <TagsInputInput
         :id="inputId"
         :aria-describedby="describedBy"
-        placeholder="app.example.com, then Enter"
+        :placeholder="placeholder"
         class="min-w-40 flex-1 bg-transparent px-1 py-1 text-sm outline-none"
       />
     </TagsInput>

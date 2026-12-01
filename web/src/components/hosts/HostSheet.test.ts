@@ -3,7 +3,7 @@ import { DOMWrapper, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import HostSheet from './HostSheet.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import type { AcmeResolver, CustomCertificate, Host } from '@/api/client'
+import type { AccessList, AcmeResolver, CustomCertificate, Host } from '@/api/client'
 import { createQueryClient } from '@/query'
 import { json, mockApi as baseMockApi, settle } from '@/test/helpers'
 import { host } from '@/test/hosts'
@@ -33,20 +33,23 @@ const resolvers: AcmeResolver[] = [
 // neither see that request in `calls` nor have to mock it.
 let resolverList = resolvers
 let certificateList: CustomCertificate[] = []
+let accessLists: AccessList[] = []
 const mockApi = (routes: Parameters<typeof baseMockApi>[0]) =>
   baseMockApi(
     {
       'GET /api/acme-resolvers': () => json(200, resolverList),
       'GET /api/custom-certificates': () => json(200, certificateList),
+      'GET /api/access-lists': () => json(200, accessLists),
       ...routes,
     },
     {
-      quiet: ['GET /api/acme-resolvers', 'GET /api/custom-certificates'],
+      quiet: ['GET /api/acme-resolvers', 'GET /api/custom-certificates', 'GET /api/access-lists'],
     },
   )
 beforeEach(() => {
   resolverList = resolvers
   certificateList = []
+  accessLists = []
   mockApi({})
 })
 
@@ -91,7 +94,10 @@ function mountSheet(h: Host | null = null) {
 function testRouter() {
   return createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/certificates', component: { template: '<div />' } }],
+    routes: [
+      { path: '/certificates', component: { template: '<div />' } },
+      { path: '/access-lists', component: { template: '<div />' } },
+    ],
   })
 }
 async function open(h: Host | null = null) {
@@ -158,6 +164,7 @@ describe('opening', () => {
     expect(sections.map((s) => s.querySelector('h3')?.textContent)).toEqual([
       'Details',
       'SSL',
+      'Access',
       'What will happen',
     ])
     for (const s of sections) expect(s.className).toContain('border')
@@ -325,6 +332,7 @@ describe('requests', () => {
       forceHttps: false,
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
+      accessListId: null,
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -350,6 +358,7 @@ describe('requests', () => {
       forceHttps: false,
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
+      accessListId: null,
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -704,6 +713,7 @@ describe('SSL section', () => {
       forceHttps: true,
       hstsEnabled: true,
       hstsIncludeSubdomains: false,
+      accessListId: null,
     })
   })
 
@@ -815,5 +825,88 @@ describe('SSL section', () => {
       await open(host({ id: 7, customCertificateId: 9 }))
       expect(certificate().value).toBe('custom:9')
     })
+  })
+})
+
+describe('Access section', () => {
+  const list = (over: Partial<AccessList> & { id: number; name: string }): AccessList => ({
+    users: [],
+    rules: [],
+    hostCount: 0,
+    ...over,
+  })
+  const family = list({
+    id: 4,
+    name: 'Family',
+    users: [{ username: 'alice' }],
+    rules: ['192.168.0.0/16'],
+  })
+  const empty = list({ id: 5, name: 'Open' })
+  const select = () => byLabel('Access List').element as HTMLSelectElement
+  const summary = () => dom('[data-testid=summary]').text()
+
+  it('offers None and the lists, and sends the chosen one', async () => {
+    accessLists = [family, empty]
+    const { calls } = mockApi({ 'POST /api/hosts': () => json(201, created) })
+    await open()
+    expect([...select().options].map((o) => o.textContent?.trim())).toEqual([
+      'None (open to everyone)',
+      'Family',
+      'Open',
+    ])
+    await addDomain('app.example.com')
+    await byLabel('Upstream host').setValue('10.0.0.1')
+    await byLabel('Access List').setValue('4')
+    await settle()
+    expect(summary()).toContain('Requests must come from 192.168.0.0/16 and sign in')
+    await button('Save').trigger('click')
+    await settle()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.body).toMatchObject({ accessListId: 4 })
+  })
+
+  it('selects the list of an existing host and can release it', async () => {
+    accessLists = [family]
+    const { calls } = mockApi({ 'PUT /api/hosts/7': () => json(200, created) })
+    await open(host({ id: 7, accessListId: 4 }))
+    expect(select().value).toBe('4')
+    await byLabel('Access List').setValue('')
+    await settle()
+    await button('Save').trigger('click')
+    await settle()
+    expect(calls[0]!.body).toMatchObject({ accessListId: null })
+  })
+
+  it('warns that an empty list restricts nothing', async () => {
+    accessLists = [empty]
+    await open()
+    expect(document.body.querySelector('[data-testid=empty-list-warning]')).toBeNull()
+    await byLabel('Access List').setValue('5')
+    await settle()
+    expect(dom('[data-testid=empty-list-warning]').text()).toContain('No restriction active')
+    expect(summary()).toContain('No restriction active')
+  })
+
+  it('points to the Access Lists page when there is none', async () => {
+    await open()
+    expect(dom('[data-testid=no-lists]').text()).toContain('Create one on the Access Lists page')
+  })
+
+  it('shows a 400 about the list on the select', async () => {
+    mockApi({
+      'PUT /api/hosts/7': () =>
+        json(400, { error: 'access list 9 does not exist', field: 'accessListId' }),
+    })
+    await open(host({ id: 7, accessListId: 9 }))
+    expect(select().value).toBe('9') // an unlisted id stays selected
+    await byLabel('Enabled').trigger('click')
+    await button('Save').trigger('click')
+    await settle()
+    const id = byLabel('Access List').attributes('aria-describedby') ?? ''
+    const message = id
+      .split(' ')
+      .map((i) => document.getElementById(i)?.textContent?.trim() ?? '')
+      .join(' ')
+    expect(message).toContain('access list 9 does not exist')
   })
 })

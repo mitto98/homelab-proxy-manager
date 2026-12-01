@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, type HostInput } from '@/api/client'
-import { hostsKey, hostStatusesKey } from '@/query'
+import { accessListsKey, hostsKey, hostStatusesKey } from '@/query'
 
 /** All hosts, oldest first (the server's order). */
 export function useHostsQuery() {
@@ -12,11 +12,13 @@ export function useHostsQuery() {
 function useInvalidateHosts() {
   const qc = useQueryClient()
   // The status follows the host: a save changes Traefik's files, so ask for the
-  // new status right away (it reports "applying" until the router loads).
+  // new status right away (it reports "applying" until the router loads). An
+  // Access List shows how many hosts use it, so it refetches with the hosts.
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: hostsKey }),
       qc.invalidateQueries({ queryKey: hostStatusesKey }),
+      qc.invalidateQueries({ queryKey: accessListsKey }),
     ])
 }
 

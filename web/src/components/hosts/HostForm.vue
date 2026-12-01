@@ -7,6 +7,8 @@ import { challengeLabel } from '@/acme/schema'
 import { expiryOf } from '@/certificates/schema'
 import { useResolversQuery } from '@/acme/queries'
 import { useCertificatesQuery } from '@/certificates/queries'
+import { useAccessListsQuery } from '@/accesslists/queries'
+import { isUnrestricted, NO_RESTRICTION } from '@/accesslists/schema'
 import { ApiError, type Host } from '@/api/client'
 import type { StatusView } from '@/hosts/status'
 import StatusBox from '@/components/hosts/StatusBox.vue'
@@ -83,7 +85,6 @@ const noCertificateSources = computed(
     resolvers.value.length === 0 &&
     certificates.value.length === 0,
 )
-const summary = computed(() => describeHost(values, resolvers.value, certificates.value))
 const hasCertificate = computed(
   () => values.acmeResolverId != null || values.customCertificateId != null,
 )
@@ -97,6 +98,21 @@ const unlistedCertificateId = computed(() => {
   const id = values.customCertificateId
   return id != null && !certificates.value.some((c) => c.id === id) ? id : null
 })
+// The Access Lists fill the Access select; they share a query key with the
+// Access Lists page.
+const accessListsQuery = useAccessListsQuery()
+const accessLists = computed(() => accessListsQuery.data.value ?? [])
+const noAccessLists = computed(
+  () => accessListsQuery.isSuccess.value && accessLists.value.length === 0,
+)
+const selectedList = computed(() => accessLists.value.find((l) => l.id === values.accessListId))
+const unlistedListId = computed(() => {
+  const id = values.accessListId
+  return id != null && !accessLists.value.some((l) => l.id === id) ? id : null
+})
+const summary = computed(() =>
+  describeHost(values, resolvers.value, certificates.value, accessLists.value),
+)
 // A host may refer to a resolver the list does not (yet) contain, for example
 // while it loads; keep the select showing it instead of silently showing "None".
 const unlistedResolverId = computed(() => {
@@ -162,6 +178,10 @@ function setCertificate(value: unknown) {
     setFieldValue('hstsEnabled', false)
     setFieldValue('hstsIncludeSubdomains', false)
   }
+}
+
+function setAccessList(value: unknown) {
+  setFieldValue('accessListId', value === '' || value == null ? null : Number(value))
 }
 
 function setHsts(on: boolean) {
@@ -381,7 +401,46 @@ defineExpose({ dirty })
         </p>
       </FormSection>
 
-      <!-- [5.3] adds an Access FormSection here. -->
+      <FormSection
+        title="Access"
+        description="Restrict who may reach this host with an Access List: allowed addresses, and sign-in."
+      >
+        <FormField v-slot="{ value }" name="accessListId">
+          <FormItem>
+            <FormLabel>Access List</FormLabel>
+            <FormControl>
+              <NativeSelect
+                :model-value="value == null ? '' : String(value)"
+                class="w-full"
+                @update:model-value="setAccessList"
+              >
+                <NativeSelectOption value="">None (open to everyone)</NativeSelectOption>
+                <NativeSelectOption v-for="l in accessLists" :key="l.id" :value="String(l.id)">
+                  {{ l.name }}
+                </NativeSelectOption>
+                <NativeSelectOption v-if="unlistedListId !== null" :value="String(unlistedListId)">
+                  Access List {{ unlistedListId }}
+                </NativeSelectOption>
+              </NativeSelect>
+            </FormControl>
+            <p
+              v-if="selectedList && isUnrestricted(selectedList)"
+              class="text-sm text-amber-600 dark:text-amber-400"
+              data-testid="empty-list-warning"
+            >
+              {{ NO_RESTRICTION }}
+            </p>
+            <p v-if="noAccessLists" class="text-muted-foreground text-sm" data-testid="no-lists">
+              There is no Access List yet.
+              <RouterLink to="/access-lists" class="text-foreground underline underline-offset-2">
+                Create one on the Access Lists page
+              </RouterLink>
+              to restrict this host.
+            </p>
+            <FormMessage />
+          </FormItem>
+        </FormField>
+      </FormSection>
 
       <FormSection
         title="What will happen"

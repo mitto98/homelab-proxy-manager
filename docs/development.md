@@ -49,9 +49,18 @@ compile error.
   `Credentials` schema has none, `NewCredentials` has the 12-character minimum).
   Mutations that never touch Traefik still declare `X-Traefik-Restarted` (always
   `false`), because `TestMutationsDeclareTraefikRestartedHeader` requires it.
+- **Access Lists.** Rules (`model.ParseCIDR`) and usernames
+  (`model.ValidateBasicAuthUsername`) are validated in `internal/model/accesslist.go`;
+  never build a `basicAuth` entry from a string that skipped it. Passwords are
+  hashed in the handler (`auth.HashNewPassword`) before `Apply`, so bcrypt is not
+  paid under the pipeline's lock; the store keeps the stored hash for a user sent
+  without one. A new golden file for the renderer is created with
+  `go test ./internal/render -run AccessList -update` and must be read before it
+  is committed. The web side lives in `web/src/accesslists/`,
+  `web/src/components/accesslists/` and the Access section of `HostForm.vue`.
 - **Errors** have one shape, `{"error": "message"}`, on every status; validation
   and conflict errors add `field`. The `409` of a refused resolver deletion is
-  `ResolverInUse`, which adds `domains`.
+  `ResolverInUse` (for Access Lists `AccessListInUse`), which adds `domains`.
 - **`X-Traefik-Restarted`.** Every successful mutation declares and sends this
   response header (`true` when the apply pipeline restarted Traefik), declared
   once as `components/headers/TraefikRestarted`. A handler fills it from

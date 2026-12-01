@@ -28,6 +28,8 @@ export const hostFormSchema = z.object({
   forceHttps: z.boolean(),
   hstsEnabled: z.boolean(),
   hstsIncludeSubdomains: z.boolean(),
+  // The Access List restricting who may reach the host, or null for none.
+  accessListId: z.number().int().nullable(),
 })
 
 export type HostFormValues = z.output<typeof hostFormSchema>
@@ -45,6 +47,7 @@ export const hostFormFields = [
   'forceHttps',
   'hstsEnabled',
   'hstsIncludeSubdomains',
+  'accessListId',
 ] as const
 export type HostFormField = (typeof hostFormFields)[number]
 
@@ -61,6 +64,7 @@ export const newHostValues: HostFormValues = {
   forceHttps: false,
   hstsEnabled: false,
   hstsIncludeSubdomains: false,
+  accessListId: null,
 }
 
 export function hostToFormValues(host: Host | null): HostFormValues {
@@ -77,6 +81,7 @@ export function hostToFormValues(host: Host | null): HostFormValues {
     forceHttps: host.forceHttps,
     hstsEnabled: host.hstsEnabled,
     hstsIncludeSubdomains: host.hstsIncludeSubdomains,
+    accessListId: host.accessListId,
   }
 }
 
@@ -98,5 +103,6 @@ export function formValuesToInput(v: HostFormValues): HostInput {
     forceHttps: hasCertificate && v.forceHttps,
     hstsEnabled: hasCertificate && v.hstsEnabled,
     hstsIncludeSubdomains: hasCertificate && v.hstsEnabled && v.hstsIncludeSubdomains,
+    accessListId: v.accessListId,
   }
 }

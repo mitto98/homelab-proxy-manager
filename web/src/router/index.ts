@@ -59,6 +59,12 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
             meta: { title: 'Settings', adminOnly: true },
           },
           {
+            path: 'access-lists',
+            name: 'access-lists',
+            component: () => import('@/pages/AccessListsPage.vue'),
+            meta: { title: 'Access Lists' },
+          },
+          {
             path: 'users',
             name: 'users',
             component: () => import('@/pages/UsersPage.vue'),

@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Release build for homelab-proxy-manager (slice [7.2]). GoReleaser is pinned to
+# v2.20.3 in the workflows (pending-workflows/release.yml and 7.2.jobs.yml); run
+# the same version locally to try this file:
+#
+#   goreleaser release --snapshot --clean --skip=publish,sign
+#
+# GoReleaser builds the binaries, archives and checksums.txt. It does NOT build
+# the Docker image: GoReleaser's dockers_v2 expects prebuilt binaries in its
+# build context, while packaging/Dockerfile is a multi-stage build that compiles
+# the Panel itself. The workflow builds the image with docker buildx instead
+# (docs/development.md, "The release pipeline").
+version: 2
+project_name: homelab-proxy-manager
+
+before:
+  hooks:
+    # Once per release, not once per target (builds[].hooks.pre would run it per
+    # target). It writes web/dist, which the Go binary embeds. Everything in
+    # web/dist except the tracked placeholder.txt is ignored by .gitignore, so
+    # the build leaves `git status` clean.
+    - npm ci --prefix web --no-audit --no-fund
+    - npm run build --prefix web
+
+builds:
+  - id: panel
+    main: ./cmd/homelab-proxy-manager
+    binary: homelab-proxy-manager
+    env:
+      - CGO_ENABLED=0 # SQLite is pure Go, so the binary is static
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      # {{ .Version }} is the tag without its leading "v" (1.2.3 or 1.2.3-rc.1).
+      # The variable lives in internal/version, not in package main.
+      - -s -w -X github.com/mitto98/homelab-proxy-manager/internal/version.Version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: tarball
+    ids: [panel]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  # A tag with a suffix (v1.2.3-rc.1) becomes a GitHub prerelease.
+  prerelease: auto

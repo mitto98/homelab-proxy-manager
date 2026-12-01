@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // Runs after 01-smoke (admin), 02-hosts, 03-certificates, 04-https-hosts and
 // 05-users in the shared database. It uploads a custom certificate, uses it
@@ -46,6 +46,22 @@ function makeCert(san: string, days: number) {
   }
 }
 
+/**
+ * Clicks Save in the certificate sheet and waits for the server's answer. The
+ * form clears its previous server errors only once validation is done, so text
+ * from an earlier refusal can satisfy an assertion before this submit has
+ * finished; acting again then meets a disabled, re-rendering Save button.
+ */
+async function saveCertificate(page: Page, sheet: Locator, status: number) {
+  const answered = page.waitForResponse(
+    (r) =>
+      r.url().includes('/api/custom-certificates') &&
+      ['POST', 'PUT'].includes(r.request().method()),
+  )
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  expect((await answered).status()).toBe(status)
+}
+
 test('upload a custom certificate and serve a Proxy Host with it', async ({ page }) => {
   const wild = makeCert('DNS:*.e2e.example.com,DNS:exact.e2e.example.org', 10)
   const other = makeCert('DNS:*.e2e.example.com', 90)
@@ -72,13 +88,13 @@ test('upload a custom certificate and serve a Proxy Host with it', async ({ page
   await certSheet.getByLabel('Name').fill('e2e-wild')
   await certSheet.getByLabel('Certificate (PEM)').fill(wild.cert)
   await certSheet.getByLabel('Private key (PEM)').fill(other.key)
-  await certSheet.getByRole('button', { name: 'Save' }).click()
+  await saveCertificate(page, certSheet, 400)
   await expect(certSheet).toContainText('does not match')
   await expect(certSheet.getByLabel('Name')).toHaveValue('e2e-wild')
 
   // The right key is stored. The row shows the names and an expiry warning (10 days).
   await certSheet.getByLabel('Private key (PEM)').fill(wild.key)
-  await certSheet.getByRole('button', { name: 'Save' }).click()
+  await saveCertificate(page, certSheet, 201)
   await expect(certSheet).toBeHidden()
   const certRow = page.getByRole('row').filter({ hasText: 'e2e-wild' })
   await expect(certRow).toContainText('*.e2e.example.com, exact.e2e.example.org')
@@ -141,19 +157,19 @@ test('upload a custom certificate and serve a Proxy Host with it', async ({ page
   // Replacing it with one that no longer covers the host is refused, naming the domains.
   await certSheet.getByLabel('Certificate (PEM)').fill(narrow.cert)
   await certSheet.getByLabel('Private key (PEM)').fill(narrow.key)
-  await certSheet.getByRole('button', { name: 'Save' }).click()
+  await saveCertificate(page, certSheet, 409)
   await expect(certSheet.getByTestId('blocked-by')).toContainText('app.e2e.example.com')
   await expect(certSheet).toContainText('does not cover')
 
   // Replacing it with a 90-day certificate for the same names keeps the host's reference.
   await certSheet.getByLabel('Certificate (PEM)').fill(other.cert)
   await certSheet.getByLabel('Private key (PEM)').fill(other.key)
-  await certSheet.getByRole('button', { name: 'Save' }).click()
+  await saveCertificate(page, certSheet, 409)
   // other covers *.e2e.example.com but not exact.e2e.example.org: still refused.
   await expect(certSheet).toContainText('exact.e2e.example.org')
   await certSheet.getByLabel('Certificate (PEM)').fill(wild.cert)
   await certSheet.getByLabel('Private key (PEM)').fill(wild.key)
-  await certSheet.getByRole('button', { name: 'Save' }).click()
+  await saveCertificate(page, certSheet, 200)
   await expect(certSheet).toBeHidden()
 
   // Clean up: the host, then the certificate.

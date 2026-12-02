@@ -95,6 +95,10 @@ The first user is created by the first-run setup flow and is an admin. The login
 
 **sessions**: `id`, `token_hash`, `user_id`, `expires_at`. The cookie holds only the random token; the database holds its hash, so sessions can be revoked on logout, password change or user deletion.
 
+**Sign-in hardening (slice 8.1, `internal/api/clientinfo.go`, `limiter.go`).** Both rules need to know whether a request came through a trusted proxy, and the rule is: forwarding headers are believed only when the TCP peer (`RemoteAddr`) is a loopback address (127.0.0.0/8, `::1`); from any other peer they are ignored. No setting, because loopback cannot be spoofed from another machine; a proxy on another address is simply not trusted, which fails safe.
+- **Secure cookie.** The session cookie (set by setup and login, and the one logout clears) is `Secure` when `r.TLS != nil`, or when the peer is trusted and the last `X-Forwarded-Proto` value is `https`. Plain HTTP stays non-Secure so the Panel works without TLS.
+- **Failed-sign-in limit.** An in-memory limiter, nothing in the database, lost on restart. A username (trimmed, case-folded) locks for 15 minutes after 5 failures, a client address after 20; the address is the TCP peer, or from a trusted peer the last `X-Forwarded-For` entry (the one the proxy wrote; earlier entries are client-controlled). Failures expire after 15 minutes. A successful sign-in clears the username's counter but not the address's (else one valid account allows unlimited password spraying). The check runs before any password work and applies to unknown usernames the same way, so the timing equalization (`dummyHash`) and the error text stay uniform and a lockout does not reveal which usernames exist. A locked sign-in is `429` with `Retry-After` (seconds) and the standard error body. The map is capped at 10000 entries (expired first, then oldest dropped) so attacker-chosen usernames cannot grow it without bound. Setup is not limited (it works once).
+
 **hosts**
 - `id`, `kind` (`proxy` or `redirect`), `enabled`
 - Proxy fields: `upstream_scheme` (`http` or `https`), `upstream_host`, `upstream_port`, `upstream_skip_tls_verify`
@@ -371,7 +375,7 @@ All routes are under `/api` and defined in `api/openapi.yaml`.
 
 | Area | Routes |
 |---|---|
-| Setup and auth | `POST /setup` (only while no user exists), `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
+| Setup and auth | `POST /setup` (only while no user exists), `POST /auth/login` (`429` with `Retry-After` while locked), `POST /auth/logout`, `GET /auth/me` |
 | Hosts | `GET/POST /hosts`, `GET/PUT/DELETE /hosts/{id}`, `GET /hosts/{id}/status`, `GET /hosts/status` (all hosts of both kinds in one call, for polling; `/hosts` itself lists Proxy Hosts only) |
 | Redirection Hosts | `GET/POST /redirection-hosts`, `GET/PUT/DELETE /redirection-hosts/{id}` (domains, `redirectTarget`, `redirectStatusCode` 301 or 302, `redirectPreservePath`, certificate and `forceHttps`; no Access List, no HSTS). A host's status is read with `/hosts/{id}/status` |
 | TLS | `/acme-resolvers` (CRUD), `/custom-certificates` (CRUD), `GET /certificates/issued` (from `acme.json`) |

@@ -26,7 +26,22 @@ func TestSessionCookieAttributes(t *testing.T) {
 		t.Error("cookie must not be Secure over plain HTTP (the Panel may be reached without TLS)")
 	}
 
-	req, _ := http.NewRequest("POST", ts.URL+"/api/auth/logout", nil)
+	// The test server's peer is loopback, so it plays Traefik on the same host:
+	// the proxy's X-Forwarded-Proto makes the cookie Secure (the rule and the
+	// untrusted-peer cases are in signin_test.go).
+	req, _ := http.NewRequest("POST", ts.URL+"/api/auth/login", strings.NewReader(`{"username":"admin","password":"correct horse"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	viaProxy, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viaProxy.Body.Close()
+	if pc := viaProxy.Cookies(); len(pc) != 1 || !pc[0].Secure || !pc[0].HttpOnly || pc[0].SameSite != http.SameSiteLaxMode {
+		t.Errorf("behind an HTTPS proxy the cookie must be Secure, HttpOnly and Lax: %v", pc)
+	}
+
+	req, _ = http.NewRequest("POST", ts.URL+"/api/auth/logout", nil)
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(got)
 	out, err := c.Do(req)

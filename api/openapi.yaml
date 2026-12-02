@@ -69,6 +69,15 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "429":
+          description: Too many failed sign-ins for this username or address; try again after the delay
+          headers:
+            Retry-After:
+              description: Seconds until sign-in is allowed again
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /auth/logout:
     post:

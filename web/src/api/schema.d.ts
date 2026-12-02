@@ -1076,6 +1076,17 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            /** @description Too many failed sign-ins for this username or address; try again after the delay */
+            429: {
+                headers: {
+                    /** @description Seconds until sign-in is allowed again */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             500: components["responses"]["Error"];
         };
     };

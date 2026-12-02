@@ -40,6 +40,12 @@ compile error.
   then tries every operation in the contract without a session, as a viewer and
   as an admin, so a new route needs no test changes to be covered. Tests get a
   viewer with `store.CreateUser` and `store.CreateSession` (see `sessionFor`).
+- **Proxy headers and the sign-in limit.** Never read `X-Forwarded-*` directly:
+  use `requestIsHTTPS` and `clientAddr` (`internal/api/clientinfo.go`), which
+  believe the headers only from a loopback peer. Tests that need a non-loopback
+  peer build the handler with `handlerWithClock` (`signin_test.go`) and set
+  `RemoteAddr`, because `httptest.Server` connects from loopback; the same helper
+  gives a fake clock for the limiter.
 - **Users and passwords.** The rules (username 1 to 64 characters, password at
   least 12 characters and at most 72 bytes, roles) are defined once in
   `internal/model/user.go`. Hash a password that is being set or changed with

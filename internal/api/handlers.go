@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 
@@ -65,6 +66,17 @@ func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupRespon
 
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
 	in := *req.Body
+	addr := clientAddr(requestFrom(ctx))
+	now := s.now()
+	// Checked before any password work, and for unknown usernames too, so a
+	// lockout reveals nothing about which usernames exist.
+	if wait := s.logins.blocked(now, in.Username, addr); wait > 0 {
+		secs := int(math.Ceil(wait.Seconds()))
+		return Login429JSONResponse{
+			Body:    Error{Error: "too many failed sign-ins; try again later"},
+			Headers: Login429ResponseHeaders{RetryAfter: &secs},
+		}, nil
+	}
 	u, err := s.store.UserByUsername(ctx, strings.TrimSpace(in.Username))
 	hash := s.dummyHash
 	if err == nil {
@@ -73,8 +85,10 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		return nil, err
 	}
 	if !auth.CheckPassword(hash, in.Password) || err != nil {
+		s.logins.fail(now, in.Username, addr)
 		return Login401JSONResponse{Error: "invalid username or password"}, nil
 	}
+	s.logins.succeed(in.Username)
 	_ = s.store.DeleteExpiredSessions(ctx, s.now())
 	cookie, err := s.startSession(ctx, u)
 	if err != nil {
@@ -90,7 +104,7 @@ func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutRespo
 	}
 	cleared := (&http.Cookie{
 		Name: cookieName, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, Secure: requestIsHTTPS(r), SameSite: http.SameSiteLaxMode,
 	}).String()
 	return Logout204Response{Headers: Logout204ResponseHeaders{SetCookie: &cleared}}, nil
 }
@@ -117,7 +131,7 @@ func (s *Server) startSession(ctx context.Context, u store.User) (string, error)
 	}
 	return (&http.Cookie{
 		Name: cookieName, Value: token, Path: "/", Expires: expires,
-		HttpOnly: true, Secure: requestFrom(ctx).TLS != nil, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, Secure: requestIsHTTPS(requestFrom(ctx)), SameSite: http.SameSiteLaxMode,
 	}).String(), nil
 }
 

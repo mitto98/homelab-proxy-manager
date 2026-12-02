@@ -56,6 +56,8 @@ type Server struct {
 	// dummyHash is compared against when a username is unknown, so login timing
 	// does not reveal which usernames exist.
 	dummyHash string
+	// logins limits failed sign-ins per username and per client address.
+	logins *loginLimiter
 }
 
 // New builds the HTTP handler. Reads use st; changes to hosts go through ap.
@@ -65,7 +67,7 @@ func New(st *store.Store, ap Applier, spa fs.FS, opts ...Option) (http.Handler, 
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{store: st, applier: ap, spa: spa, now: time.Now, dummyHash: dummy, traefikClient: defaultClient}
+	s := &Server{store: st, applier: ap, spa: spa, now: time.Now, dummyHash: dummy, logins: newLoginLimiter(), traefikClient: defaultClient}
 	for _, o := range opts {
 		o(s)
 	}

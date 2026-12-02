@@ -2,18 +2,37 @@
 
 ## Who can reach what
 
-- **The Panel (port 81) has a login but no TLS of its own, and it does not limit sign-in
-  attempts.** Passwords and the session cookie cross the
-  network in clear text if you open it over plain `http://`. Do not expose port 81 to the
-  internet. Keep it on a trusted network, bind it to the machine
+- **The Panel (port 81) has a login but no TLS of its own.** Passwords and the session
+  cookie cross the network in clear text if you open it over plain `http://`. Do not
+  expose port 81 to the internet. Keep it on a trusted network, bind it to the machine
   (`HPM_LISTEN=127.0.0.1:81` for packages, `"127.0.0.1:81:81"` in the compose file) and use
   an SSH tunnel, or serve it through a Proxy Host with HTTPS and an
   [Access List](access-lists.md) that allows only your networks
   ([hosts](hosts.md#serving-the-panel-itself-on-a-domain)).
 - **The session cookie** is `HttpOnly` and `SameSite=Lax`, and lasts 14 days. It is marked
-  `Secure` only when the Panel itself is reached over TLS; the Panel has no TLS, so when it
-  sits behind Traefik the cookie is not marked `Secure`. Browsers still send it only to
-  the site that set it, but do not rely on the flag.
+  `Secure` when the request arrived over HTTPS: either the Panel itself saw TLS, or a
+  proxy on the same machine (Traefik, connecting from `127.0.0.1` or `::1`) sent
+  `X-Forwarded-Proto: https`. Over plain `http://` it is not `Secure`, so the Panel still
+  works without TLS.
+- **Which proxy is trusted.** Only a connection from a loopback address. The Panel
+  ignores `X-Forwarded-Proto` and `X-Forwarded-For` from any other address, because
+  anyone can send those headers. In the standard install Traefik and the Panel share a
+  machine (or a container) and talk over loopback, so this works with no setting. If
+  Traefik reaches the Panel from another address (a separate Docker container, another
+  host), the cookie is not marked `Secure` and all sign-in failures are counted against
+  that one address; nothing is weakened, but put the Panel and Traefik on loopback to
+  get the `Secure` flag.
+- **Failed sign-ins are limited.** After 5 failed attempts for a username (any case),
+  that username is locked for 15 minutes, from every address, and after 20 failed
+  attempts from one client address (as the trusted proxy reports it, otherwise the
+  connecting address) that address is locked for 15 minutes. While locked, the Panel
+  answers `429 Too Many Requests` with a `Retry-After` header, even for the correct
+  password. Failures older than 15 minutes are forgotten, and a successful sign-in
+  resets the username's count. Unknown usernames are counted the same way, so the limit
+  does not show which usernames exist. The counters live in memory only: restarting the
+  Panel clears them. A side effect: someone who keeps failing as `admin` can keep the
+  real admin locked out; restarting the Panel clears the lock, and an Access List in
+  front of the Panel avoids it.
 - **First-run setup is open to whoever reaches port 81 first.** Create the administrator
   immediately after installing.
 - **Traefik's API** listens on `127.0.0.1:8899` only and is unauthenticated, so it must

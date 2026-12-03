@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -10,24 +11,39 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/apply"
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
+	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
 )
 
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	ts, _ := newServerAt(t, filepath.Join(t.TempDir(), "data"))
+	return ts
+}
+
+// newServerAt serves the API with a real Applier writing under dataDir, with the
+// "none" controller. It also returns the store for assertions.
+func newServerAt(t *testing.T, dataDir string, opts ...apply.Option) (*httptest.Server, *store.Store) {
+	t.Helper()
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), store.WithCipher(testCipher(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
 	spa := fstest.MapFS{"index.html": {Data: []byte("<html>spa</html>")}}
-	h, err := New(st, spa)
+	ap, err := apply.New(st, traefik.None{}, dataDir, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(st, ap, spa)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	return ts
+	return ts, st
 }
 
 func do(t *testing.T, c *http.Client, method, url, body string) *http.Response {
@@ -113,4 +129,14 @@ func TestSPAFallback(t *testing.T) {
 	if got := do(t, http.DefaultClient, "GET", ts.URL+"/api/nope", "").StatusCode; got != 404 {
 		t.Fatalf("unknown api route: %d", got)
 	}
+}
+
+// testCipher is the cipher the test Panels encrypt custom certificate keys with.
+func testCipher(t *testing.T) *secrets.Service {
+	t.Helper()
+	c, err := secrets.New(bytes.Repeat([]byte{9}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

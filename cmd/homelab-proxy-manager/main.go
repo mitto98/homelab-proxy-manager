@@ -4,44 +4,102 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/api"
+	"github.com/mitto98/homelab-proxy-manager/internal/apply"
+	"github.com/mitto98/homelab-proxy-manager/internal/lock"
+	"github.com/mitto98/homelab-proxy-manager/internal/probe"
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
+	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
 	"github.com/mitto98/homelab-proxy-manager/internal/version"
 	"github.com/mitto98/homelab-proxy-manager/web"
 )
 
 func main() {
-	if err := run(); err != nil {
-		slog.Error("fatal", "error", err)
-		os.Exit(1)
+	c := &cli{
+		stdout:  os.Stdout,
+		stderr:  os.Stderr,
+		dataDir: func() string { return env("HPM_DATA_DIR", "./data") },
+		serve:   run,
 	}
+	os.Exit(c.execute(os.Args[1:]))
 }
 
-func run() error {
+func run(ctx context.Context) error {
 	dataDir := env("HPM_DATA_DIR", "./data")
 	listen := env("HPM_LISTEN", ":81")
 
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	// One Panel per data directory, for its whole life and before anything
+	// else touches the files: restore takes the same lock.
+	lk, err := lock.Acquire(dataDir)
+	if err != nil {
+		return err
+	}
+	defer lk.Close()
 
-	st, err := store.Open(ctx, filepath.Join(dataDir, "panel.db"))
+	// Fail fast: a wrong-size or unreadable secret.key must stop startup, never
+	// be regenerated (that would orphan every stored secret).
+	sec, err := secrets.Open(dataDir, slog.Default())
+	if err != nil {
+		return err
+	}
+	slog.Info("secret key ready", "file", filepath.Join(dataDir, secrets.KeyFileName))
+
+	st, err := store.Open(ctx, filepath.Join(dataDir, "panel.db"), store.WithCipher(sec))
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 
-	handler, err := api.New(st, web.Dist())
+	ctrl, err := traefik.FromName(os.Getenv(traefik.ControllerEnv))
+	if err != nil {
+		return err
+	}
+	applier, err := apply.New(st, ctrl, dataDir)
+	if err != nil {
+		return err
+	}
+	// Render everything from the database once, repairing a restored backup or a
+	// deleted file. Failing here is deliberate: the Panel would otherwise show a
+	// state Traefik is not running.
+	if err := applier.Start(ctx); err != nil {
+		return fmt.Errorf("write Traefik config: %w", err)
+	}
+
+	// Check Traefik's version in the background: it usually starts alongside the
+	// Panel, so the check retries a few times, and it only ever logs. It never
+	// delays or fails startup.
+	go func() {
+		settings, err := st.GetSettings(ctx)
+		if err != nil {
+			slog.Warn("traefik version check skipped: cannot read settings", "error", err)
+			return
+		}
+		traefik.CheckVersion(ctx, traefik.NewClient(traefik.LoopbackURL(settings.APIPort)), slog.Default(), 5, 2*time.Second)
+	}()
+
+	// Probe each enabled host's upstream in the background (architecture 7.7).
+	// The status endpoints read its cache only. On the way out, stop it and wait
+	// until its in-flight dials have ended.
+	prober := probe.New(st.ListHosts, probe.WithErrorHandler(func(err error) {
+		slog.Warn("upstream probe: cannot list hosts", "error", err)
+	}))
+	probeCtx, stopProbe := context.WithCancel(ctx)
+	probeDone := make(chan struct{})
+	go func() { defer close(probeDone); prober.Run(probeCtx) }()
+	defer func() { stopProbe(); <-probeDone }()
+
+	handler, err := api.New(st, applier, web.Dist(), api.WithUpstreamProbe(prober))
 	if err != nil {
 		return err
 	}

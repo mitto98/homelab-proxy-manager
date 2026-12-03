@@ -8,7 +8,7 @@
 
 **Redirection Host** — A domain that redirects visitors to another URL instead of forwarding to an upstream.
 
-**ACME Resolver** — A saved way of obtaining Let's Encrypt certificates automatically: a contact email and a challenge method, with DNS provider credentials when needed.
+**ACME Resolver** — A saved way of obtaining Let's Encrypt certificates automatically: a contact email and a challenge method (`http`, `tls` or `dns`), the last one using the instance's DNS provider credentials. Only a `dns` resolver can certify a wildcard domain.
 
 **Custom Certificate** — A TLS certificate and private key that an administrator uploaded, used instead of an automatically issued one.
 

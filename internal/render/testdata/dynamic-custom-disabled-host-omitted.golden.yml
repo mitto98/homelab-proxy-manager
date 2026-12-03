@@ -1,0 +1,22 @@
+http:
+    routers:
+        host-2-http:
+            rule: Host(`on.example.com`)
+            entryPoints:
+                - web
+            service: host-2
+        host-2-https:
+            rule: Host(`on.example.com`)
+            entryPoints:
+                - websecure
+            service: host-2
+            tls: {}
+    services:
+        host-2:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.2:80
+tls:
+    certificates:
+        - certFile: /data/certs/9-77952eba.pem
+          keyFile: /data/certs/9-77952eba.pem

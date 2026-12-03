@@ -3,14 +3,19 @@ info:
   title: homelab-proxy-manager API
   version: 0.1.0
   description: |
-    JSON API of the Panel. All state-changing requests must send
-    `Content-Type: application/json`. Authentication is a session cookie
+    JSON API of the Panel. This file is the single source of truth: the Go
+    server types and handlers (`internal/api/api.gen.go`) and the TypeScript
+    client types (`web/src/api/schema.d.ts`) are generated from it.
+
+    All state-changing requests must send `Content-Type: application/json`,
+    even when they have no body. Authentication is a session cookie
     (`hpm_session`) set by `/auth/login` or `/setup`.
 servers:
   - url: /api
 paths:
   /status:
     get:
+      x-public: true
       operationId: getStatus
       summary: Public status, used by the UI to decide between setup and login
       responses:
@@ -19,25 +24,33 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Status" }
+        "500": { $ref: "#/components/responses/Error" }
   /setup:
     post:
+      x-public: true
       operationId: setup
       summary: Create the first admin; only allowed while no user exists
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/Credentials" }
+            schema: { $ref: "#/components/schemas/NewCredentials" }
       responses:
         "201":
           description: Admin created and signed in
+          headers:
+            Set-Cookie:
+              description: The `hpm_session` session cookie
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /auth/login:
     post:
+      x-public: true
       operationId: login
       requestBody:
         required: true
@@ -47,23 +60,43 @@ paths:
       responses:
         "200":
           description: Signed in
+          headers:
+            Set-Cookie:
+              description: The `hpm_session` session cookie
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "429":
+          description: Too many failed sign-ins for this username or address; try again after the delay
+          headers:
+            Retry-After:
+              description: Seconds until sign-in is allowed again
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /auth/logout:
     post:
+      x-public: true
       operationId: logout
-      requestBody:
-        content:
-          application/json:
-            schema: { type: object }
+      summary: Sign out; sends no body but still needs the JSON content type
       responses:
-        "204": { description: Signed out }
+        "204":
+          description: Signed out
+          headers:
+            Set-Cookie:
+              description: Expires the `hpm_session` cookie
+              schema: { type: string }
+        "500": { $ref: "#/components/responses/Error" }
   /auth/me:
     get:
       operationId: getMe
       security: [{ session: [] }]
+      x-role: viewer
       responses:
         "200":
           description: The signed-in user
@@ -71,12 +104,886 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /auth/password:
+    post:
+      operationId: changeOwnPassword
+      summary: Change the signed-in user's own password
+      description: |
+        Needs the current password. A wrong one is a `400` with `field:
+        currentPassword` (not a `401`, which means "no session"). On success
+        every other session of the user is revoked; the one making the request
+        stays signed in.
+      security: [{ session: [] }]
+      x-role: viewer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordChange" }
+      responses:
+        "204":
+          description: Password changed
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /users:
+    get:
+      operationId: listUsers
+      summary: List all users, oldest first
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "200":
+          description: The users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createUser
+      summary: Create a user
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserCreate" }
+      responses:
+        "201":
+          description: The created user
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getUser
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateUser
+      summary: Change a user's role and optionally set a new password
+      description: |
+        Demoting the last admin is a `409`. A new password revokes all of the
+        user's sessions, except the caller's own when the caller edits
+        themselves.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserUpdate" }
+      responses:
+        "200":
+          description: The updated user
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteUser
+      summary: Delete a user and their sessions; the last admin cannot be deleted (409)
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /hosts:
+    get:
+      operationId: listHosts
+      summary: List all Proxy Hosts, oldest first
+      description: Redirection Hosts are under `/redirection-hosts`.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The hosts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Host" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createHost
+      summary: Create a Proxy Host
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HostInput" }
+      responses:
+        "201":
+          description: The created host
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /hosts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getHost
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The host
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateHost
+      summary: Replace a host's fields and domains
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HostInput" }
+      responses:
+        "200":
+          description: The updated host
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteHost
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /redirection-hosts:
+    get:
+      operationId: listRedirectionHosts
+      summary: List all Redirection Hosts, oldest first
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The Redirection Hosts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RedirectionHost" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createRedirectionHost
+      summary: Create a Redirection Host
+      description: |
+        Redirection Hosts share the domain namespace with Proxy Hosts: a domain
+        cannot be in both (`409`, `field: domains`). They have no Access List.
+        Their status is read with `GET /hosts/{id}/status` like a Proxy Host's.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RedirectionHostInput" }
+      responses:
+        "201":
+          description: The created Redirection Host
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedirectionHost" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /redirection-hosts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getRedirectionHost
+      description: The id of a Proxy Host is unknown here (`404`), and the other way round.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The Redirection Host
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedirectionHost" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateRedirectionHost
+      summary: Replace a Redirection Host's fields and domains
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RedirectionHostInput" }
+      responses:
+        "200":
+          description: The updated Redirection Host
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedirectionHost" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteRedirectionHost
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /hosts/status:
+    get:
+      operationId: listHostStatuses
+      summary: The status of every host in one call
+      description: |
+        One pass over Traefik's API however many hosts exist, so the UI can poll
+        it every few seconds. Covers Proxy Hosts and Redirection Hosts, ordered
+        by id (oldest first). When Traefik's API is unreachable every enabled
+        host is `unknown`.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: One status per host
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/HostStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /hosts/{id}/status:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getHostStatus
+      summary: The status of one host
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The host's status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /system/status:
+    get:
+      operationId: getSystemStatus
+      summary: Traefik reachability, version and system warnings
+      description: |
+        Unlike the public `GET /status`, this needs a session: it reveals the
+        Traefik version and what is in the data directory.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The system status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /acme-resolvers:
+    get:
+      operationId: listAcmeResolvers
+      summary: List all ACME Resolvers, oldest first
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The resolvers
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AcmeResolver" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAcmeResolver
+      summary: Create an ACME Resolver
+      description: |
+        A resolver is static Traefik configuration, so creating one restarts
+        Traefik (see `X-Traefik-Restarted`).
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcmeResolverInput" }
+      responses:
+        "201":
+          description: The created resolver
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcmeResolver" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /acme-resolvers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getAcmeResolver
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The resolver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcmeResolver" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateAcmeResolver
+      summary: Replace a resolver's fields
+      description: |
+        Changing the email, the challenge or the staging flag changes
+        `traefik.yml` and restarts Traefik; renaming does not.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcmeResolverInput" }
+      responses:
+        "200":
+          description: The updated resolver
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcmeResolver" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAcmeResolver
+      summary: Delete a resolver that no host uses
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Hosts still use the resolver; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResolverInUse" }
+        "500": { $ref: "#/components/responses/Error" }
+  /custom-certificates:
+    get:
+      operationId: listCustomCertificates
+      summary: List all custom certificates, oldest first
+      description: |
+        Never includes private keys. `domains` and `notAfter` are read from the
+        certificate itself.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The certificates
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CustomCertificate" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createCustomCertificate
+      summary: Upload a certificate and its private key
+      description: |
+        The chain must start with the server certificate, the private key must
+        match it and be unencrypted, and the certificate must not be expired
+        (`400` with `field: certificatePem` or `privateKey`). The server derives
+        the names (`domains`) and the expiry from the certificate. The key is
+        stored encrypted and never returned. Hosts pick the certificate with
+        `customCertificateId`; nothing is renewed automatically.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomCertificateCreate" }
+      responses:
+        "201":
+          description: The stored certificate
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Another certificate has the name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+  /custom-certificates/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getCustomCertificate
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The certificate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateCustomCertificate
+      summary: Replace a certificate (and optionally its key) under the same id
+      description: |
+        Hosts keep their reference. Omit `privateKey` to keep the stored key; the
+        new certificate must then match it. The same checks as an upload apply.
+        If hosts use the certificate and the new certificate does not cover all
+        of their domains, nothing is changed and the answer is `409` with the
+        uncovered `domains`.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomCertificateUpdate" }
+      responses:
+        "200":
+          description: The updated certificate
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The name is taken, or the new certificate leaves domains of hosts that use it uncovered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteCustomCertificate
+      summary: Delete a certificate that no host uses
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Hosts still use the certificate; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+  /certificates/issued:
+    get:
+      operationId: listIssuedCertificates
+      summary: Certificates Traefik has issued, read from acme.json
+      description: |
+        Best effort and read-only: the Panel never writes `acme.json`, and its
+        format is Traefik's own. This never fails because of the file. A missing
+        file is `status: missing`, one that cannot be read or parsed is
+        `status: unreadable`, and both give an empty list. A certificate whose
+        leaf cannot be decoded is listed with `notAfter: null` (unknown). The list
+        is ordered by expiry, soonest first, unknown last.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The issued certificates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IssuedCertificates" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /access-lists:
+    get:
+      operationId: listAccessLists
+      summary: List all Access Lists, oldest first
+      description: Passwords and hashes are never returned.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The Access Lists
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AccessList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAccessList
+      summary: Create an Access List
+      description: |
+        Every user needs a password. Access Lists are dynamic configuration:
+        no Traefik restart.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessListInput" }
+      responses:
+        "201":
+          description: The created list
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /access-lists/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getAccessList
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The Access List
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateAccessList
+      summary: Replace an Access List's name, users and rules
+      description: |
+        A user already in the list keeps their password when `password` is
+        omitted; a new user needs one (`400` with `field: users`). Users and
+        rules left out of the body are removed.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessListInput" }
+      responses:
+        "200":
+          description: The updated list
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAccessList
+      summary: Delete an Access List that no host uses
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Hosts still use the list; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessListInUse" }
+        "500": { $ref: "#/components/responses/Error" }
+  /settings:
+    get:
+      operationId: getSettings
+      summary: The instance settings the Panel exposes
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateSettings
+      summary: Replace the settings
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsInput" }
+      responses:
+        "200":
+          description: The stored settings
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /settings/dns:
+    get:
+      operationId: getDnsSettings
+      summary: The DNS challenge provider and the names of its variables (never their values)
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The DNS settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnsSettings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateDnsSettings
+      summary: Replace the DNS challenge provider and its variables
+      description: |
+        Values are write-only. A variable without `value` keeps the value stored
+        under that name (400 if there is none); a variable with `value` replaces
+        it; a stored variable that is not listed is removed. An empty `provider`
+        with no variables clears the configuration. Traefik restarts when the
+        generated `traefik.env` changes (`X-Traefik-Restarted`).
+        Clearing the provider is refused (`400`, field `provider`) while a resolver
+        uses the `dns` challenge.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DnsSettingsInput" }
+      responses:
+        "200":
+          description: The stored DNS settings
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnsSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /dns-providers:
+    get:
+      operationId: listDnsProviders
+      summary: The DNS challenge providers the Panel accepts
+      description: The lego provider names of the lego version in Traefik, for the provider picker.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: Provider names, sorted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [providers]
+                properties:
+                  providers:
+                    type: array
+                    items: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: hpm_session
+  headers:
+    TraefikRestarted:
+      description: |
+        Whether this request made the Panel restart Traefik because the static
+        configuration (`traefik.yml`) changed, for example after a change to an
+        ACME Resolver. `false` for changes that Traefik applies without a
+        restart, such as host changes. Sent on every successful mutation so the
+        UI can show one notice for any present or future slice.
+      required: true
+      schema: { type: boolean }
   responses:
     Error:
       description: Error
@@ -91,20 +998,496 @@ components:
         setupRequired: { type: boolean }
         version: { type: string }
     Credentials:
+      description: Login. The password length is deliberately not limited, so a password set under an older rule still signs in.
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+    NewCredentials:
+      description: The first admin, created by setup.
       type: object
       required: [username, password]
       properties:
         username: { type: string, minLength: 1, maxLength: 64 }
-        password: { type: string, minLength: 8, maxLength: 72 }
+        password: { $ref: "#/components/schemas/NewPassword" }
+    NewPassword:
+      type: string
+      minLength: 12
+      description: At least 12 characters and at most 72 bytes (the bcrypt limit; longer is rejected, never truncated). No other rule.
     User:
       type: object
-      required: [id, username, role]
+      required: [id, username, role, createdAt]
       properties:
         id: { type: integer, format: int64 }
         username: { type: string }
         role: { type: string, enum: [admin, viewer] }
+        createdAt: { type: string, format: date-time }
+    UserCreate:
+      type: object
+      required: [username, password, role]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 64, description: Trimmed; unique ignoring case }
+        password: { $ref: "#/components/schemas/NewPassword" }
+        role: { type: string, enum: [admin, viewer] }
+    UserUpdate:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [admin, viewer] }
+        password:
+          allOf: [{ $ref: "#/components/schemas/NewPassword" }]
+          description: Omit to keep the current password
+    PasswordChange:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string }
+        newPassword: { $ref: "#/components/schemas/NewPassword" }
+    HostInput:
+      description: |
+        The editable fields of a Proxy Host. Domains are lower-cased by the
+        server. `upstreamSkipTlsVerify` only applies to `https` upstreams and is
+        cleared for `http`.
+      type: object
+      required: [domains, upstreamScheme, upstreamHost, upstreamPort]
+      properties:
+        domains:
+          type: array
+          minItems: 1
+          items: { type: string }
+          description: Public domain names, in the order shown to users. Each must be unique across all hosts.
+        upstreamScheme: { type: string, enum: [http, https] }
+        upstreamHost:
+          type: string
+          description: A host name or IP address (no scheme, port or path)
+        upstreamPort: { type: integer, minimum: 1, maximum: 65535 }
+        upstreamSkipTlsVerify: { type: boolean, default: false }
+        enabled: { type: boolean, default: true }
+        acmeResolverId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            The ACME resolver that obtains this host's certificate, or `null`
+            (the default) to serve plain HTTP only. It must exist (`400` with
+            `field: acmeResolverId` otherwise).
+            A host with a wildcard domain (`*.example.com`, one leading label)
+            needs a resolver that uses the `dns` challenge (`400` with
+            `field: domains` otherwise); the wildcard does not match the apex,
+            which is listed separately when wanted.
+        customCertificateId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            A custom certificate to serve instead of an ACME one, or `null`. It
+            must exist and cover every domain of the host, wildcard names
+            included (`400` with `field: customCertificateId` otherwise). At
+            most one of `acmeResolverId` and `customCertificateId` may be set. A
+            host with a wildcard domain cannot use a custom certificate.
+        accessListId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            The Access List restricting who may reach this host, or `null` for
+            none. It must exist (`400` with `field: accessListId` otherwise).
+        forceHttps:
+          type: boolean
+          default: false
+          description: Redirect HTTP requests to HTTPS. Needs a certificate.
+        hstsEnabled:
+          type: boolean
+          default: false
+          description: Send a one-year `Strict-Transport-Security` header on HTTPS. Needs a certificate.
+        hstsIncludeSubdomains:
+          type: boolean
+          default: false
+          description: Add `includeSubDomains` to the HSTS header. Needs `hstsEnabled`.
+    Host:
+      type: object
+      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, customCertificateId, accessListId, forceHttps, hstsEnabled, hstsIncludeSubdomains, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string, enum: [proxy] }
+        enabled: { type: boolean }
+        domains:
+          type: array
+          items: { type: string }
+        upstreamScheme: { type: string, enum: [http, https] }
+        upstreamHost: { type: string }
+        upstreamPort: { type: integer }
+        upstreamSkipTlsVerify: { type: boolean }
+        acmeResolverId: { type: integer, format: int64, nullable: true }
+        customCertificateId: { type: integer, format: int64, nullable: true }
+        accessListId: { type: integer, format: int64, nullable: true }
+        forceHttps: { type: boolean }
+        hstsEnabled: { type: boolean }
+        hstsIncludeSubdomains: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RedirectionHostInput:
+      description: |
+        The editable fields of a Redirection Host. Domains are lower-cased by the
+        server. There is no Access List, and no HSTS, on a Redirection Host.
+      type: object
+      required: [domains, redirectTarget]
+      properties:
+        domains:
+          type: array
+          minItems: 1
+          items: { type: string }
+          description: Domain names that redirect, in the order shown to users. Each must be unique across all hosts.
+        redirectTarget:
+          type: string
+          maxLength: 2048
+          description: |
+            Where visitors are sent: an absolute `http` or `https` URL with an
+            ASCII host (punycode for international names), an optional port, and
+            no spaces, user name or password, query string (`?`) or fragment
+            (`#`). It must not point at one of the host's own domains, or lead
+            back to the host through other Redirection Hosts (`400`, `field:
+            redirectTarget`).
+        redirectStatusCode:
+          type: integer
+          enum: [301, 302]
+          default: 301
+          description: "`301` is permanent, `302` temporary. Requests other than GET are answered 308 and 307, which keep the method."
+        redirectPreservePath:
+          type: boolean
+          default: true
+          description: |
+            Append the request's path and query to the target. When false every
+            request goes to the target as written.
+        enabled: { type: boolean, default: true }
+        acmeResolverId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The ACME resolver that obtains the certificate, or `null` (the default) for plain HTTP only. It must exist.
+        customCertificateId:
+          type: integer
+          format: int64
+          nullable: true
+          description: A custom certificate to serve instead, or `null`. It must exist and cover every domain. At most one of `acmeResolverId` and `customCertificateId` may be set.
+        forceHttps:
+          type: boolean
+          default: false
+          description: Send HTTP requests to HTTPS first, then to the target. Needs a certificate.
+    RedirectionHost:
+      type: object
+      required: [id, kind, enabled, domains, redirectTarget, redirectStatusCode, redirectPreservePath, acmeResolverId, customCertificateId, forceHttps, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string, enum: [redirect] }
+        enabled: { type: boolean }
+        domains:
+          type: array
+          items: { type: string }
+        redirectTarget: { type: string }
+        redirectStatusCode: { type: integer, enum: [301, 302] }
+        redirectPreservePath: { type: boolean }
+        acmeResolverId: { type: integer, format: int64, nullable: true }
+        customCertificateId: { type: integer, format: int64, nullable: true }
+        forceHttps: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    HostStatus:
+      type: object
+      required: [hostId, state, message, applying]
+      properties:
+        hostId: { type: integer, format: int64 }
+        state:
+          type: string
+          enum: [active, warning, failed, disabled, unknown]
+          description: |
+            `active`: Traefik loaded the router (and the certificate, if the
+            host needs one). `warning`: works, but a certificate is not issued
+            yet or Traefik raised a router warning. `failed`: Traefik disabled
+            the router, or it never loaded. `disabled`: switched off by the
+            user. `unknown`: Traefik's API is unreachable.
+        message:
+          type: string
+          description: |
+            Empty when there is nothing to say. For `failed` it holds Traefik's
+            own error strings, one per line, unchanged; otherwise a short
+            explanation. Plain text, not HTML.
+        applying:
+          type: boolean
+          description: |
+            True while the host's router is not loaded yet but the Panel changed
+            Traefik's files less than 15 seconds ago. `state` is then `active`
+            and `message` is "Applying changes"; the UI may show a spinner. After
+            15 seconds a router that is still missing is `failed` ("router not
+            loaded").
+    SystemWarning:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [traefik_unreachable, traefik_version, stray_files]
+        message: { type: string }
+    SystemStatus:
+      type: object
+      required: [traefik, warnings]
+      properties:
+        traefik:
+          type: object
+          required: [reachable, version]
+          properties:
+            reachable: { type: boolean }
+            version:
+              type: string
+              description: Traefik's version without a leading "v" (for example 3.7.19); empty when unreachable.
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/SystemWarning" }
+    AcmeResolverInput:
+      description: |
+        The editable fields of an ACME Resolver. `name` must be unique (ignoring
+        case). The `dns` challenge is accepted only while a DNS provider is
+        set in the DNS settings (`400`, field `challenge`), and a resolver that
+        hosts with wildcard domains use cannot leave it (`409`).
+      type: object
+      required: [name, email, challenge]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        email:
+          type: string
+          description: Contact address for the ACME account, a bare address such as `admin@example.com`
+        challenge: { type: string, enum: [http, tls, dns] }
+        useStaging:
+          type: boolean
+          default: false
+          description: Use Let's Encrypt's staging CA, whose certificates browsers do not trust
+    AcmeResolver:
+      type: object
+      required: [id, name, email, challenge, useStaging, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        email: { type: string }
+        challenge: { type: string, enum: [http, tls, dns] }
+        useStaging: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ResolverInUse:
+      description: The error body of a refused resolver deletion
+      type: object
+      required: [error, domains]
+      properties:
+        error: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+          description: The first domain of every host that uses the resolver
+    DnsSettings:
+      description: |
+        The instance's DNS challenge provider. Variables list names only: a value
+        is never returned, `set` is always true for a stored variable.
+      type: object
+      required: [provider, variables, credentialsUnreadable]
+      properties:
+        provider: { type: string, description: "lego provider name; empty means none" }
+        variables:
+          type: array
+          items:
+            type: object
+            required: [name, set]
+            properties:
+              name: { type: string }
+              set: { type: boolean }
+        credentialsUnreadable:
+          type: boolean
+          description: |
+            The stored values cannot be decrypted (the Panel's secret key changed). `variables`
+            is then empty and the values must be entered again.
+    DnsSettingsInput:
+      type: object
+      required: [provider, variables]
+      properties:
+        provider: { type: string, description: "lego provider name; empty with no variables clears it" }
+        variables:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string, description: "[A-Z_][A-Z0-9_]*, not PATH, LD_* or TRAEFIK_*" }
+              value:
+                type: string
+                writeOnly: true
+                description: Omit to keep the stored value of this variable. Never returned.
+    AccessListUserInput:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Trimmed; unique within the list; no colon, no control characters, no `{{`
+        password:
+          allOf: [{ $ref: "#/components/schemas/NewPassword" }]
+          description: Required for a new user; omit to keep an existing user's password
+    AccessListInput:
+      description: |
+        The editable fields of an Access List. A request must come from an
+        address matching a rule (when there are rules) AND carry a valid
+        username and password (when there are users). A list with neither
+        restricts nothing.
+      type: object
+      required: [name, users, rules]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64, description: Unique ignoring case }
+        users:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/AccessListUserInput" }
+        rules:
+          type: array
+          maxItems: 200
+          items: { type: string }
+          description: |
+            Allowed networks, each a CIDR such as `192.168.0.0/16` or a bare IP
+            address. Stored in canonical form (host bits cleared; a bare address
+            becomes /32 or /128). Allow-only: Traefik has no deny-list.
+    AccessList:
+      type: object
+      required: [id, name, users, rules, hostCount]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        users:
+          type: array
+          items:
+            type: object
+            required: [username]
+            properties:
+              username: { type: string }
+        rules:
+          type: array
+          items: { type: string }
+        hostCount: { type: integer, description: How many hosts use the list }
+    AccessListInUse:
+      description: The error body of a refused Access List deletion
+      type: object
+      required: [error, domains]
+      properties:
+        error: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+          description: The first domain of every host that uses the list
+    CustomCertificateCreate:
+      description: |
+        A certificate chain and its private key, both PEM. The names and expiry
+        are read from the certificate; the client cannot set them.
+      type: object
+      required: [name, certificatePem, privateKey]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64, description: Unique, ignoring case }
+        certificatePem:
+          type: string
+          description: The server certificate followed by its intermediates, PEM
+        privateKey:
+          type: string
+          writeOnly: true
+          description: The unencrypted private key, PEM. Never returned.
+    CustomCertificateUpdate:
+      type: object
+      required: [name, certificatePem]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        certificatePem: { type: string }
+        privateKey:
+          type: string
+          writeOnly: true
+          description: A new private key; omit to keep the stored one. Never returned.
+    CustomCertificate:
+      type: object
+      required: [id, name, domains, certificatePem, notAfter, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+          description: The DNS names (SANs) of the certificate, wildcards included
+        certificatePem: { type: string }
+        notAfter: { type: string, format: date-time, description: When the certificate expires }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    IssuedCertificates:
+      type: object
+      required: [status, certificates]
+      properties:
+        status:
+          type: string
+          enum: [ok, missing, unreadable]
+          description: Whether acme.json could be read. Anything but `ok` means the list is empty because the file could not be read, not because nothing was issued.
+        certificates:
+          type: array
+          items: { $ref: "#/components/schemas/IssuedCertificate" }
+    IssuedCertificate:
+      type: object
+      required: [resolver, resolverName, main, sans, notAfter]
+      properties:
+        resolver:
+          type: string
+          description: The resolver's key in acme.json (`resolver-<id>` for the Panel's resolvers)
+        resolverName:
+          type: string
+          nullable: true
+          description: The name of the ACME Resolver with that id, or null if it no longer exists
+        main: { type: string }
+        sans:
+          type: array
+          items: { type: string }
+        notAfter:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the certificate expires; null (unknown) if the certificate could not be decoded
+    CertificateConflict:
+      description: |
+        A `409` about a custom certificate: the name is taken (`field: name`), a
+        deletion is refused because hosts use it (`domains`: the first domain of
+        each host), or a replacement leaves domains of hosts that use it
+        uncovered (`field: certificatePem`, `domains`: the uncovered domains).
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        field: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+    SettingsInput:
+      description: |
+        The settings an admin can change in this version. `defaultAcmeEmail` is
+        pre-filled in new resolvers (empty means none) and `defaultResolverId`
+        is pre-selected for new hosts (`null` means none). Neither changes any
+        generated file.
+      type: object
+      required: [defaultAcmeEmail, defaultResolverId]
+      properties:
+        defaultAcmeEmail: { type: string }
+        defaultResolverId: { type: integer, format: int64, nullable: true }
+    Settings:
+      type: object
+      required: [defaultAcmeEmail, defaultResolverId]
+      properties:
+        defaultAcmeEmail: { type: string }
+        defaultResolverId: { type: integer, format: int64, nullable: true }
     Error:
       type: object
       required: [error]
       properties:
         error: { type: string }
+        field:
+          type: string
+          description: For validation errors, the request field the message is about (for example `domains` or `upstreamPort`)

@@ -1,0 +1,31 @@
+global:
+    checkNewVersion: false
+    sendAnonymousUsage: false
+entryPoints:
+    traefik:
+        address: 127.0.0.1:8899
+    web:
+        address: :80
+    websecure:
+        address: :443
+providers:
+    file:
+        directory: /data/dynamic
+        watch: true
+api:
+    insecure: true
+    dashboard: false
+certificatesResolvers:
+    resolver-1:
+        acme:
+            email: r1@example.com
+            storage: /data/acme.json
+            httpChallenge:
+                entryPoint: web
+    resolver-2:
+        acme:
+            email: r2@example.com
+            caServer: https://acme-staging-v02.api.letsencrypt.org/directory
+            storage: /data/acme.json
+            dnsChallenge:
+                provider: cloudflare

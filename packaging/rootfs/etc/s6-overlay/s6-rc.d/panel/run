@@ -1,0 +1,6 @@
+#!/bin/sh
+# s6-rc longrun "panel": the Panel (API, UI and config writer) as user "hpm".
+# Its settings come from the image's ENV (HPM_*) because S6_KEEP_ENV=1 keeps the
+# container environment for supervised services.
+PATH=/command:$PATH
+exec s6-setuidgid hpm /usr/local/bin/homelab-proxy-manager

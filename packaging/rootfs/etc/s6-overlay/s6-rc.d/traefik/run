@@ -1,0 +1,66 @@
+#!/bin/sh
+# s6-rc longrun "traefik". The service starts as root; it drops to the "hpm"
+# user only when it execs Traefik.
+set -eu
+PATH=/command:$PATH
+svc=/run/service/traefik
+conf=/data/traefik.yml
+
+# Let the Panel's user control this one service. The Panel restarts Traefik with
+# `s6-svc -r /run/service/traefik` (internal/traefik, HPM_TRAEFIK_CONTROLLER=s6)
+# and s6 only lets the service directory's owner (root) do that unless told
+# otherwise. -G grants read and control to members of group hpm and to nobody
+# else. s6-supervise is already running, because it started this script.
+s6-svperms -G hpm "$svc"
+# A user with no way in would only show up later as a failed restart, so check
+# now (reading the status is covered by the same -G grant) and say so loudly.
+if ! s6-setuidgid hpm s6-svstat "$svc" >/dev/null 2>&1; then
+	echo "traefik: warning: user hpm cannot reach $svc; the Panel will not be able to restart Traefik" >&2
+fi
+
+# Tell s6-rc we are ready (notification-fd is 3): "ready" here means "can be
+# controlled". The Panel service depends on this one and is what writes
+# $conf, so readiness must not wait for the file or the two would wait on each
+# other forever.
+{ echo >&3; exec 3>&-; } 2>/dev/null || true
+
+# Do not start Traefik, and so do not crash-loop, until the Panel has written
+# its configuration. The Panel writes the file atomically (temp file and rename),
+# so a non-empty file is a complete one.
+n=0
+while [ ! -s "$conf" ]; do
+	if [ $((n % 30)) -eq 0 ]; then
+		echo "traefik: waiting for $conf, which the Panel writes when it starts"
+	fi
+	n=$((n + 1))
+	sleep 1
+done
+
+# DNS provider credentials: the Panel writes them to /data/traefik.env (mode 0600,
+# owned by hpm) as NAME=value lines, and Traefik reads them from its environment.
+# The file is read line by line and each line exported as one quoted word, never
+# sourced: a value is data, and `. file` would run `$(...)` in it as root. The
+# Panel already refuses bad names and values; this skips them as well so a file
+# edited by hand cannot change PATH or the dynamic loader or stop the service.
+envf=/data/traefik.env
+if [ -r "$envf" ]; then
+	while IFS= read -r line || [ -n "$line" ]; do
+		name=${line%%=*}
+		case $line in '' | '#'*) continue ;; esac
+		case $line in *=*) ;; *) continue ;; esac
+		case $name in
+		'' | *[!A-Z0-9_]* | [0-9]* | PATH | LD_* | TRAEFIK_*)
+			echo "traefik: ignoring invalid line in $envf (variable name $name)" >&2
+			continue
+			;;
+		esac
+		export "$line"
+	done <"$envf"
+fi
+
+# The working directory is the data volume, where Traefik finds acme.json by the
+# relative path the Panel writes. The binary carries cap_net_bind_service (see the
+# Dockerfile), which survives the uid change because file capabilities are
+# applied at exec.
+cd /data
+exec s6-setuidgid hpm /usr/local/bin/traefik --configFile="$conf"

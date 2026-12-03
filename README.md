@@ -1,0 +1,114 @@
+# homelab-proxy-manager
+
+A web panel for [Traefik](https://traefik.io/), in the spirit of Nginx Proxy Manager.
+You describe your sites in a browser; the Panel writes the Traefik configuration and
+keeps it up to date. Traefik does the routing, SQLite stores the state, and the whole
+thing is one small Go binary with the web interface built in.
+
+> **Status: no release has been published yet.** The first release tag has not been
+> created, so there is no published Docker image tag and no release page to download
+> packages from. This documentation describes installing a released version. Where a
+> value does not exist yet, it is written as a placeholder and the text says so:
+> `X.Y.Z` stands for the version of the release you install.
+
+## What it does
+
+- **Proxy Hosts**: forward one or more domain names to an upstream service
+  (`http` or `https`, any host and port), with an on/off switch and a live status.
+- **Redirection Hosts**: send visitors of a domain to another URL (301 or 302),
+  optionally keeping the path.
+- **HTTPS**: free certificates from Let's Encrypt over the HTTP-01, TLS-ALPN-01 or
+  DNS-01 challenge (DNS-01 also gives wildcard certificates), or your own
+  certificate and key. Force HTTPS and HSTS per host.
+- **Access Lists**: restrict a Proxy Host to given networks, to users with a
+  password (basic authentication), or both.
+- **Users with roles**: `admin` can change everything, `viewer` can only look.
+- **Backup and restore** from the command line.
+- Routing keeps working while the Panel is stopped or crashed: Traefik runs as its
+  own process and reads the files the Panel wrote.
+
+Not in version 1: TCP/UDP streams, load balancing across several upstreams,
+free-form per-host configuration, single sign-on, API tokens. See
+[the architecture](docs/architecture.md), section 1, for the full list.
+
+## Install
+
+Pick the channel that fits the machine. All three need ports 80 and 443 for the sites
+you proxy and port 81 for the Panel.
+
+| Channel | Guide | Traefik |
+|---|---|---|
+| Docker Compose (the Docker image) | [docs/user/install-docker.md](docs/user/install-docker.md) | included in the image |
+| `.deb` (Debian, Ubuntu) | [docs/user/install-packages.md](docs/user/install-packages.md) | you install it |
+| `.rpm` (Fedora, AlmaLinux, Rocky Linux) | [docs/user/install-packages.md](docs/user/install-packages.md) | you install it |
+
+### Docker Compose in short
+
+```sh
+curl -fLO https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/vX.Y.Z/packaging/docker-compose.example.yml
+mv docker-compose.example.yml compose.yaml
+# edit compose.yaml: set the image tag to X.Y.Z (see the Docker guide)
+docker compose up -d
+```
+
+Then open `http://<this host>:81` and create the administrator account. The
+[Docker guide](docs/user/install-docker.md) explains each line, including the
+placeholder `X.Y.Z`.
+
+### Packages in short
+
+Download the package for your system from the release page, verify it
+([docs/verifying-releases.md](docs/verifying-releases.md)), install it, then install
+Traefik (no distribution packages it) and start the units. The
+[package guide](docs/user/install-packages.md) has every command.
+
+### Supported systems
+
+| | |
+|---|---|
+| Docker image | `linux/amd64` and `linux/arm64` |
+| `.deb` | Debian 12 and later, Ubuntu 22.04 and later, with systemd |
+| `.rpm` | Fedora (current), AlmaLinux 9 and later, Rocky Linux 9 and later, with systemd |
+| Architectures | amd64 and arm64 |
+| Traefik | any v3.x; the tested version is v3.7.19 |
+
+The packages are tested by installing, upgrading and removing them on Debian 12,
+Ubuntu 22.04, AlmaLinux 9, Rocky Linux 9 and Fedora 45 on both architectures. SELinux
+confinement has not been tested (see [troubleshooting](docs/user/troubleshooting.md)).
+
+## Using the Panel
+
+1. [First run and where things live](docs/user/getting-started.md): the setup page,
+   ports, data directories, what upgrades and removal keep.
+2. [Proxy Hosts and Redirection Hosts](docs/user/hosts.md)
+3. [HTTPS: Let's Encrypt, DNS challenge and custom certificates](docs/user/https.md)
+4. [Access Lists](docs/user/access-lists.md)
+5. [Users, roles and Settings](docs/user/users-and-settings.md)
+6. [Backup and restore](docs/user/backup-restore.md)
+7. [Upgrading](docs/user/upgrading.md)
+8. [Verifying releases](docs/verifying-releases.md)
+9. [Troubleshooting](docs/user/troubleshooting.md)
+10. [Security notes](docs/user/security.md)
+
+## Documentation for developers
+
+These are for people who change the code, not for people who run it:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute (read the CLA section).
+- [docs/development.md](docs/development.md): building, testing, the Docker image,
+  the release pipeline, the packages.
+- [docs/architecture.md](docs/architecture.md): the design and the decisions behind it.
+- [GLOSSARY.md](GLOSSARY.md): the vocabulary (Panel, Proxy Engine, Proxy Host, ...).
+
+## License and contributions
+
+homelab-proxy-manager is free software under the
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). Contributors agree to the
+[Contributor License Agreement](CLA.md), which lets the project owner keep distributing
+the code under the AGPL and, if ever needed, under other licenses; the project commits
+to keeping the contributed version available under the AGPL-3.0 or a later free
+license. You agree by ticking the checkbox in the pull request template (see
+`CLA.md`, "How to agree").
+
+Traefik is a separate program under its own license (MIT) and is not part of this
+project's source; the Docker image contains an unmodified Traefik binary.

@@ -1,0 +1,763 @@
+// Package render turns the stored model into Traefik's files. Every function is
+// pure: the same input gives the same bytes, nothing touches the disk, and no
+// Traefik has to run, so golden files can pin the output down.
+//
+// The pipeline in internal/apply calls [Build], then [Model.Validate], then the
+// YAML methods, so an inconsistent model is caught before any file is written.
+// One invalid YAML file in Traefik's watched directory freezes every change
+// (see internal/traefiktest), which is why validation is not optional.
+package render
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	// YAML is marshalled by a library rather than formatted by hand: domains and
+	// hostnames come from users and must be quoted correctly. go.yaml.in/yaml/v4
+	// is the maintained successor of gopkg.in/yaml.v3 and was already in the
+	// module graph through the OpenAPI tooling. Struct fields marshal in
+	// declaration order and map keys sorted, which makes the output deterministic.
+	"go.yaml.in/yaml/v4"
+
+	"github.com/mitto98/homelab-proxy-manager/internal/model"
+)
+
+// Names fixed by the design (docs/architecture.md section 7.3).
+const (
+	EntryPointWeb       = "web"
+	EntryPointWebsecure = "websecure"
+	EntryPointAPI       = "traefik"
+	// SkipTLSVerifyTransport is the serversTransport for upstreams whose
+	// certificate is not verified.
+	SkipTLSVerifyTransport = "skip-tls-verify"
+)
+
+// Input is everything the renderer needs.
+type Input struct {
+	Settings model.Settings
+	Hosts    []model.Host
+	// Resolvers become the certificatesResolvers of the static config.
+	Resolvers []model.Resolver
+	// DynamicDir is the absolute path of the directory Traefik's file provider
+	// watches. It is an input so the renderer stays free of I/O and of the
+	// Panel's data directory layout.
+	DynamicDir string
+	// ACMEStorage is the absolute path of acme.json, where Traefik keeps issued
+	// certificates. All resolvers share it: Traefik keys the entries by
+	// resolver name inside the file.
+	ACMEStorage string
+	// Certificates holds the content of the custom certificates hosts may use.
+	// Only those an enabled host references are rendered.
+	Certificates []Certificate
+	// AccessLists are the lists hosts may reference. Only those an enabled host
+	// uses are rendered, and a list with no users and no rules renders nothing.
+	AccessLists []model.AccessList
+	// CertsDir is the absolute path of the directory the certificate files are
+	// written to, a sibling of DynamicDir (see [CertFileName]).
+	CertsDir string
+	// DNSProvider is the lego name of the instance's DNS challenge provider
+	// (settings), "" when none is set. Every resolver with the dns challenge
+	// names it as dnsChallenge.provider; the credentials travel in traefik.env.
+	DNSProvider string
+}
+
+// Certificate is a custom certificate as the renderer needs it. Combined is the
+// certificate chain followed by the private key, as one PEM: the content of the
+// file Traefik reads. The renderer never sees the encrypted key; decrypting is
+// the apply pipeline's job. An empty Combined means the key could not be read
+// (for example secret.key was replaced): the certificate is then left out and
+// Traefik serves its default certificate for the host, instead of the Panel
+// failing to publish anything.
+type Certificate struct {
+	ID       int64
+	Combined []byte
+}
+
+// CertFile is a file the apply pipeline must write under CertsDir before it
+// writes the dynamic file.
+type CertFile struct {
+	Name    string
+	Content []byte
+}
+
+// CertFileName is the name of a custom certificate's file: its id and the first
+// 8 hex digits of the sha256 of the content. Traefik reads certificate files
+// only while it rebuilds its configuration, and only events in the dynamic
+// directory trigger that, so a replaced certificate must change the text of
+// panel.yml; the hash in the name does that (docs/architecture.md section 7.3).
+func CertFileName(id int64, content []byte) string {
+	sum := sha256.Sum256(content)
+	return strconv.FormatInt(id, 10) + "-" + hex.EncodeToString(sum[:4]) + ".pem"
+}
+
+// Model is the rendered configuration as typed values, before it becomes YAML.
+type Model struct {
+	Dynamic Dynamic
+	Static  Static
+	// CertFiles are the certificate files Dynamic.TLS refers to, by name.
+	CertFiles []CertFile
+
+	// duplicateRouters records router names produced twice. The maps cannot hold
+	// both, so Build notes it here and Validate reports it.
+	duplicateRouters []string
+	// missingLists records hosts that name an Access List the input lacks. The
+	// host would load without its restriction, so Validate refuses it.
+	missingLists []string
+	// badRedirects records Redirection Hosts whose target the renderer refused
+	// (the model validates targets before they are stored, so this is a
+	// stored value that no longer parses).
+	badRedirects []string
+	// missingCerts records custom certificate ids an enabled host references
+	// that the input does not hold.
+	missingCerts []int64
+}
+
+// Dynamic is the content of dynamic/panel.yml.
+type Dynamic struct {
+	HTTP HTTP `yaml:"http,omitempty"`
+	// TLS lists the custom certificates. Omitted when there are none, so a
+	// Panel without custom certificates writes the same bytes as before.
+	TLS *TLS `yaml:"tls,omitempty"`
+}
+
+// TLS is Traefik's "tls" section of the dynamic configuration.
+type TLS struct {
+	Certificates []TLSCertificate `yaml:"certificates"`
+}
+
+// TLSCertificate names the files of one certificate. CertFile and KeyFile are
+// the same combined PEM: Traefik finds each block by type (spike 4.2).
+type TLSCertificate struct {
+	CertFile string `yaml:"certFile"`
+	KeyFile  string `yaml:"keyFile"`
+}
+
+// HTTP is Traefik's "http" section. Empty maps are omitted, and with no enabled
+// host the whole section is, so the file is "{}". That form was checked against
+// Traefik 3.7.19: an empty section ("http: {}", or "routers: {}") is rejected with
+// "http cannot be a standalone element", which would freeze every other file in
+// the watched directory.
+type HTTP struct {
+	Routers           map[string]Router     `yaml:"routers,omitempty"`
+	Middlewares       map[string]Middleware `yaml:"middlewares,omitempty"`
+	Services          map[string]Service    `yaml:"services,omitempty"`
+	ServersTransports map[string]Transport  `yaml:"serversTransports,omitempty"`
+}
+
+// Router routes requests matching Rule to Service.
+type Router struct {
+	Rule        string     `yaml:"rule"`
+	EntryPoints []string   `yaml:"entryPoints"`
+	Service     string     `yaml:"service"`
+	Middlewares []string   `yaml:"middlewares,omitempty"`
+	TLS         *RouterTLS `yaml:"tls,omitempty"`
+}
+
+// RouterTLS turns on TLS for a router. CertResolver names an entry of the
+// static config's certificatesResolvers ([ResolverName]); it is empty for a
+// router that uses a custom certificate, which Traefik picks by SNI from the
+// certificates of the "tls" section ("tls: {}").
+//
+// Domains is set for a host with a wildcard domain: Traefik then requests the
+// certificates named here instead of deriving names from the rule, and it is
+// the only way to put a wildcard and its apex into one certificate. It sits in
+// the router's tls block, not in a top-level "tls:" section (checked against a
+// live Traefik by internal/api/wildcard_traefik_test.go).
+type RouterTLS struct {
+	CertResolver string      `yaml:"certResolver,omitempty"`
+	Domains      []TLSDomain `yaml:"domains,omitempty"`
+}
+
+// TLSDomain is one certificate request: Main and its subject alternative names.
+type TLSDomain struct {
+	Main string   `yaml:"main"`
+	SANs []string `yaml:"sans,omitempty"`
+}
+
+// Middleware is one middleware; exactly one field is set.
+type Middleware struct {
+	RedirectScheme *RedirectScheme `yaml:"redirectScheme,omitempty"`
+	RedirectRegex  *RedirectRegex  `yaml:"redirectRegex,omitempty"`
+	Headers        *Headers        `yaml:"headers,omitempty"`
+	IPAllowList    *IPAllowList    `yaml:"ipAllowList,omitempty"`
+	BasicAuth      *BasicAuth      `yaml:"basicAuth,omitempty"`
+}
+
+// IPAllowList lets only the listed networks through (allow-only: Traefik has
+// no deny-list middleware).
+type IPAllowList struct {
+	SourceRange []string `yaml:"sourceRange"`
+}
+
+// BasicAuth asks for credentials. Users are "name:bcrypt-hash" strings, the
+// htpasswd form Traefik reads.
+type BasicAuth struct {
+	Users []string `yaml:"users"`
+}
+
+// RedirectScheme redirects to another scheme (and port), keeping host and path.
+// Port is a string in Traefik's schema.
+type RedirectScheme struct {
+	Scheme    string `yaml:"scheme"`
+	Port      string `yaml:"port,omitempty"`
+	Permanent bool   `yaml:"permanent"`
+}
+
+// Headers is the subset of Traefik's headers middleware used for HSTS.
+// ForceSTSHeader makes Traefik send the header even on plain-HTTP requests
+// (for example behind another proxy that terminates TLS); browsers ignore it
+// there, so it is harmless and makes the behaviour independent of how the
+// request arrived.
+type Headers struct {
+	STSSeconds           int  `yaml:"stsSeconds"`
+	STSIncludeSubdomains bool `yaml:"stsIncludeSubdomains"`
+	ForceSTSHeader       bool `yaml:"forceSTSHeader"`
+}
+
+// HSTSMaxAgeSeconds is one year, the lifetime browsers are told to remember
+// HTTPS-only for.
+const HSTSMaxAgeSeconds = 31536000
+
+// NoopService is Traefik's internal service that answers 418 with an empty
+// body. A redirecting router needs some service to load; the redirect answers
+// before it is ever reached.
+const NoopService = "noop@internal"
+
+// Service is a load balancer; v1 has exactly one server per service.
+type Service struct {
+	LoadBalancer LoadBalancer `yaml:"loadBalancer"`
+}
+
+// LoadBalancer lists the upstream servers.
+type LoadBalancer struct {
+	Servers          []Server `yaml:"servers"`
+	ServersTransport string   `yaml:"serversTransport,omitempty"`
+}
+
+// Server is one upstream.
+type Server struct {
+	URL string `yaml:"url"`
+}
+
+// Transport configures how Traefik connects to upstreams.
+type Transport struct {
+	InsecureSkipVerify bool `yaml:"insecureSkipVerify"`
+}
+
+// Static is the content of traefik.yml.
+type Static struct {
+	Global      Global                `yaml:"global"`
+	EntryPoints map[string]EntryPoint `yaml:"entryPoints"`
+	Providers   Providers             `yaml:"providers"`
+	API         API                   `yaml:"api"`
+	// CertificatesResolvers is omitted when there are no resolvers, which keeps
+	// the file identical to what earlier versions wrote (no needless restart).
+	CertificatesResolvers map[string]CertificatesResolver `yaml:"certificatesResolvers,omitempty"`
+}
+
+// LetsEncryptStagingCA is the ACME directory of Let's Encrypt's staging
+// environment. Without caServer Traefik uses production.
+const LetsEncryptStagingCA = "https://acme-staging-v02.api.letsencrypt.org/directory"
+
+// CertificatesResolver is one entry of Traefik's certificatesResolvers. Keys
+// were checked against Traefik 3.7.19 (docs/research/pebble-acme-ci.md).
+type CertificatesResolver struct {
+	ACME ACME `yaml:"acme"`
+}
+
+// ACME configures one ACME resolver. Exactly one challenge is set.
+type ACME struct {
+	Email    string `yaml:"email"`
+	CAServer string `yaml:"caServer,omitempty"`
+	Storage  string `yaml:"storage"`
+	// HTTPChallenge answers HTTP-01 on the named entrypoint. TLSChallenge
+	// answers TLS-ALPN-01 and names no entrypoint: Traefik serves the
+	// "acme-tls/1" protocol on any entrypoint with TLS. A non-nil pointer to
+	// the empty struct renders as "tlsChallenge: {}", which is how Traefik
+	// spells "enabled, no options".
+	HTTPChallenge *HTTPChallenge `yaml:"httpChallenge,omitempty"`
+	TLSChallenge  *struct{}      `yaml:"tlsChallenge,omitempty"`
+	// DNSChallenge answers DNS-01 through the instance's provider; the only
+	// challenge that can issue a wildcard certificate.
+	DNSChallenge *DNSChallenge `yaml:"dnsChallenge,omitempty"`
+}
+
+// DNSChallenge is the DNS-01 challenge. Provider is a lego provider name; its
+// credentials are environment variables of the Traefik process (traefik.env).
+type DNSChallenge struct {
+	Provider string `yaml:"provider"`
+}
+
+// HTTPChallenge is the HTTP-01 challenge.
+type HTTPChallenge struct {
+	EntryPoint string `yaml:"entryPoint"`
+}
+
+// Global switches off Traefik's network calls home.
+type Global struct {
+	CheckNewVersion    bool `yaml:"checkNewVersion"`
+	SendAnonymousUsage bool `yaml:"sendAnonymousUsage"`
+}
+
+// EntryPoint is a listening address.
+type EntryPoint struct {
+	Address string `yaml:"address"`
+}
+
+// Providers holds the file provider.
+type Providers struct {
+	File FileProvider `yaml:"file"`
+}
+
+// FileProvider watches a directory of dynamic config.
+type FileProvider struct {
+	Directory string `yaml:"directory"`
+	Watch     bool   `yaml:"watch"`
+}
+
+// API is Traefik's API. The dashboard is off; the JSON API stays on the
+// loopback-only entrypoint.
+type API struct {
+	Insecure  bool `yaml:"insecure"`
+	Dashboard bool `yaml:"dashboard"`
+}
+
+// Names derived from IDs only, never from user input.
+func routerName(id int64) string      { return "host-" + strconv.FormatInt(id, 10) + "-http" }
+func httpsRouterName(id int64) string { return "host-" + strconv.FormatInt(id, 10) + "-https" }
+func serviceName(id int64) string     { return "host-" + strconv.FormatInt(id, 10) }
+func redirectName(id int64) string    { return "host-" + strconv.FormatInt(id, 10) + "-redirect-https" }
+func accessIPName(id int64) string    { return "access-list-" + strconv.FormatInt(id, 10) + "-ip" }
+func accessAuthName(id int64) string  { return "access-list-" + strconv.FormatInt(id, 10) + "-auth" }
+func hstsName(id int64) string        { return "host-" + strconv.FormatInt(id, 10) + "-hsts" }
+
+// targetRedirectName is a Redirection Host's redirect to its target, not to be
+// confused with redirectName, the redirect from HTTP to HTTPS.
+func targetRedirectName(id int64) string { return "host-" + strconv.FormatInt(id, 10) + "-redirect" }
+
+// ResolverName is the name a resolver has in traefik.yml, and the one hosts
+// refer to in tls.certResolver. Derived from the ID only, never from the
+// user's name for it.
+func ResolverName(id int64) string { return "resolver-" + strconv.FormatInt(id, 10) }
+
+// certificatesResolvers maps resolvers to Traefik's entries.
+func certificatesResolvers(in Input) map[string]CertificatesResolver {
+	if len(in.Resolvers) == 0 {
+		return nil
+	}
+	out := make(map[string]CertificatesResolver, len(in.Resolvers))
+	for _, r := range in.Resolvers {
+		a := ACME{Email: r.Email, Storage: in.ACMEStorage}
+		if r.UseStaging {
+			a.CAServer = LetsEncryptStagingCA
+		}
+		switch r.Challenge {
+		case model.ChallengeHTTP:
+			a.HTTPChallenge = &HTTPChallenge{EntryPoint: EntryPointWeb}
+		case model.ChallengeTLS:
+			a.TLSChallenge = &struct{}{}
+		case model.ChallengeDNS:
+			// An empty provider is caught by Validate: the store refuses the
+			// state, but a hand-edited database must not reach Traefik.
+			a.DNSChallenge = &DNSChallenge{Provider: in.DNSProvider}
+		}
+		out[ResolverName(r.ID)] = CertificatesResolver{ACME: a}
+	}
+	return out
+}
+
+// Build maps the model to Traefik's configuration. It does not validate; call
+// [Model.Validate] before writing anything.
+func Build(in Input) Model {
+	hosts := slices.Clone(in.Hosts)
+	slices.SortFunc(hosts, func(a, b model.Host) int {
+		switch {
+		case a.ID < b.ID:
+			return -1
+		case a.ID > b.ID:
+			return 1
+		}
+		return 0
+	})
+
+	var http HTTP
+	var dups, badTargets []string
+	usedCerts := map[int64]bool{}
+	lists := make(map[int64]model.AccessList, len(in.AccessLists))
+	for _, l := range in.AccessLists {
+		lists[l.ID] = l
+	}
+	var missingLists []string
+	for _, h := range hosts {
+		// Disabled hosts are left out entirely, and so are kinds the renderer
+		// does not know.
+		if !h.Enabled || (h.Kind != model.KindProxy && h.Kind != model.KindRedirect) {
+			continue
+		}
+		if http.Routers == nil {
+			http.Routers = map[string]Router{}
+			http.Services = map[string]Service{}
+		}
+		if h.Kind == model.KindRedirect {
+			if dup := buildRedirect(&http, in.Settings, h, usedCerts, &badTargets); dup {
+				dups = append(dups, routerName(h.ID))
+			}
+			continue
+		}
+		rules := make([]string, len(h.Domains))
+		for i, d := range h.Domains {
+			rules[i] = "Host(`" + d + "`)"
+		}
+		if _, dup := http.Routers[routerName(h.ID)]; dup {
+			dups = append(dups, routerName(h.ID))
+		}
+		rule := strings.Join(rules, " || ")
+		httpRouter := Router{Rule: rule, EntryPoints: []string{EntryPointWeb}, Service: serviceName(h.ID)}
+		// The Access List middlewares come first, so a request is refused
+		// before anything else (HSTS headers, the upstream) happens.
+		var access []string
+		if h.AccessListID != nil {
+			l, ok := lists[*h.AccessListID]
+			if !ok {
+				missingLists = append(missingLists, fmt.Sprintf("host %d refers to access list %d, which does not exist", h.ID, *h.AccessListID))
+			} else {
+				access = accessMiddlewares(&http, l)
+			}
+		}
+		httpRouter.Middlewares = slices.Clone(access)
+		if h.ACMEResolverID != nil || h.CustomCertificateID != nil {
+			// A host with a certificate is also served on websecure, with the
+			// resolver that obtains it or the custom certificate Traefik finds
+			// by name.
+			tlsCfg := &RouterTLS{}
+			if h.ACMEResolverID != nil {
+				tlsCfg.CertResolver = ResolverName(*h.ACMEResolverID)
+				tlsCfg.Domains = tlsDomains(h.Domains)
+			} else {
+				usedCerts[*h.CustomCertificateID] = true
+			}
+			httpsRouter := Router{
+				Rule: rule, EntryPoints: []string{EntryPointWebsecure}, Service: serviceName(h.ID),
+				TLS: tlsCfg, Middlewares: slices.Clone(access),
+			}
+			if h.HSTSEnabled {
+				if http.Middlewares == nil {
+					http.Middlewares = map[string]Middleware{}
+				}
+				http.Middlewares[hstsName(h.ID)] = Middleware{Headers: &Headers{
+					STSSeconds: HSTSMaxAgeSeconds, STSIncludeSubdomains: h.HSTSIncludeSubdomains, ForceSTSHeader: true,
+				}}
+				httpsRouter.Middlewares = append(httpsRouter.Middlewares, hstsName(h.ID))
+			}
+			http.Routers[httpsRouterName(h.ID)] = httpsRouter
+
+			if h.ForceHTTPS {
+				// The redirect answers before the service is reached.
+				if http.Middlewares == nil {
+					http.Middlewares = map[string]Middleware{}
+				}
+				rs := &RedirectScheme{Scheme: "https", Permanent: true}
+				// Traefik drops the port when none is configured, and also when
+				// it is 443; send the user to the real HTTPS port otherwise.
+				if in.Settings.HTTPSPort != 443 {
+					rs.Port = strconv.Itoa(in.Settings.HTTPSPort)
+				}
+				http.Middlewares[redirectName(h.ID)] = Middleware{RedirectScheme: rs}
+				// Only the redirect: it reveals nothing, and asking for a
+				// password on plain HTTP would send it unencrypted. The
+				// restriction applies on the HTTPS router the user lands on.
+				httpRouter.Middlewares = []string{redirectName(h.ID)}
+				httpRouter.Service = NoopService
+			}
+		}
+		http.Routers[routerName(h.ID)] = httpRouter
+		lb := LoadBalancer{Servers: []Server{{URL: upstreamURL(h)}}}
+		if h.UpstreamSkipTLSVerify {
+			lb.ServersTransport = SkipTLSVerifyTransport
+			if http.ServersTransports == nil {
+				http.ServersTransports = map[string]Transport{}
+			}
+			http.ServersTransports[SkipTLSVerifyTransport] = Transport{InsecureSkipVerify: true}
+		}
+		http.Services[serviceName(h.ID)] = Service{LoadBalancer: lb}
+	}
+
+	tlsSection, certFiles, missing := customCertificates(in, usedCerts)
+
+	return Model{
+		duplicateRouters: dups,
+		badRedirects:     badTargets,
+		missingCerts:     missing,
+		missingLists:     missingLists,
+		CertFiles:        certFiles,
+		Dynamic:          Dynamic{HTTP: http, TLS: tlsSection},
+		Static: Static{
+			Global: Global{},
+			EntryPoints: map[string]EntryPoint{
+				EntryPointWeb:       {Address: ":" + strconv.Itoa(in.Settings.HTTPPort)},
+				EntryPointWebsecure: {Address: ":" + strconv.Itoa(in.Settings.HTTPSPort)},
+				// Loopback only. Without an explicit 127.0.0.1 here Traefik would
+				// serve its unauthenticated API on every interface.
+				EntryPointAPI: {Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))},
+			},
+			Providers: Providers{File: FileProvider{Directory: in.DynamicDir, Watch: true}},
+			API:       API{Insecure: true, Dashboard: false},
+
+			CertificatesResolvers: certificatesResolvers(in),
+		},
+	}
+}
+
+// customCertificates renders the "tls" section for the certificates in use, in
+// id order, and the files it refers to. A used id the input does not hold is
+// returned in missing; one with no content is skipped (see [Certificate]).
+func customCertificates(in Input, used map[int64]bool) (*TLS, []CertFile, []int64) {
+	if len(used) == 0 {
+		return nil, nil, nil
+	}
+	byID := make(map[int64]Certificate, len(in.Certificates))
+	for _, c := range in.Certificates {
+		byID[c.ID] = c
+	}
+	ids := make([]int64, 0, len(used))
+	for id := range used {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	var t TLS
+	var files []CertFile
+	var missing []int64
+	for _, id := range ids {
+		c, ok := byID[id]
+		if !ok {
+			missing = append(missing, id)
+			continue
+		}
+		if len(c.Combined) == 0 {
+			continue
+		}
+		name := CertFileName(id, c.Combined)
+		path := filepath.Join(in.CertsDir, name)
+		t.Certificates = append(t.Certificates, TLSCertificate{CertFile: path, KeyFile: path})
+		files = append(files, CertFile{Name: name, Content: c.Combined})
+	}
+	if len(t.Certificates) == 0 {
+		return nil, nil, missing
+	}
+	return &t, files, missing
+}
+
+// accessMiddlewares adds the middlewares of an Access List to http (once, however
+// many hosts share it) and returns their names in the order they must run: the
+// address check, then the credentials. A list with no rules has no ip
+// middleware, one with no users no auth middleware, an empty list neither.
+func accessMiddlewares(http *HTTP, l model.AccessList) []string {
+	var names []string
+	add := func(name string, m Middleware) {
+		if http.Middlewares == nil {
+			http.Middlewares = map[string]Middleware{}
+		}
+		http.Middlewares[name] = m
+		names = append(names, name)
+	}
+	if len(l.Rules) > 0 {
+		add(accessIPName(l.ID), Middleware{IPAllowList: &IPAllowList{SourceRange: slices.Clone(l.Rules)}})
+	}
+	if len(l.Users) > 0 {
+		users := make([]string, len(l.Users))
+		for i, u := range l.Users {
+			users[i] = u.Username + ":" + u.PasswordHash
+		}
+		add(accessAuthName(l.ID), Middleware{BasicAuth: &BasicAuth{Users: users}})
+	}
+	return names
+}
+
+// tlsDomains is the explicit certificate request of a host with a wildcard
+// domain, nil for a host without one (Traefik then derives the names from the
+// rule). Once "domains" is set Traefik stops deriving, so every domain has to be
+// covered here:
+//   - a wildcard "*.x" is a request with main "*.x", and the apex "x" as its SAN
+//     when the host lists it too, which gives one certificate for both;
+//   - a plain domain that no wildcard of the host covers is a request of its own
+//     ("a.x" is covered by "*.x" and needs none).
+//
+// The order follows the host's domains, so the output is stable.
+func tlsDomains(domains []string) []TLSDomain {
+	has := make(map[string]bool, len(domains))
+	wildcards := false
+	for _, d := range domains {
+		has[d] = true
+		wildcards = wildcards || model.IsWildcard(d)
+	}
+	if !wildcards {
+		return nil
+	}
+	apexTaken := map[string]bool{}
+	var out []TLSDomain
+	for _, d := range domains {
+		if !model.IsWildcard(d) {
+			continue
+		}
+		req := TLSDomain{Main: d}
+		if base := model.WildcardBase(d); has[base] {
+			apexTaken[base] = true
+			req.SANs = []string{base}
+		}
+		out = append(out, req)
+	}
+	for _, d := range domains {
+		if model.IsWildcard(d) || apexTaken[d] || coveredByWildcard(d, has) {
+			continue
+		}
+		out = append(out, TLSDomain{Main: d})
+	}
+	return out
+}
+
+// coveredByWildcard reports whether d without its first label, behind "*.", is a
+// domain of the host: "a.example.com" is covered by "*.example.com".
+func coveredByWildcard(d string, has map[string]bool) bool {
+	_, rest, ok := strings.Cut(d, ".")
+	return ok && has["*."+rest]
+}
+
+// upstreamURL joins scheme, host and port; JoinHostPort brackets IPv6 literals.
+func upstreamURL(h model.Host) string {
+	return h.UpstreamScheme + "://" + net.JoinHostPort(h.UpstreamHost, strconv.Itoa(h.UpstreamPort))
+}
+
+// Validate checks that the rendered model is consistent: router names are
+// unique (they are map keys, so a duplicate can only come from two hosts with
+// one ID, which Build flags here), every router has a rule and an existing
+// service, every referenced serversTransport exists, and the static config
+// points at an absolute directory. The first problem is returned.
+func (m Model) Validate() error {
+	h := m.Dynamic.HTTP
+	if len(m.duplicateRouters) > 0 {
+		return fmt.Errorf("router %q is defined more than once", m.duplicateRouters[0])
+	}
+	if len(m.badRedirects) > 0 {
+		return fmt.Errorf("redirection host %s has a redirect target that is not valid", m.badRedirects[0])
+	}
+	if len(m.missingCerts) > 0 {
+		return fmt.Errorf("a host refers to custom certificate %d, which does not exist", m.missingCerts[0])
+	}
+	if m.Dynamic.TLS != nil && !filepath.IsAbs(m.Dynamic.TLS.Certificates[0].CertFile) {
+		return fmt.Errorf("custom certificate file %q is not an absolute path", m.Dynamic.TLS.Certificates[0].CertFile)
+	}
+	if len(m.missingLists) > 0 {
+		return errors.New(m.missingLists[0])
+	}
+	for _, name := range sortedKeys(h.Routers) {
+		r := h.Routers[name]
+		if strings.TrimSpace(r.Rule) == "" {
+			return fmt.Errorf("router %q has an empty rule", name)
+		}
+		if _, ok := h.Services[r.Service]; !ok && r.Service != NoopService {
+			return fmt.Errorf("router %q refers to service %q, which does not exist", name, r.Service)
+		}
+		for _, mw := range r.Middlewares {
+			if _, ok := h.Middlewares[mw]; !ok {
+				return fmt.Errorf("router %q refers to middleware %q, which does not exist", name, mw)
+			}
+		}
+		if r.TLS != nil && r.TLS.CertResolver != "" {
+			// A router naming a resolver that is not in traefik.yml would load
+			// and then never get a certificate.
+			if _, ok := m.Static.CertificatesResolvers[r.TLS.CertResolver]; !ok {
+				return fmt.Errorf("router %q refers to certificate resolver %q, which does not exist", name, r.TLS.CertResolver)
+			}
+		}
+		if len(r.EntryPoints) == 0 {
+			return fmt.Errorf("router %q has no entry points", name)
+		}
+	}
+	for _, name := range sortedKeys(h.Middlewares) {
+		if rr := h.Middlewares[name].RedirectRegex; rr != nil {
+			// An empty regex matches everywhere and produces a garbage Location;
+			// one that does not compile disables the middleware and every router
+			// using it (host answers 404).
+			if strings.TrimSpace(rr.Regex) == "" || strings.TrimSpace(rr.Replacement) == "" {
+				return fmt.Errorf("middleware %q has an empty regex or replacement", name)
+			}
+			if _, err := regexp.Compile(rr.Regex); err != nil {
+				return fmt.Errorf("middleware %q has an invalid regex: %w", name, err)
+			}
+		}
+	}
+	for _, name := range sortedKeys(h.Services) {
+		lb := h.Services[name].LoadBalancer
+		if len(lb.Servers) == 0 {
+			return fmt.Errorf("service %q has no servers", name)
+		}
+		if lb.ServersTransport != "" {
+			if _, ok := h.ServersTransports[lb.ServersTransport]; !ok {
+				return fmt.Errorf("service %q refers to serversTransport %q, which does not exist", name, lb.ServersTransport)
+			}
+		}
+	}
+	if !filepath.IsAbs(m.Static.Providers.File.Directory) {
+		return fmt.Errorf("file provider directory %q is not an absolute path", m.Static.Providers.File.Directory)
+	}
+	for _, name := range sortedKeys(m.Static.CertificatesResolvers) {
+		a := m.Static.CertificatesResolvers[name].ACME
+		if strings.TrimSpace(a.Email) == "" {
+			return fmt.Errorf("certificate resolver %q has no email", name)
+		}
+		if !filepath.IsAbs(a.Storage) {
+			return fmt.Errorf("certificate resolver %q: storage %q is not an absolute path", name, a.Storage)
+		}
+		// Traefik refuses a resolver with no challenge ("ACME challenge not
+		// specified"), which would stop it starting; with two it picks one
+		// silently. Exactly one is what the Panel means.
+		n := 0
+		if a.HTTPChallenge != nil {
+			n++
+		}
+		if a.TLSChallenge != nil {
+			n++
+		}
+		if a.DNSChallenge != nil {
+			n++
+			if strings.TrimSpace(a.DNSChallenge.Provider) == "" {
+				return fmt.Errorf("certificate resolver %q uses the DNS challenge but no DNS provider is set", name)
+			}
+		}
+		if n != 1 {
+			return fmt.Errorf("certificate resolver %q must have exactly one challenge, has %d", name, n)
+		}
+	}
+	return nil
+}
+
+// DynamicYAML is the bytes of dynamic/panel.yml.
+func (m Model) DynamicYAML() ([]byte, error) { return marshal(m.Dynamic) }
+
+// StaticYAML is the bytes of traefik.yml.
+func (m Model) StaticYAML() ([]byte, error) { return marshal(m.Static) }
+
+func marshal(v any) ([]byte, error) {
+	b, err := yaml.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("marshal config: %w", err)
+	}
+	return b, nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}

@@ -1,0 +1,92 @@
+http:
+    routers:
+        host-1-http:
+            rule: Host(`a.example.com`)
+            entryPoints:
+                - web
+            service: host-1
+        host-1-https:
+            rule: Host(`a.example.com`)
+            entryPoints:
+                - websecure
+            service: host-1
+            tls: {}
+        host-2-http:
+            rule: Host(`b.example.com`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-2-redirect-https
+        host-2-https:
+            rule: Host(`b.example.com`)
+            entryPoints:
+                - websecure
+            service: host-2
+            tls:
+                certResolver: resolver-1
+        host-3-http:
+            rule: Host(`c.example.com`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-3-redirect-https
+        host-3-https:
+            rule: Host(`c.example.com`)
+            entryPoints:
+                - websecure
+            service: host-3
+            tls: {}
+        host-5-http:
+            rule: Host(`e.example.com`)
+            entryPoints:
+                - web
+            service: host-5
+        host-5-https:
+            rule: Host(`e.example.com`)
+            entryPoints:
+                - websecure
+            service: host-5
+            tls: {}
+        host-6-http:
+            rule: Host(`plain.example.com`)
+            entryPoints:
+                - web
+            service: host-6
+    middlewares:
+        host-2-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+        host-3-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.1:80
+        host-2:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.2:80
+        host-3:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.3:80
+        host-5:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.5:80
+        host-6:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.6:80
+tls:
+    certificates:
+        - certFile: /data/certs/4-62e6371f.pem
+          keyFile: /data/certs/4-62e6371f.pem
+        - certFile: /data/certs/9-77952eba.pem
+          keyFile: /data/certs/9-77952eba.pem

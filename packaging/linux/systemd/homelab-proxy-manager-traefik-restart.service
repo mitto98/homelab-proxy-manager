@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart Traefik for homelab-proxy-manager after a config change
+
+[Service]
+Type=oneshot
+# try-restart does nothing when Traefik is stopped, so a config change never
+# starts a Traefik the administrator stopped on purpose.
+ExecStart=/usr/bin/systemctl try-restart homelab-proxy-manager-traefik.service

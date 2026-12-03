@@ -1,0 +1,162 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Release build for homelab-proxy-manager (slice [7.2]). GoReleaser is pinned to
+# v2.20.3 in the workflows (pending-workflows/release.yml and 7.2.jobs.yml); run
+# the same version locally to try this file:
+#
+#   goreleaser release --snapshot --clean --skip=publish,sign
+#
+# GoReleaser builds the binaries, archives and checksums.txt. It does NOT build
+# the Docker image: GoReleaser's dockers_v2 expects prebuilt binaries in its
+# build context, while packaging/Dockerfile is a multi-stage build that compiles
+# the Panel itself. The workflow builds the image with docker buildx instead
+# (docs/development.md, "The release pipeline").
+version: 2
+project_name: homelab-proxy-manager
+
+before:
+  hooks:
+    # Once per release, not once per target (builds[].hooks.pre would run it per
+    # target). It writes web/dist, which the Go binary embeds. Everything in
+    # web/dist except the tracked placeholder.txt is ignored by .gitignore, so
+    # the build leaves `git status` clean.
+    - npm ci --prefix web --no-audit --no-fund
+    - npm run build --prefix web
+    # The packages' changelog (slice 7.3). The output is git-ignored; it cannot go
+    # into dist/, which GoReleaser requires to be empty after the hooks. -n keeps
+    # the gzip header free of a timestamp.
+    - sh -c 'gzip -9nc packaging/linux/changelog > packaging/linux/changelog.gz'
+
+builds:
+  - id: panel
+    main: ./cmd/homelab-proxy-manager
+    binary: homelab-proxy-manager
+    env:
+      - CGO_ENABLED=0 # SQLite is pure Go, so the binary is static
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      # {{ .Version }} is the tag without its leading "v" (1.2.3 or 1.2.3-rc.1).
+      # The variable lives in internal/version, not in package main.
+      - -s -w -X github.com/mitto98/homelab-proxy-manager/internal/version.Version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: tarball
+    ids: [panel]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+# .deb and .rpm (slice [7.3]). GoReleaser v2.20.3 vendors nfpm v2.49.0. The units,
+# scripts and the reasons behind them: docs/architecture.md section 10 and
+# docs/development.md ("Linux packages").
+nfpms:
+  - id: linux
+    ids: [panel]
+    package_name: homelab-proxy-manager
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: homelab-proxy-manager
+    homepage: https://github.com/mitto98/homelab-proxy-manager
+    maintainer: Mattia Dapino <mattia@dapino.dev>
+    description: |-
+      Web panel for Traefik, in the spirit of Nginx Proxy Manager
+       Manages proxy hosts, redirections and certificates in a web UI and
+       generates the configuration of a Traefik it runs under systemd.
+       Traefik itself is not included and not packaged by any distribution;
+       see /usr/share/doc/homelab-proxy-manager/README.Traefik.
+    license: AGPL-3.0-only
+    release: "1" # package revision, as the rpm has; makes the deb non-native
+    section: net
+    priority: optional
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    # No dependencies on purpose: no distribution ships Traefik (docs/research/
+    # traefik-distro-packages.md) and systemd is a target assumption, not a
+    # package dependency.
+    contents:
+      # nfpm's own changelog key writes a header lintian rejects (no distribution
+      # or urgency), so the package ships a short Debian-format pointer, gzipped
+      # by the before hook above. With a revision the deb is non-native, and
+      # lintian then wants this exact name.
+      - src: packaging/linux/changelog.gz
+        dst: /usr/share/doc/homelab-proxy-manager/changelog.Debian.gz
+        file_info:
+          mode: 0644
+      - src: packaging/linux/systemd/homelab-proxy-manager.service
+        dst: /usr/lib/systemd/system/homelab-proxy-manager.service
+      - src: packaging/linux/systemd/homelab-proxy-manager-traefik.service
+        dst: /usr/lib/systemd/system/homelab-proxy-manager-traefik.service
+      - src: packaging/linux/systemd/homelab-proxy-manager-traefik.path
+        dst: /usr/lib/systemd/system/homelab-proxy-manager-traefik.path
+      - src: packaging/linux/systemd/homelab-proxy-manager-traefik-restart.service
+        dst: /usr/lib/systemd/system/homelab-proxy-manager-traefik-restart.service
+      # Kept on upgrade. dpkg keeps a local edit only if the shipped default did
+      # not change, or with --force-confold; otherwise it asks (and fails with no
+      # terminal). rpm keeps it and writes .rpmnew. The Panel never globs this
+      # directory, so those leftovers are harmless.
+      - src: packaging/linux/homelab-proxy-manager.env
+        dst: /etc/homelab-proxy-manager/homelab-proxy-manager.env
+        type: config|noreplace
+        file_info:
+          mode: 0644 # no secrets in it; the Panel's user must read it
+      # /var/lib/homelab-proxy-manager is NOT listed: systemd's StateDirectory=
+      # creates it owned by the service user. A packaged directory would be
+      # removed by dpkg -r and unpacked root:root, before the user exists.
+      - src: packaging/linux/README.Traefik
+        dst: /usr/share/doc/homelab-proxy-manager/README.Traefik
+        file_info:
+          mode: 0644
+      - src: packaging/linux/copyright
+        dst: /usr/share/doc/homelab-proxy-manager/copyright
+        packager: deb
+        file_info:
+          mode: 0644
+      # The AGPL is not among Debian's common-licenses, so the text ships with the
+      # package (both formats; the rpm keeps it beside the other docs).
+      - src: LICENSE
+        dst: /usr/share/doc/homelab-proxy-manager/LICENSE
+        file_info:
+          mode: 0644
+    scripts:
+      postinstall: packaging/linux/scripts/postinstall.sh
+      preremove: packaging/linux/scripts/preremove.sh
+      postremove: packaging/linux/scripts/postremove.sh
+    deb:
+      lintian_overrides:
+        # The binary is static Go; there is nothing for these checks to see.
+        - statically-linked-binary
+        - no-manual-page
+        # Calling systemctl directly is the documented nfpm way: it has no
+        # deb-systemd-helper integration (docs/research/packaging-ci.md 1.3). Every
+        # call is guarded by /run/systemd/system and ignores failure.
+        - maintainer-script-calls-systemctl
+    rpm:
+      group: Applications/System
+      summary: Web panel for Traefik
+      # No Requires(post) for shadow-utils (useradd): GoReleaser's rpm block has no
+      # such key, and every target image has it. The script runs with set -e.
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  # A tag with a suffix (v1.2.3-rc.1) becomes a GitHub prerelease.
+  prerelease: auto
+
+# Keyless cosign signature of checksums.txt (slice [7.5]). The archives are
+# covered through the checksums, so one signature is enough. The identity is the
+# release workflow's OIDC token (id-token: write), which needs no secret.
+# cosign v3 (the cosign-installer default) requires --bundle and writes the new
+# Sigstore bundle; ${signature} is the path GoReleaser then uploads. The
+# snapshot job and local runs pass --skip=sign.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum

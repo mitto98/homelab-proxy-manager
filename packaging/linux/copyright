@@ -1,0 +1,19 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: homelab-proxy-manager
+Source: https://github.com/mitto98/homelab-proxy-manager
+
+Files: *
+Copyright: 2026 Mattia Dapino and the homelab-proxy-manager contributors
+License: AGPL-3
+
+License: AGPL-3
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU Affero General Public License as published by the Free
+ Software Foundation, version 3 of the License.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+ details.
+ .
+ The full text of the license is in /usr/share/doc/homelab-proxy-manager/LICENSE.

@@ -1,0 +1,23 @@
+http:
+    routers:
+        host-1-http:
+            rule: Host(`example.com`) || Host(`*.example.com`)
+            entryPoints:
+                - web
+            service: host-1
+        host-1-https:
+            rule: Host(`example.com`) || Host(`*.example.com`)
+            entryPoints:
+                - websecure
+            service: host-1
+            tls:
+                certResolver: resolver-3
+                domains:
+                    - main: '*.example.com'
+                      sans:
+                        - example.com
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.1:80

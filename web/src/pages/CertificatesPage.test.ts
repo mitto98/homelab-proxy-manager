@@ -1,0 +1,330 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AcmeResolver } from '@/api/client'
+import { admin, json, mockApi, mountApp, settle } from '@/test/helpers'
+
+const signedIn = {
+  'GET /api/status': () => json(200, { setupRequired: false, version: 'test' }),
+  'GET /api/auth/me': () => json(200, admin),
+}
+
+const noDefaults = { defaultAcmeEmail: '', defaultResolverId: null }
+
+function resolver(over: Partial<AcmeResolver> & { id: number }): AcmeResolver {
+  return {
+    name: 'letsencrypt',
+    email: 'admin@example.com',
+    challenge: 'http',
+    useStaging: false,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...over,
+  }
+}
+
+// mountApp attaches to the body; do not let one test's app answer the next one's queries.
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+// The sheet renders in a portal, so drive it through the document.
+function click(text: string) {
+  const el = [...document.body.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === text,
+  )
+  if (!el) throw new Error(`no button ${text}`)
+  el.click()
+}
+function fill(label: string, value: string) {
+  const l = [...document.body.querySelectorAll('label')].find(
+    (x) => x.textContent?.trim() === label,
+  )!
+  const el = document.getElementById(l.htmlFor) as HTMLInputElement | HTMLSelectElement
+  el.value = value
+  el.dispatchEvent(
+    new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+  )
+}
+
+describe('navigation', () => {
+  it('has a Certificates entry in the sidebar that opens the page with a Resolvers tab', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/hosts': () => json(200, []),
+      'GET /api/acme-resolvers': () => json(200, []),
+      'GET /api/settings': () => json(200, noDefaults),
+    })
+    const { wrapper, router } = await mountApp('/hosts')
+    const link = wrapper.get('nav a[href="/certificates"]')
+    expect(link.text()).toBe('Certificates')
+    await link.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/certificates'))
+    await settle()
+    expect(wrapper.get('h1').text()).toBe('Certificates')
+    expect(wrapper.get('[role=tab]').text()).toBe('Resolvers')
+  })
+})
+
+describe('Resolvers tab', () => {
+  it('lists the resolvers and marks the default', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () =>
+        json(200, [
+          resolver({ id: 1, name: 'prod', challenge: 'http' }),
+          resolver({ id: 2, name: 'test', challenge: 'tls', useStaging: true }),
+        ]),
+      'GET /api/settings': () =>
+        json(200, { defaultAcmeEmail: 'me@example.com', defaultResolverId: 2 }),
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    const rows = wrapper.findAll('[data-testid^=resolver-row-]').map((r) => r.text())
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toContain('prod')
+    expect(rows[0]).toContain('HTTP-01')
+    expect(rows[0]).not.toContain('default')
+    expect(rows[1]).toContain('TLS-ALPN-01')
+    expect(rows[1]).toContain('staging')
+    expect(rows[1]).toContain('default')
+  })
+
+  it('shows the empty state', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () => json(200, []),
+      'GET /api/settings': () => json(200, noDefaults),
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    expect(wrapper.text()).toContain('No ACME resolvers yet')
+  })
+
+  it('shows an error when the resolvers cannot be loaded', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () => json(500, { error: 'internal error' }),
+      'GET /api/settings': () => json(200, noDefaults),
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    expect(wrapper.get('[role=alert]').text()).toContain('internal error')
+  })
+
+  it('creates a resolver, shows it, and shows a dismissable restart notice', async () => {
+    const stored: AcmeResolver[] = []
+    const { calls } = mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () => json(200, stored),
+      'GET /api/settings': () =>
+        json(200, { defaultAcmeEmail: 'me@example.com', defaultResolverId: null }),
+      'POST /api/acme-resolvers': (req) => {
+        const r = resolver({ id: 1, ...(req.body as object) })
+        stored.push(r)
+        return new Response(JSON.stringify(r), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json', 'X-Traefik-Restarted': 'true' },
+        })
+      },
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    expect(wrapper.find('[data-testid=notice]').text()).toBe('')
+
+    click('Add ACME Resolver')
+    await settle()
+    // The default email from the settings is pre-filled.
+    const email = document.querySelector<HTMLInputElement>(
+      'input[type=email][placeholder="you@example.com"]',
+    )
+    expect(email?.value).toBe('me@example.com')
+    fill('Name', 'prod')
+    await settle()
+    click('Save')
+    await settle()
+
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+      name: 'prod',
+      email: 'me@example.com',
+      challenge: 'http',
+    })
+    expect(wrapper.find('[data-testid=resolver-row-1]').text()).toContain('prod')
+    const notice = wrapper.get('[data-testid=notice]')
+    expect(notice.text()).toContain('Traefik restarted to apply TLS settings')
+
+    await notice.get('button[aria-label="Dismiss notice"]').trigger('click')
+    expect(wrapper.get('[data-testid=notice]').text()).toBe('')
+  })
+
+  it('drops the notice when the user moves to another page', async () => {
+    const stored: AcmeResolver[] = []
+    mockApi({
+      ...signedIn,
+      'GET /api/hosts': () => json(200, []),
+      'GET /api/acme-resolvers': () => json(200, stored),
+      'GET /api/settings': () => json(200, noDefaults),
+      'POST /api/acme-resolvers': () =>
+        new Response(JSON.stringify(resolver({ id: 1 })), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json', 'X-Traefik-Restarted': 'true' },
+        }),
+    })
+    const { wrapper, router } = await mountApp('/certificates')
+    await settle()
+    click('Add ACME Resolver')
+    await settle()
+    fill('Name', 'prod')
+    fill('Contact email', 'a@example.com')
+    await settle()
+    click('Save')
+    await settle()
+    expect(wrapper.get('[data-testid=notice]').text()).toContain('Traefik restarted')
+    await router.push('/hosts')
+    await settle()
+    expect(wrapper.get('[data-testid=notice]').text()).toBe('')
+  })
+
+  it('does not show the notice when the server did not restart Traefik', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () => json(200, [resolver({ id: 1 })]),
+      'GET /api/settings': () => json(200, noDefaults),
+      'PUT /api/acme-resolvers/1': () =>
+        new Response(JSON.stringify(resolver({ id: 1, name: 'renamed' })), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'X-Traefik-Restarted': 'false' },
+        }),
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    await wrapper.get('button[aria-label="Edit letsencrypt"]').trigger('click')
+    await settle()
+    fill('Name', 'renamed')
+    await settle()
+    click('Save')
+    await settle()
+    expect(wrapper.get('[data-testid=notice]').text()).toBe('')
+  })
+})
+
+describe('Defaults', () => {
+  const resolvers = [resolver({ id: 1, name: 'prod' }), resolver({ id: 2, name: 'test' })]
+
+  it('saves the default email and resolver without a restart notice', async () => {
+    const { calls } = mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () => json(200, resolvers),
+      'GET /api/settings': () => json(200, noDefaults),
+      'PUT /api/settings': (req) =>
+        new Response(JSON.stringify(req.body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'X-Traefik-Restarted': 'false' },
+        }),
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    const save = () => wrapper.get('button[type=submit]')
+    expect(save().text()).toBe('Save defaults')
+    expect(save().attributes('disabled')).toBeDefined()
+
+    fill('Default ACME email', ' me@example.com ')
+    fill('Default resolver', '2')
+    await settle()
+    expect(wrapper.text()).toContain('Unsaved changes')
+    expect(save().attributes('disabled')).toBeUndefined()
+    await save().trigger('submit')
+    await settle()
+
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      defaultAcmeEmail: 'me@example.com',
+      defaultResolverId: 2,
+    })
+    expect(wrapper.get('[data-testid=notice]').text()).toBe('')
+  })
+
+  it('sends null when the default resolver is cleared', async () => {
+    const { calls } = mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () => json(200, resolvers),
+      'GET /api/settings': () => json(200, { defaultAcmeEmail: '', defaultResolverId: 1 }),
+      'PUT /api/settings': (req) => json(200, req.body),
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    fill('Default resolver', '')
+    await settle()
+    await wrapper.get('button[type=submit]').trigger('submit')
+    await settle()
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      defaultAcmeEmail: '',
+      defaultResolverId: null,
+    })
+  })
+
+  it('shows a server error on the field it names', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/acme-resolvers': () => json(200, resolvers),
+      'GET /api/settings': () => json(200, noDefaults),
+      'PUT /api/settings': () =>
+        json(400, { error: '"nope" is not a valid email address', field: 'defaultAcmeEmail' }),
+    })
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    fill('Default ACME email', 'nope')
+    await settle()
+    await wrapper.get('button[type=submit]').trigger('submit')
+    await settle()
+    expect(wrapper.text()).toContain('"nope" is not a valid email address')
+  })
+})
+
+describe('Custom tab', () => {
+  const cert = (over: object = {}) => ({
+    id: 1,
+    name: 'wildcard',
+    domains: ['*.example.com'],
+    certificatePem: 'PEM',
+    notAfter: new Date(Date.now() + 200 * 86_400_000).toISOString(),
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...over,
+  })
+  const routes = (certs: object[]) => ({
+    ...signedIn,
+    'GET /api/acme-resolvers': () => json(200, []),
+    'GET /api/settings': () => json(200, noDefaults),
+    'GET /api/custom-certificates': () => json(200, certs),
+  })
+  async function openTab(certs: object[]) {
+    mockApi(routes(certs))
+    const { wrapper } = await mountApp('/certificates')
+    await settle()
+    const tab = wrapper.findAll('[role=tab]').find((t) => t.text() === 'Custom')!
+    expect(tab).toBeDefined()
+    await tab.trigger('mousedown')
+    await tab.trigger('click')
+    await settle()
+    return wrapper
+  }
+
+  it('lists certificates with their domains and an expiry badge for each state', async () => {
+    const wrapper = await openTab([
+      cert({ id: 1 }),
+      cert({ id: 2, name: 'soon', notAfter: new Date(Date.now() + 5 * 86_400_000).toISOString() }),
+      cert({ id: 3, name: 'old', notAfter: new Date(Date.now() - 86_400_000).toISOString() }),
+    ])
+    const rows = wrapper.findAll('[data-testid^=certificate-row-]')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]!.text()).toContain('*.example.com')
+    expect(rows[0]!.get('[data-testid=expiry-badge]').text()).toMatch(/^valid for \d+ days$/)
+    expect(rows[1]!.get('[data-testid=expiry-badge]').text()).toMatch(/^expires in \d+ days$/)
+    expect(rows[2]!.get('[data-testid=expiry-badge]').text()).toBe('expired')
+    expect(wrapper.text()).toContain('never renewed automatically')
+  })
+
+  it('shows the empty state and the add button', async () => {
+    const wrapper = await openTab([])
+    expect(wrapper.text()).toContain('No custom certificates yet')
+    expect(wrapper.text()).toContain('Add custom certificate')
+  })
+})

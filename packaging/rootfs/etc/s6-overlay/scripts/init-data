@@ -1,0 +1,14 @@
+#!/bin/sh
+# s6-rc oneshot "init-data": runs once as root before Traefik and the Panel.
+#
+# /data is a volume. A named volume copies the ownership of the image's /data on
+# first use, but a bind mount keeps its host ownership, and a volume restored
+# from a backup may be owned by root. Both services run as the unprivileged
+# user "hpm", so hand the volume to it. A failure is a warning, not fatal: a
+# read-only or network mount may refuse chown and still be writable by hpm.
+set -eu
+
+mkdir -p /data
+if ! chown -R hpm:hpm /data; then
+	echo "init-data: warning: could not chown /data to hpm; the Panel fails to start if it cannot write there" >&2
+fi

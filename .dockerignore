@@ -1,0 +1,15 @@
+# The build context is the repository root (docker build -f packaging/Dockerfile .).
+# Keep it small, and keep host build output out so the image is built from source.
+.git
+.github
+.claude
+**/node_modules
+web/dist
+web/test-results
+web/playwright-report
+/bin
+/dist
+/data
+docs
+pending-workflows
+packaging/test

@@ -1,0 +1,19 @@
+http:
+    routers:
+        host-1-http:
+            rule: Host(`app.example.com`) || Host(`www.example.com`)
+            entryPoints:
+                - web
+            service: host-1
+        host-1-https:
+            rule: Host(`app.example.com`) || Host(`www.example.com`)
+            entryPoints:
+                - websecure
+            service: host-1
+            tls:
+                certResolver: resolver-1
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://192.168.1.10:8080

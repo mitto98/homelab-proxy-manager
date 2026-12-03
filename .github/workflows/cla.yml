@@ -1,0 +1,38 @@
+# PENDING: move this file to .github/workflows/cla.yml. The session that wrote it
+# cannot push under .github/workflows/, and THIS WORKFLOW HAS NOT RUN ON GITHUB.
+#
+# It fails a pull request until the CLA box of .github/PULL_REQUEST_TEMPLATE.md is
+# ticked (CLA.md says that ticking it is how a contributor agrees). It runs again
+# when the description is edited, so ticking the box turns the check green. The
+# repository owner and Dependabot are exempt. To make it block merging, mark the
+# "CLA box ticked" check as required in the branch protection rules.
+#
+# Security: the pull request body is user input, so it reaches the script through
+# an environment variable and never through ${{ }} inside the script. The workflow
+# runs on `pull_request` (no secrets, read-only token), not `pull_request_target`.
+name: cla
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  cla:
+    name: CLA box ticked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: github.event.pull_request.user.login != 'mitto98' && github.event.pull_request.user.login != 'dependabot[bot]'
+    steps:
+      - name: Check the CLA box in the pull request description
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if printf '%s\n' "$BODY" | grep -Eq '^[[:space:]]*[-*][[:space:]]+\[[xX]\][[:space:]]+I have read the CLA'; then
+            echo "CLA accepted in the pull request description."
+          else
+            echo "::error title=CLA not accepted::Tick the box 'I have read the CLA in CLA.md ...' in the pull request description (see CLA.md and CONTRIBUTING.md)."
+            exit 1
+          fi

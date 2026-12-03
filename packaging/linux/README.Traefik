@@ -1,0 +1,13 @@
+Traefik is required but no distribution (Debian, Ubuntu, Fedora, EPEL) packages it.
+Install the upstream v3 release binary at the default path, or set TRAEFIK_BIN in
+/etc/homelab-proxy-manager/homelab-proxy-manager.env.
+
+  1. Download traefik_v<version>_linux_<amd64|arm64>.tar.gz and its checksums file
+     from https://github.com/traefik/traefik/releases and check the sha256.
+  2. tar -xzf traefik_v<version>_linux_<arch>.tar.gz traefik
+  3. install -m 0755 traefik /usr/local/bin/traefik
+  4. systemctl start homelab-proxy-manager homelab-proxy-manager-traefik.path
+  5. Open http://<this host>:81 and finish the setup. The Panel then writes
+     /var/lib/homelab-proxy-manager/traefik.yml and the path unit restarts Traefik
+     on every later change. Start it the first time with:
+       systemctl start homelab-proxy-manager-traefik

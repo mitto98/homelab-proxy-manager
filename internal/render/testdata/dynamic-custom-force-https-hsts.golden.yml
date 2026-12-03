@@ -1,0 +1,36 @@
+http:
+    routers:
+        host-1-http:
+            rule: Host(`app.example.com`) || Host(`www.example.com`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-1-redirect-https
+        host-1-https:
+            rule: Host(`app.example.com`) || Host(`www.example.com`)
+            entryPoints:
+                - websecure
+            service: host-1
+            middlewares:
+                - host-1-hsts
+            tls: {}
+    middlewares:
+        host-1-hsts:
+            headers:
+                stsSeconds: 31536000
+                stsIncludeSubdomains: false
+                forceSTSHeader: true
+        host-1-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://192.168.1.10:8080
+tls:
+    certificates:
+        - certFile: /data/certs/4-62e6371f.pem
+          keyFile: /data/certs/4-62e6371f.pem

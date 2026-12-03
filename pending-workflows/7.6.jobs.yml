@@ -1,0 +1,21 @@
+# PENDING: add this job under `jobs:` in .github/workflows/ci.yml (slice [7.6]).
+# The session that wrote it cannot push under .github/workflows/, and THIS JOB HAS
+# NOT RUN ON GITHUB. The same two scripts were run locally and pass.
+#
+# It keeps the user documentation honest: scripts/check-docs.sh checks that links and
+# anchors resolve and that the Traefik version, hashes, image name, ports, paths and
+# environment variables in the docs match the code and the packaging;
+# scripts/check-docs_test.sh breaks a copy of the docs eight ways and checks that each
+# break is caught.
+docs:
+  name: docs match the code
+  runs-on: ubuntu-24.04
+  timeout-minutes: 10
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Check the user documentation
+      run: bash scripts/check-docs.sh
+
+    - name: Check that the docs check catches broken docs
+      run: bash scripts/check-docs_test.sh

@@ -8,10 +8,20 @@ import (
 	"encoding/hex"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/mitto98/homelab-proxy-manager/internal/model"
 )
 
-// MinPasswordLength is the shortest password the Panel accepts.
-const MinPasswordLength = 8
+// HashNewPassword validates a password being set or changed against the rule in
+// model.ValidatePassword (field names the request field an error is about) and
+// returns its bcrypt hash. Every place that stores a new password goes through
+// it; HashPassword alone does no validation.
+func HashNewPassword(field, password string) (string, error) {
+	if err := model.ValidatePassword(field, password); err != nil {
+		return "", err
+	}
+	return HashPassword(password)
+}
 
 // HashPassword returns a bcrypt hash of the password.
 func HashPassword(password string) (string, error) {

@@ -14,19 +14,29 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go driver, registers "sqlite"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/migrations"
 )
 
 // Store wraps the database handle.
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	cipher secrets.Cipher
 }
+
+// Option customises Open.
+type Option func(*Store)
+
+// WithCipher gives the store the cipher it encrypts secrets with (custom
+// certificate keys). Without one, a store refuses to write or read a secret
+// with [ErrNoCipher] instead of ever storing it in the clear.
+func WithCipher(c secrets.Cipher) Option { return func(s *Store) { s.cipher = c } }
 
 // timeLayout is a fixed-width UTC format, so string comparison matches time order.
 const timeLayout = "2006-01-02T15:04:05Z"
 
 // Open opens (creating if needed) the database at path and applies migrations.
-func Open(ctx context.Context, path string) (*Store, error) {
+func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	dsn := "file:" + path +
 		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
@@ -36,6 +46,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// One connection serialises writes and avoids SQLITE_BUSY; the panel is low traffic.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
+	for _, o := range opts {
+		o(s)
+	}
 	if err := s.migrate(ctx, migrations.FS); err != nil {
 		db.Close()
 		return nil, err
@@ -74,24 +87,58 @@ func (s *Store) migrate(ctx context.Context, fsys fs.FS) error {
 		if err != nil {
 			return err
 		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, string(body)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("apply migration %s: %w", name, err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations (version) VALUES (?)`, version); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
+		if err := s.applyMigration(ctx, name, version, string(body)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ForeignKeysOffDirective, as the first line of a migration, makes the runner
+// switch foreign key enforcement off around it. SQLite can only widen a CHECK or
+// change a column by rebuilding the table (create, copy, drop, rename), and
+// dropping a table that other tables reference breaks them while enforcement is
+// on (the implicit DELETE also runs ON DELETE actions). PRAGMA foreign_keys
+// cannot change inside a transaction, which is why the runner does it, and it
+// verifies the result with foreign_key_check before committing, as SQLite's
+// documented procedure says.
+const ForeignKeysOffDirective = "-- hpm:foreign-keys-off"
+
+func (s *Store) applyMigration(ctx context.Context, name string, version int, body string) (err error) {
+	if strings.HasPrefix(body, ForeignKeysOffDirective) {
+		if _, err := s.db.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return err
+		}
+		defer func() {
+			if _, e := s.db.ExecContext(ctx, `PRAGMA foreign_keys = ON`); e != nil && err == nil {
+				err = e
+			}
+		}()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // a no-op after Commit
+	if _, err := tx.ExecContext(ctx, body); err != nil {
+		return fmt.Errorf("apply migration %s: %w", name, err)
+	}
+	if strings.HasPrefix(body, ForeignKeysOffDirective) {
+		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+		if err != nil {
+			return err
+		}
+		broken := rows.Next()
+		rows.Close()
+		if broken {
+			return fmt.Errorf("apply migration %s: it leaves foreign key violations", name)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO schema_migrations (version) VALUES (?)`, version); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Errors returned by the store.
@@ -99,15 +146,13 @@ var (
 	ErrSetupDone = errors.New("setup already completed")
 	ErrNotFound  = errors.New("not found")
 	ErrConflict  = errors.New("already exists")
+	// ErrNoCipher is returned when a secret is read or written on a store that
+	// was opened without [WithCipher].
+	ErrNoCipher = errors.New("the store has no cipher for secrets")
+	// ErrLastAdmin is returned when a change would leave the Panel without an
+	// admin: deleting or demoting the only one. It matches ErrConflict.
+	ErrLastAdmin = fmt.Errorf("the last admin cannot be deleted or demoted: %w", ErrConflict)
 )
-
-// User is a Panel user.
-type User struct {
-	ID           int64
-	Username     string
-	PasswordHash string
-	Role         string
-}
 
 // CountUsers returns how many users exist.
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
@@ -136,19 +181,7 @@ func (s *Store) CreateFirstUser(ctx context.Context, username, passwordHash stri
 	if err != nil {
 		return User{}, err
 	}
-	return User{ID: id, Username: username, PasswordHash: passwordHash, Role: "admin"}, nil
-}
-
-// UserByUsername looks a user up by login name (case-insensitive).
-func (s *Store) UserByUsername(ctx context.Context, username string) (User, error) {
-	var u User
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, role FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
-	if errors.Is(err, sql.ErrNoRows) {
-		return User{}, ErrNotFound
-	}
-	return u, err
+	return s.GetUser(ctx, id)
 }
 
 // CreateSession stores a session by the hash of its token.
@@ -161,13 +194,11 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash string, userID int6
 
 // SessionUser returns the user owning an unexpired session.
 func (s *Store) SessionUser(ctx context.Context, tokenHash string, now time.Time) (User, error) {
-	var u User
-	err := s.db.QueryRowContext(ctx,
-		`SELECT u.id, u.username, u.password_hash, u.role
+	u, err := scanUser(s.db.QueryRowContext(ctx,
+		`SELECT `+userColumns("u")+`
 		   FROM sessions s JOIN users u ON u.id = s.user_id
 		  WHERE s.token_hash = ? AND s.expires_at > ?`,
-		tokenHash, now.UTC().Format(timeLayout)).
-		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
+		tokenHash, now.UTC().Format(timeLayout)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}

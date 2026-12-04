@@ -8,7 +8,8 @@
 # file survives an upgrade. That proves nothing unless the shipped default also
 # changes between the versions: with an unchanged default, dpkg and rpm both keep
 # the file trivially. A release candidate as the old version also checks that
-# 0.9.0~rc.1 sorts before 0.9.0 in both formats (the "~" nfpm writes).
+# 0.9.0~rc.1 sorts before 0.9.0 in both formats (the "~" nfpm writes in the package
+# version; the FILE names have "." instead, see nfpms.file_name_template).
 #
 # It runs GoReleaser twice with generated copies of .goreleaser.yaml that differ in
 # three keys only (dist, snapshot.version_template and the env file's source), so

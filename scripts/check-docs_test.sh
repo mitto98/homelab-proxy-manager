@@ -72,6 +72,14 @@ d=$(fresh port)
 sed -i 's#"443:443"#"8443:443"#' "$d/docs/user/install-docker.md"
 expect_fail "a port mapping that differs from the compose example" "$d"
 
+d=$(fresh tilde)
+sed -i 's#replace .ConventionalFileName "~" "."#.ConventionalFileName#' "$d/.goreleaser.yaml"
+expect_fail "package file names that keep the ~ GitHub renames" "$d"
+
+d=$(fresh rcname)
+sed -i 's#X.Y.Z.rc.1-1_amd64.deb#X.Y.Z~rc.1-1_amd64.deb#' "$d/docs/user/install-packages.md"
+expect_fail "a prerelease file name with ~ in the guide" "$d"
+
 if [ "$failures" -ne 0 ]; then
 	echo "check-docs_test: $failures mutation(s) went unnoticed" >&2
 	exit 1

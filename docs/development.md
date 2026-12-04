@@ -864,9 +864,15 @@ keeps `/var/lib/homelab-proxy-manager`, the user, and the env file; `dpkg -P` th
 
 Checked here, without a container:
 
-- **GoReleaser and nfpm write `~` into prerelease package names** in both formats:
-  `homelab-proxy-manager_0.9.0~rc.1-1_amd64.deb`, `homelab-proxy-manager-0.9.0~rc.1-1.x86_64.rpm`.
-  `0.9.0~rc.1-1` sorts before `0.9.0-1` in dpkg (`dpkg --compare-versions`) and rpm
+- **GoReleaser and nfpm write `~` into the prerelease package VERSION** in both formats,
+  and by default also into the file names (`homelab-proxy-manager_0.9.0~rc.1-1_amd64.deb`).
+  GitHub stores a release asset with `.` for `~`, which the first release (v0.0.1-rc.1)
+  showed: `checksums.txt` listed names the release did not have, so
+  `sha256sum --check --ignore-missing` would have skipped four of six files. The nfpms
+  `file_name_template` therefore replaces `~` with `.` in the FILE name
+  (`homelab-proxy-manager_0.9.0.rc.1-1_amd64.deb`, `homelab-proxy-manager-0.9.0.rc.1-1.x86_64.rpm`);
+  the package's Version stays `0.9.0~rc.1-1`, and `scripts/check-release-dist.sh` fails on
+  any `~` in a file name in `dist/`. `0.9.0~rc.1-1` sorts before `0.9.0-1` in dpkg (`dpkg --compare-versions`) and rpm
   (`rpm.vercmp`), so the rc-to-final upgrade the test performs is a real upgrade.
 - **rpm and a modified `%config(noreplace)` file** (rpm 4.18.2, run with `--root`,
   `--noscripts` in a scratch root): an upgrade whose shipped default changed keeps the local
@@ -889,9 +895,8 @@ Fedora or Rocky container runs unconfined and `StateDirectory=` and
 `/usr/local/bin/traefik` under `init_t` are *not* tested. Each leg prints a `selinux:`
 finding saying so. Check once by hand on a real Fedora or RHEL 9 host
 (`getenforce`, `ausearch -m avc -ts recent` after starting both units; a `traefik` copied to
-`/usr/local/bin` gets `bin_t`, which a service may execute); and whether GitHub keeps `~`
-in uploaded asset names (`verify-release-assets` asks the first prerelease; if it fails,
-`checksums.txt` names files the release does not have under that name).
+`/usr/local/bin` gets `bin_t`, which a service may execute). Whether GitHub keeps `~` in uploaded asset names is settled:
+it does not (see above); `verify-release-assets` still checks every release.
 
 `dnf install ./x.rpm` and `apt install ./x.deb` are not exercised: the test uses `rpm -i/-U/-e`
 and `dpkg -i/-r/-P`, which have no repository metadata or network in the way. A deb upgrade

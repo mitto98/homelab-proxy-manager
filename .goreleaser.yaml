@@ -56,7 +56,13 @@ nfpms:
   - id: linux
     ids: [panel]
     package_name: homelab-proxy-manager
-    file_name_template: "{{ .ConventionalFileName }}"
+    # The conventional name, with "~" turned into ".". A prerelease version is
+    # 1.2.3~rc.1 inside the package (that is what sorts it before 1.2.3), but GitHub
+    # stores a release asset with "." for "~", so a "~" in the file name would make
+    # checksums.txt list names the release does not have (found by the first
+    # release, v0.0.1-rc.1). Only the file name changes; the package's Version
+    # field keeps the "~". scripts/check-release-dist.sh fails on any "~" in dist/.
+    file_name_template: '{{ replace .ConventionalFileName "~" "." }}'
     vendor: homelab-proxy-manager
     homepage: https://github.com/mitto98/homelab-proxy-manager
     maintainer: Mattia Dapino <mattia@dapino.dev>
@@ -144,6 +150,23 @@ checksum:
 release:
   # A tag with a suffix (v1.2.3-rc.1) becomes a GitHub prerelease.
   prerelease: auto
+  footer: |
+    Verify the downloads before you install them: see
+    [Verifying releases](https://github.com/mitto98/homelab-proxy-manager/blob/main/docs/verifying-releases.md).
+    The package file names of a prerelease use `.` where the package version has `~`,
+    because GitHub stores asset names that way.
+
+# The release notes list commit subjects only (no hashes) and skip merge commits and
+# housekeeping.
+changelog:
+  use: git
+  sort: asc
+  format: "{{ .Message }}"
+  filters:
+    exclude:
+      - "^Merge "
+      - "^TEMPORARY"
+      - "^Moved "
 
 # Keyless cosign signature of checksums.txt (slice [7.5]). The archives are
 # covered through the checksums, so one signature is enough. The identity is the

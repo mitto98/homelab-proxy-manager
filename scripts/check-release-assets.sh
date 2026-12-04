@@ -5,13 +5,14 @@
 #
 #   scripts/check-release-assets.sh <tag> [owner/repo]     (repo defaults to $GITHUB_REPOSITORY)
 #
-# Why: the packages of a prerelease are named like homelab-proxy-manager-0.9.0~rc.1-1.x86_64.rpm
-# (nfpm writes "~" so that the release candidate sorts before the final version),
-# and GoReleaser writes that name into checksums.txt. If GitHub stores the asset under
-# another name (for example with "." for "~"), the instructions in
+# Why: GitHub stores a release asset with "." for "~". The package version of a
+# prerelease has a "~" (so that the release candidate sorts before the final
+# version), and by default GoReleaser put it into the file name too
+# (homelab-proxy-manager-0.9.0~rc.1-1.x86_64.rpm) and into checksums.txt; the first
+# release, v0.0.1-rc.1, showed the mismatch. .goreleaser.yaml now writes "." in the
+# file names. If a name ever differs again, the instructions in
 # docs/verifying-releases.md (`sha256sum --check --ignore-missing checksums.txt`)
-# would silently skip that file. Whether GitHub keeps "~" is not documented, so
-# this script asks the release itself. It needs the gh CLI and a token that can
+# would silently skip that file, so this script asks the release itself. It needs the gh CLI and a token that can
 # read the repository; it only reads.
 #
 # Exit 0: all names match and all checksums pass. Exit 1: a name differs (the

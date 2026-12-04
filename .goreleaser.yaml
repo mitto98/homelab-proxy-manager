@@ -56,7 +56,13 @@ nfpms:
   - id: linux
     ids: [panel]
     package_name: homelab-proxy-manager
-    file_name_template: "{{ .ConventionalFileName }}"
+    # The conventional name, with "~" turned into ".". A prerelease version is
+    # 1.2.3~rc.1 inside the package (that is what sorts it before 1.2.3), but GitHub
+    # stores a release asset with "." for "~", so a "~" in the file name would make
+    # checksums.txt list names the release does not have (found by the first
+    # release, v0.0.1-rc.1). Only the file name changes; the package's Version
+    # field keeps the "~". scripts/check-release-dist.sh fails on any "~" in dist/.
+    file_name_template: '{{ replace .ConventionalFileName "~" "." }}'
     vendor: homelab-proxy-manager
     homepage: https://github.com/mitto98/homelab-proxy-manager
     maintainer: Mattia Dapino <mattia@dapino.dev>

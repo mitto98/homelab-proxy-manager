@@ -1,6 +1,3 @@
-# PENDING: move this file to .github/workflows/cla.yml. The session that wrote it
-# cannot push under .github/workflows/, and THIS WORKFLOW HAS NOT RUN ON GITHUB.
-#
 # It fails a pull request until the CLA box of .github/PULL_REQUEST_TEMPLATE.md is
 # ticked (CLA.md says that ticking it is how a contributor agrees). It runs again
 # when the description is edited, so ticking the box turns the check green. The

@@ -1,23 +1,14 @@
-# PENDING: move this file to .github/workflows/release.yml (slice [7.2]).
-# The session that wrote it cannot push under .github/workflows/, and THIS
-# WORKFLOW HAS NEVER RUN ON GITHUB. Nothing in it has been executed as a workflow:
-# only the pieces were run locally (GoReleaser v2.20.3 snapshot and tagged builds,
-# scripts/release-tags_test.sh). The Docker image has never been built anywhere
-# (no Docker daemon in the authoring sandbox), and the `docker` job of ci.yml
-# (slice [2.8]) has not run either, so the first tag is also the first proof that
-# packaging/Dockerfile builds. Try it with a throwaway tag such as v0.0.1-rc.1 (a
-# prerelease: it moves no floating image tag) before the first real release.
-#
 # sigstore/cosign-installer is pinned to the commit of its v4.1.3 tag (a lightweight
 # tag, so the tag object is the commit: resolved with `git ls-remote --tags`).
-# Keyless signing has not run anywhere (tuf-repo-cdn.sigstore.dev is blocked in the
-# authoring sandbox); the first tag is also its first proof.
+#
+# Try changes with a throwaway tag such as v0.0.1-rc.1 (a prerelease: it moves no
+# floating image tag) before cutting a real release.
 #
 # For every vX.Y.Z or vX.Y.Z-suffix tag:
 #   release  GoReleaser builds the linux amd64 + arm64 binaries, tar.gz archives and
-#            checksums.txt, signs checksums.txt with cosign keyless (slice 7.5,
-#            checksums.txt.sigstore.json) and publishes them as a GitHub Release
-#            (prerelease for tags with a suffix).
+#            checksums.txt, signs checksums.txt with cosign keyless
+#            (checksums.txt.sigstore.json) and publishes them as a GitHub
+#            Release (prerelease for tags with a suffix).
 #   docker   builds packaging/Dockerfile for amd64 + arm64 with docker buildx
 #            (the same steps as the `docker` job in ci.yml), smoke-tests the amd64
 #            image, then pushes it to GHCR. Tags: X.Y.Z always; X.Y and latest
@@ -25,8 +16,8 @@
 #            digest is then signed with cosign keyless.
 # The two jobs do not depend on each other, so either can be re-run alone.
 #
-# The snapshot build that runs on pull requests is the `release-snapshot` job in
-# pending-workflows/7.2.jobs.yml (for ci.yml).
+# The snapshot build that runs on pull requests is the `release-snapshot` job of
+# .github/workflows/ci.yml.
 name: release
 
 on:
@@ -180,11 +171,8 @@ jobs:
           case "$DIGEST" in sha256:*) ;; *) echo "no image digest to sign: '$DIGEST'" >&2; exit 1 ;; esac
           cosign sign "${IMAGE}@${DIGEST}" --yes
 
-  # PENDING: add this job under `jobs:` in .github/workflows/release.yml (slice [7.4]),
-  # after pending-workflows/release.yml has been moved into place. THIS JOB HAS NEVER
-  # RUN ON GITHUB; only scripts/check-release-assets_test.sh ran (against a fake gh).
-  #
-  # What it settles: prerelease packages are named with "~"
+  # Checks that the published asset names match checksums.txt. What it settles:
+  # prerelease packages are named with "~"
   # (homelab-proxy-manager-0.9.0~rc.1-1.x86_64.rpm) and GoReleaser writes that name into
   # checksums.txt. Does GitHub keep "~" in the asset name? If not, `sha256sum --check`
   # in docs/verifying-releases.md would silently skip those files. The first prerelease

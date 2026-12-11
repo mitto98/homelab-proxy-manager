@@ -11,5 +11,4 @@ web/playwright-report
 /dist
 /data
 docs
-pending-workflows
 packaging/test

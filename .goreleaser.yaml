@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 #
 # Release build for homelab-proxy-manager (slice [7.2]). GoReleaser is pinned to
-# v2.20.3 in the workflows (pending-workflows/release.yml and 7.2.jobs.yml); run
+# v2.20.3 in the workflows (.github/workflows/release.yml and the
+# `release-snapshot` job of .github/workflows/ci.yml); run
 # the same version locally to try this file:
 #
 #   goreleaser release --snapshot --clean --skip=publish,sign

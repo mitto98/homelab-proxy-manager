@@ -709,23 +709,21 @@ tarball; the restart permission grant with the real `s6-supervise`/`s6-svc`; the
 web and Go stages' commands with the Dockerfile's exact COPY set for amd64 and
 arm64; `flow.sh` against a Panel and a real Traefik; `smoke.sh`'s control flow
 against a fake `docker`; every pinned digest and sha256 against the registry and
-the release. The CI job in `pending-workflows/2.8.jobs.yml` is what builds and
+the release. The `docker` job in `.github/workflows/ci.yml` builds and
 tests the real image.
 
 ## The release pipeline (slice 7.2)
 
 A `vX.Y.Z` tag (or `vX.Y.Z-rc.1`, any suffix) builds a release. **None of the
-workflow files below has run on GitHub yet**: they sit in `pending-workflows/`
-until the maintainer moves them to `.github/workflows/` (`release.yml` as it is;
-the job in `7.2.jobs.yml` into `ci.yml`). The first tag is therefore also the
-first run of `packaging/Dockerfile` on GitHub; try a throwaway prerelease tag
-such as `v0.0.1-rc.1` first (it moves no floating image tag).
+release has run on GitHub yet**, so the first tag is also the first release
+run; try a throwaway prerelease tag such as `v0.0.1-rc.1` first (it moves no
+floating image tag).
 
 | Path | What it is |
 |---|---|
 | `.goreleaser.yaml` | Binaries, archives, `checksums.txt`, prerelease handling |
-| `pending-workflows/release.yml` | The tag workflow: job `release` (GoReleaser) and job `docker` (buildx, push to GHCR) |
-| `pending-workflows/7.2.jobs.yml` | Job `release-snapshot` for `ci.yml`: the same build on every pull request, nothing published |
+| `.github/workflows/release.yml` | The tag workflow: job `release` (GoReleaser) and job `docker` (buildx, push to GHCR) |
+| `.github/workflows/ci.yml`, job `release-snapshot` | The same build on every pull request, nothing published; it also runs the package checks below |
 | `scripts/release-tags.sh`, `release-tags_test.sh` | Which image tags a release tag gets, and its test |
 | `scripts/check-release-dist.sh` | Checks a snapshot's `dist/` (both archives, checksums, version stamped, clean work tree) |
 
@@ -786,7 +784,7 @@ in the same run as the archives. The design is in `docs/architecture.md` section
 | `packaging/linux/homelab-proxy-manager.env` | Installed as `/etc/homelab-proxy-manager/homelab-proxy-manager.env`, `config\|noreplace` |
 | `packaging/linux/scripts/` | `postinstall.sh`, `preremove.sh`, `postremove.sh` (deb and rpm argument conventions both) |
 | `packaging/linux/copyright`, `changelog`, `README.Traefik` | Documentation files (the changelog is gzipped by a `before` hook into the git-ignored `packaging/linux/changelog.gz`) |
-| `pending-workflows/7.3.jobs.yml` | Job `packages` for `ci.yml` (not run on GitHub yet): snapshot, `scripts/check-packages.sh`, non-blocking lintian and rpmlint |
+| `.github/workflows/ci.yml`, job `release-snapshot` | After the snapshot: `scripts/check-packages.sh`, non-blocking lintian and rpmlint |
 | `scripts/check-packages.sh` | Unpacks every package in `dist/` and checks contents, modes, scripts and units |
 
 Try it: `goreleaser release --snapshot --clean --skip=publish,sign`, then
@@ -807,12 +805,10 @@ missing on the dev sandbox).
 
 `scripts/check-packages.sh` (slice 7.3) only unpacks the packages. This slice installs
 them, with systemd as PID 1, in a container of every supported distribution on both
-architectures. **The matrix has never run on GitHub**: the authoring sandbox has neither
-a Docker daemon nor systemd. The jobs are `package-fixtures` and `package-install` in
-`pending-workflows/7.4.jobs.yml` (for `ci.yml`), plus `verify-release-assets` in
-`pending-workflows/7.4.release-jobs.yml` (for `release.yml`). Expect the first run to
-need fixes, and read each leg's job summary: it lists the facts the test records
-(`FINDING` lines).
+architectures. The jobs are `package-fixtures` and `package-install` in
+`.github/workflows/ci.yml` (pushes to `main` only), plus `verify-release-assets` in
+`.github/workflows/release.yml`. Read each leg's job summary: it lists the facts the
+test records (`FINDING` lines).
 
 | Path | What it is |
 |---|---|
@@ -922,9 +918,7 @@ the default paths and the three settings (`packaging/linux/`), the `HPM_*` varia
 `cmd/homelab-proxy-manager/cli.go`) and the rpm and dpkg flags (the install test). It does
 not run the commands; the package matrix (7.4) and the image smoke test (2.8) do that for
 the install paths. `scripts/check-docs_test.sh` breaks a copy of the docs in eight ways and
-requires the check to notice each. **No CI job runs either script yet**: slice 7.6 did not touch the
-workflow files. The job to add to `ci.yml` is two steps after the checkout,
-`scripts/check-docs.sh` and `scripts/check-docs_test.sh`, on `ubuntu-24.04` (bash,
-python3 and git are preinstalled there).
+requires the check to notice each. The `docs` job in `.github/workflows/ci.yml` runs both
+scripts on every push to `main` and pull request.
 When you change a documented value (a path, a port, a flag, the pinned Traefik), run
 `scripts/check-docs.sh` and update the docs in the same change.

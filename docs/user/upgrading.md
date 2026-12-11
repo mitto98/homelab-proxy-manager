@@ -70,6 +70,6 @@ v4), where it "may work, but is untested".
 ## Pre-releases
 
 A release candidate (`X.Y.Z-rc.N`) is published as a GitHub prerelease. Its image carries
-only its own tag, and `latest` and `X.Y` stay on the last stable release. Its package
-files contain `X.Y.Z~rc.N`, which sorts before `X.Y.Z`, so the final release upgrades it
-normally.
+only its own tag, and `latest` and `X.Y` stay on the last stable release. The version
+inside its packages is `X.Y.Z~rc.N` (the file names say `X.Y.Z.rc.N`), which sorts before
+`X.Y.Z`, so the final release upgrades it normally.

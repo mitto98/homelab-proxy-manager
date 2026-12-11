@@ -26,6 +26,11 @@ The first command must print `Verified OK`; the second must say `OK` for your fi
 signature proves the checksums are the project's, the checksum proves your file is
 the one listed.
 
+Check that the `sha256sum` output names your file: with `--ignore-missing` it prints
+nothing (and exits 0) for a file whose name `checksums.txt` does not list. Release
+file names never contain `~` for that reason: a prerelease package is named, for
+example, `homelab-proxy-manager-X.Y.Z.rc.1-1.x86_64.rpm`.
+
 To accept any release tag instead of one version, replace
 `--certificate-identity '...'` with:
 

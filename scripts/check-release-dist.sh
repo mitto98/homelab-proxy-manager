@@ -14,6 +14,22 @@ for arch in amd64 arm64; do
   ls "$dist"/homelab-proxy-manager_*_linux_"$arch".tar.gz >/dev/null 2>&1 \
     || fail "no linux $arch archive in $dist"
 done
+# GitHub stores a release asset with "." for "~", so a "~" in a file name makes
+# checksums.txt list a name the release does not have (the first release, v0.0.1-rc.1,
+# did exactly that with its prerelease packages). .goreleaser.yaml's nfpms
+# file_name_template removes it; this keeps it from coming back unnoticed.
+tilde=$(find "$dist" -name '*~*' -print)
+[ -z "$tilde" ] || fail "file names in $dist contain \"~\" (GitHub would rename the assets):
+$tilde"
+# checksums.txt must name exactly the files that are there: --check alone only
+# looks at the names it lists and would not notice a file that is missing from it.
+want=$(cd "$dist" && find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' \) -printf '%f\n' | sort)
+have=$(awk '{ sub(/^\*/, "", $2); print $2 }' "$dist/checksums.txt" | sort)
+[ "$want" = "$have" ] || fail "checksums.txt does not list exactly the archives and packages in $dist
+listed:
+$have
+present:
+$want"
 (cd "$dist" && sha256sum --check --strict checksums.txt) || fail "checksums.txt does not match the archives"
 
 # Unpack the archive for this machine's architecture and run it.

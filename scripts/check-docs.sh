@@ -155,6 +155,10 @@ must "deb name" scripts/check-packages.sh 'homelab-proxy-manager_*_"$arch".deb'
 must "deb name in the guide" "$pk" "homelab-proxy-manager_X.Y.Z-1_amd64.deb"
 must "rpm name" scripts/check-packages.sh 'homelab-proxy-manager-*."$arch".rpm'
 must "rpm name in the guide" "$pk" "homelab-proxy-manager-X.Y.Z-1.x86_64.rpm"
+# GitHub stores "~" as "." in asset names; the config writes the file names that way
+# and the guide says so (the real proof is scripts/check-release-dist.sh on a build).
+must "file names without ~" .goreleaser.yaml 'replace .ConventionalFileName "~" "."'
+must "prerelease file names in the guide" "$pk" "homelab-proxy-manager_X.Y.Z.rc.1-1_amd64.deb"
 
 # The license statement in the README matches the files.
 must "license" README.md "AGPL-3.0"

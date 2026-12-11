@@ -8,10 +8,11 @@ Supported systems: Debian 12 and later, Ubuntu 22.04 and later, Fedora (current)
 AlmaLinux 9 and later and Rocky Linux 9 and later, all with systemd, on amd64 and
 arm64.
 
-> **No release exists yet.** File names below contain `X.Y.Z`, the version of the
-> release you install (for example `1.0.0`). A prerelease such as `X.Y.Z-rc.1` appears
-> in package file names as `X.Y.Z~rc.1`; whether GitHub keeps the `~` in the uploaded
-> asset name has not been checked, so copy the exact name from the release page.
+> File names below contain `X.Y.Z`, the version of the release you install (for
+> example `1.0.0`). A prerelease such as `X.Y.Z-rc.1` appears in package file names
+> as `X.Y.Z.rc.1` (for example `homelab-proxy-manager_X.Y.Z.rc.1-1_amd64.deb`); inside
+> the package its version is `X.Y.Z~rc.1`, which sorts before `X.Y.Z`. Copy the exact
+> name from the release page.
 
 ## 1. Download and verify
 

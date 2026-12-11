@@ -10,8 +10,8 @@ You need Docker with the Compose plugin and the ability to publish ports 80, 443
 ## 1. The image tag
 
 The image is published to the GitHub Container Registry as
-`ghcr.io/mitto98/homelab-proxy-manager`. **No release exists yet, so no tag exists yet.**
-Once a release `vX.Y.Z` is published, its image has these tags:
+`ghcr.io/mitto98/homelab-proxy-manager`. The newest version today is the release
+candidate `0.0.1-rc.2` (tag `v0.0.1-rc.2` in git). A release `vX.Y.Z` has these image tags:
 
 | Tag | Meaning |
 |---|---|
@@ -39,7 +39,7 @@ It contains this (comments trimmed):
 ```yaml
 services:
   homelab-proxy-manager:
-    image: ghcr.io/mitto98/homelab-proxy-manager:latest
+    image: ghcr.io/mitto98/homelab-proxy-manager:0.0.1-rc.2
     restart: unless-stopped
     ports:
       - "80:80"
@@ -52,7 +52,8 @@ volumes:
   hpm-data:
 ```
 
-Change the `image:` line to `ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z`. Then:
+The example already names `0.0.1-rc.2`, the newest release; for another release change the
+`image:` line to `ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z`. Then:
 
 ```sh
 docker compose up -d

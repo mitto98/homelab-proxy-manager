@@ -5,11 +5,12 @@ You describe your sites in a browser; the Panel writes the Traefik configuration
 keeps it up to date. Traefik does the routing, SQLite stores the state, and the whole
 thing is one small Go binary with the web interface built in.
 
-> **Status: no release has been published yet.** The first release tag has not been
-> created, so there is no published Docker image tag and no release page to download
-> packages from. This documentation describes installing a released version. Where a
-> value does not exist yet, it is written as a placeholder and the text says so:
-> `X.Y.Z` stands for the version of the release you install.
+> **Status: release candidate.** The newest published version is
+> [`0.0.1-rc.2`](https://github.com/mitto98/homelab-proxy-manager/releases/tag/v0.0.1-rc.2),
+> a GitHub prerelease. There is no stable release yet, so the Docker tag `latest` does
+> not exist: use an exact tag such as `0.0.1-rc.2`. In the guides, `X.Y.Z` stands for
+> the version you install (for now `0.0.1-rc.2`, and `v0.0.1-rc.2` where the guide
+> says `vX.Y.Z`).
 
 ## What it does
 

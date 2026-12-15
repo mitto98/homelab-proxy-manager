@@ -7,7 +7,7 @@
 # What it proves: both formats for both architectures exist; every unit, the env
 # file and the docs are where the architecture says; the env file is a conffile
 # (deb) / %config(noreplace) (rpm); nothing owns /var/lib/homelab-proxy-manager;
-# no Traefik dependency; the scripts handle both argument conventions; the units
+# LICENSE and THIRD-PARTY-NOTICES are in the package; no Traefik dependency; the scripts handle both argument conventions; the units
 # have the properties the research found necessary.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -39,10 +39,17 @@ check_tree() { # <name> <root of unpacked files>
   [ -f "$root/usr/share/doc/homelab-proxy-manager/changelog.Debian.gz" ] || fail "$name: changelog.Debian.gz missing"
   grep -q '^TRAEFIK_BIN=/usr/local/bin/traefik$' "$root$env_file" || fail "$name: env file lacks the TRAEFIK_BIN default"
   [ -f "$root/usr/share/doc/homelab-proxy-manager/README.Traefik" ] || fail "$name: README.Traefik missing"
+  # The license and the third-party notices (MIT, BSD and Apache-2.0 require them to
+  # travel with the binary). They must be the committed files, not stale copies.
+  local f
+  for f in LICENSE THIRD-PARTY-NOTICES; do
+    [ -f "$root/usr/share/doc/homelab-proxy-manager/$f" ] || fail "$name: /usr/share/doc/homelab-proxy-manager/$f missing"
+    cmp -s "$f" "$root/usr/share/doc/homelab-proxy-manager/$f" || fail "$name: $f differs from the one in the repository"
+  done
   # The state directory must come from StateDirectory=, never from the package.
   if [ -e "$root/var/lib/homelab-proxy-manager" ]; then fail "$name: package owns /var/lib/homelab-proxy-manager"; fi
 
-  local sys="$root/usr/lib/systemd/system" f
+  local sys="$root/usr/lib/systemd/system"
   f="$sys/homelab-proxy-manager.service"
   grep -q '^User=homelab-proxy-manager$' "$f" || fail "$name: Panel unit lacks User="
   grep -q '^StateDirectory=homelab-proxy-manager$' "$f" || fail "$name: Panel unit lacks StateDirectory="

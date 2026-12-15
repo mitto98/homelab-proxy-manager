@@ -213,6 +213,14 @@ afterwards: `sudo rm -rf /var/lib/homelab-proxy-manager` and `sudo userdel homel
 Reinstalling later starts on the kept data. Traefik at `/usr/local/bin/traefik` is not
 part of the package and stays.
 
+## Licenses
+
+`/usr/share/doc/homelab-proxy-manager/LICENSE` is the license of the Panel and
+`/usr/share/doc/homelab-proxy-manager/THIRD-PARTY-NOTICES` lists the third-party software
+inside the binary with its license texts. The same two files are in the `.tar.gz`
+archives. Traefik is not part of the package; it comes from Traefik under Traefik's own
+license (MIT).
+
 ## Next
 
 - [First run and where things live](getting-started.md)

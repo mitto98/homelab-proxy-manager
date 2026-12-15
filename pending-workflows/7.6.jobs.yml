@@ -5,7 +5,7 @@
 # It keeps the user documentation honest: scripts/check-docs.sh checks that links and
 # anchors resolve and that the Traefik version, hashes, image name, ports, paths and
 # environment variables in the docs match the code and the packaging;
-# scripts/check-docs_test.sh breaks a copy of the docs eight ways and checks that each
+# scripts/check-docs_test.sh breaks a copy of the docs eleven ways and checks that each
 # break is caught.
 docs:
   name: docs match the code

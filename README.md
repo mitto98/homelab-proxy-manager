@@ -108,3 +108,9 @@ you agree that your contribution is released under the same license.
 
 Traefik is a separate program under its own license (MIT) and is not part of this
 project's source; the Docker image contains an unmodified Traefik binary.
+
+The program contains third-party software (Go modules and the web interface's JavaScript
+packages), and the Docker image more (Traefik, s6-overlay, Alpine Linux). Their licenses
+are in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) and, for the image,
+[packaging/THIRD-PARTY-NOTICES.docker](packaging/THIRD-PARTY-NOTICES.docker); every
+release archive, package and image carries them next to `LICENSE`.

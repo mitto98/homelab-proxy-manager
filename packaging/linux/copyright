@@ -1,6 +1,9 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: homelab-proxy-manager
 Source: https://github.com/mitto98/homelab-proxy-manager
+Comment: The program also contains third-party software (Go modules and the
+ JavaScript packages of its web interface). Their licenses and notices are in
+ /usr/share/doc/homelab-proxy-manager/THIRD-PARTY-NOTICES.
 
 Files: *
 Copyright: 2026 Mattia Dapino and the homelab-proxy-manager contributors

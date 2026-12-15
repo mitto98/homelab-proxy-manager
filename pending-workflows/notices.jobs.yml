@@ -1,0 +1,34 @@
+# PENDING: add this job under `jobs:` in .github/workflows/ci.yml (third-party notices).
+# The session that wrote it cannot push under .github/workflows/, and THIS JOB HAS NOT
+# RUN ON GITHUB. The same two scripts were run locally and pass.
+#
+# THIRD-PARTY-NOTICES and packaging/THIRD-PARTY-NOTICES.docker are generated and
+# committed. This job fails when either is stale (a dependency, the Traefik or
+# s6-overlay pin, or the web bundle changed) or when a component has a license that
+# is not in the allowlist (scripts/notices/license.go). It needs the Go module proxy
+# (Traefik's module is downloaded: the Go toolchain Traefik asks for is fetched too)
+# and the npm registry. scripts/check-notices_test.sh breaks copies of the file three
+# ways and requires each break to be caught. The Go tests of scripts/notices (allowlist,
+# a fake module with LICENSE and NOTICE) already run in the `go` job.
+notices:
+  name: third-party notices are up to date
+  runs-on: ubuntu-24.04
+  timeout-minutes: 20
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Check the notices (stale file, license allowlist)
+      run: scripts/check-notices.sh
+
+    - name: Check that the notices check catches a stale file
+      run: scripts/check-notices_test.sh

@@ -80,6 +80,18 @@ d=$(fresh rcname)
 sed -i 's#X.Y.Z.rc.1-1_amd64.deb#X.Y.Z~rc.1-1_amd64.deb#' "$d/docs/user/install-packages.md"
 expect_fail "a prerelease file name with ~ in the guide" "$d"
 
+d=$(fresh noticepath)
+sed -i 's#/usr/share/licenses/homelab-proxy-manager/#/usr/share/licences/homelab-proxy-manager/#' "$d/docs/user/install-docker.md"
+expect_fail "a notices path in the Docker guide that the Dockerfile does not use" "$d"
+
+d=$(fresh s6notices)
+sed -i 's#^s6-overlay 3.2.3.2 ISC#s6-overlay 3.2.3.1 ISC#' "$d/packaging/notices/s6-overlay/components.txt"
+expect_fail "an s6-overlay version in the notices manifest that differs from the Dockerfile" "$d"
+
+d=$(fresh notarchive)
+sed -i '/^      - THIRD-PARTY-NOTICES$/d' "$d/.goreleaser.yaml"
+expect_fail "release archives that no longer list the notices" "$d"
+
 if [ "$failures" -ne 0 ]; then
 	echo "check-docs_test: $failures mutation(s) went unnoticed" >&2
 	exit 1

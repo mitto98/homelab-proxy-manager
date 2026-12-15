@@ -41,6 +41,11 @@ esac
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 tar -xzf "$(ls "$dist"/homelab-proxy-manager_*_linux_"$arch".tar.gz | head -n1)" -C "$tmp"
+# The archive carries the license and the third-party notices next to the binary.
+for f in LICENSE THIRD-PARTY-NOTICES; do
+  [ -f "$tmp/$f" ] || fail "the archive lacks $f"
+  cmp -s "$f" "$tmp/$f" || fail "$f in the archive differs from the one in the repository"
+done
 out="$("$tmp/homelab-proxy-manager" version)"
 echo "$out"
 # A snapshot version looks like 1.2.4-SNAPSHOT-abc1234; "dev" means the ldflag was lost.

@@ -634,9 +634,9 @@ Every pin is an `ARG` at the top of `packaging/Dockerfile`, a base image by tag
 
 | Pin | Bump |
 |---|---|
-| `TRAEFIK_IMAGE` | The one Traefik line. Change it together with `Version` and the hashes in `internal/traefiktest/pin.go`; CI fails if the two versions differ. |
+| `TRAEFIK_IMAGE` | The one Traefik line. Change it together with `Version` and the hashes in `internal/traefiktest/pin.go`; CI fails if the two versions differ. Then regenerate the notices (see "Third-party notices"). |
 | `ALPINE_IMAGE`, `NODE_IMAGE`, `GO_IMAGE` | Tag and digest. The Go tag must stay at or above the `go` line in `go.mod`; Node follows `web/` and CI (22). |
-| `S6_OVERLAY_VERSION` and the three `S6_OVERLAY_SHA256_*` | Take the hashes from the release's `s6-overlay-noarch.tar.xz.sha256`, `...-x86_64...` and `...-aarch64...`, and confirm them against a second download. The hashes are in the Dockerfile on purpose: the `.sha256` files sit next to the tarballs, so they detect corruption but not a replaced release. |
+| `S6_OVERLAY_VERSION` and the three `S6_OVERLAY_SHA256_*` | Take the hashes from the release's `s6-overlay-noarch.tar.xz.sha256`, `...-x86_64...` and `...-aarch64...`, and confirm them against a second download. The hashes are in the Dockerfile on purpose: the `.sha256` files sit next to the tarballs, so they detect corruption but not a replaced release. Also update `packaging/notices/s6-overlay/` and regenerate the notices ("Third-party notices"). |
 | `WHOAMI_IMAGE` in `smoke.sh` | Tag and digest of `traefik/whoami`. |
 
 ### The DNS provider list
@@ -913,6 +913,87 @@ non-interactive stdin; the test does not repeat that failure, it only asserts th
 default really differs between the two versions (otherwise both formats keep the file
 trivially).
 
+## Third-party notices
+
+MIT, BSD and Apache-2.0 all ask that their notice travels with every redistribution,
+so everything we ship carries the licenses of what is inside it. Two generated files,
+both **committed**:
+
+| File | Covers | Ships in |
+|---|---|---|
+| `THIRD-PARTY-NOTICES` | The Panel binary: the Go standard library, the Go modules `go list -deps ./cmd/homelab-proxy-manager` reports (both release architectures), and the npm packages that really are in the Vite bundle | the release archives, the `.deb` and `.rpm` (`/usr/share/doc/homelab-proxy-manager/`), the Docker image |
+| `packaging/THIRD-PARTY-NOTICES.docker` | What only the Docker image adds: Traefik (its license and the Go modules of `./cmd/traefik` at the pinned version), s6-overlay, and a statement about the Alpine base image | the Docker image, with `LICENSE` and the file above, in `/usr/share/licenses/homelab-proxy-manager/` |
+
+The `.deb` and `.rpm` do not contain Traefik (the install script downloads it from Traefik;
+we do not redistribute it), so they carry only the first file.
+
+**Generator.** `go run ./scripts/notices` (`scripts/notices/`, Go standard library only)
+rewrites both files; `-check` compares instead of writing; `-set panel|docker` limits it.
+It replaces Google's go-licenses, which fails with the current Go ("Package archive/tar
+does not have module info"). It needs `npm ci` done in `web/` and network access for the
+Go proxy (it downloads Traefik's module into your module cache and lists its
+dependencies in a temporary copy, which can take a minute the first time). Output is
+deterministic: no timestamps or paths, components sorted, and components whose license
+files are byte-identical share one printed text.
+
+- *Go modules*: the license files of each module directory (`LICENSE*`, `COPYING*`, `NOTICE*`,
+  `PATENTS`, ...) are read verbatim; the SPDX id comes from the text (there is no metadata).
+  A text the classifier does not recognize is an error on purpose. `NOTICE` files are
+  printed after the license (Apache-2.0 section 4(d)).
+- *npm*: `vite build --sourcemap` runs into a temporary directory and the packages named in the
+  source maps are the ones in the bundle; to those it adds the CSS packages that
+  `web/src/*.css` imports, the direct `dependencies` of `web/package.json` and `vite` (it inlines
+  its module-preload helper). Build tools (`typescript`, `lightningcss`, `detect-libc`, ...) are
+  not in the bundle and are not listed. The license is the SPDX expression of the package's own
+  `package.json`.
+- *s6-overlay*: the release tarballs hold binaries only, so the license of each program is a
+  committed copy in `packaging/notices/s6-overlay/` (from the project's repository at the tag),
+  listed in `components.txt` with its version.
+- *Alpine*: only a statement (packages are under their own licenses, GPL among them; where to
+  find each package's license and source). It cannot be generated without the image.
+
+**Allowlist.** `scripts/notices/license.go` (`allowed`) names the licenses a component may carry:
+MIT, BSD-2/3-Clause, ISC, 0BSD, Apache-2.0, CC0-1.0, public domain (SQLite) and MPL-2.0. Any
+other license, GPL and AGPL included, an unrecognized text, or a component without a license
+file fails the generator, which lists every offender. Adding a license there is a review
+decision: read the text and our use first. MPL-2.0 is allowed only for unmodified files and
+the notices print a source pointer for each such component (Traefik has about twenty, from
+HashiCorp and nrdcg; the Panel has none). A few license-like files are included but not
+classified (`ancillaryExempt`: `PATENTS`, `COPYRIGHT`, `LICENSE.docs`, modernc's
+`LICENSE-3RD-PARTY.md`, `LICENSE-LOGO`); the module's main license file always is.
+
+**Why committed, and the check.** The files are inputs to the archives, the packages and the
+image, which are built in places with no Node, no Go proxy or no repository history, and a
+reviewer sees a license change in the diff. The price is that they can go stale, so
+`scripts/check-notices.sh` (run `scripts/check-notices_test.sh` to see it fail on a stale,
+edited and missing file) fails when `go run ./scripts/notices` would write something
+different, like `scripts/generate.sh` plus `git diff` does for generated code. The job to add
+to CI is in `pending-workflows/notices.jobs.yml` (it has not run on GitHub). The archives and
+packages are checked by `scripts/check-release-dist.sh` and `scripts/check-packages.sh`
+(the files must be there and equal the committed ones); the image by the existing `docker`
+job, which builds it on every push (its `COPY` fails if a file is missing).
+
+**When something changes.**
+
+- A Go or npm dependency changed (`go.mod`, `web/package-lock.json`, an import): run
+  `go run ./scripts/notices` and commit both files. If it fails on a license, read it
+  before touching the allowlist.
+- The Traefik pin changed (`TRAEFIK_IMAGE` in the Dockerfile, `internal/traefiktest/pin.go`): run
+  the generator; it reads the version from the Dockerfile.
+- The s6-overlay pin changed (`S6_OVERLAY_VERSION`): unpack the new tarballs, read the program
+  versions in `package/admin/` (and `conf/versions` of the s6-overlay repository at the tag for
+  skalibs), update `packaging/notices/s6-overlay/components.txt` and the `*.COPYING` files, then
+  run the generator. It refuses to run while the s6-overlay line differs from the Dockerfile.
+- The Alpine base or the `apk add` list changed: the generator prints the package names from
+  the Dockerfile; re-read the paragraph in `scripts/notices/main.go` if the licenses involved change.
+
+**Not covered.** Traefik's dashboard is JavaScript built from `webui/` of the Traefik repository
+and its packages are only pointed to, not reproduced; Traefik's nested module
+`github.com/traefik/traefik/dynamic/ext` is not in the module zip, so its own imports are not
+listed (the generated file says so); the licenses of the Alpine packages are described, not
+reproduced. The Docker image was never built here (no Docker daemon). None of this is legal
+advice.
+
 ## User documentation (slice 7.6)
 
 The README and `docs/user/` are for people who run the Panel; `docs/architecture.md`
@@ -929,7 +1010,7 @@ the default paths and the three settings (`packaging/linux/`), the `HPM_*` varia
 (they must exist in code or packaging), the subcommands (the usage text of
 `cmd/homelab-proxy-manager/cli.go`) and the rpm and dpkg flags (the install test). It does
 not run the commands; the package matrix (7.4) and the image smoke test (2.8) do that for
-the install paths. `scripts/check-docs_test.sh` breaks a copy of the docs in eight ways and
+the install paths. `scripts/check-docs_test.sh` breaks a copy of the docs in eleven ways and
 requires the check to notice each. **No CI job runs either script yet**: slice 7.6 did not touch the
 workflow files. The job to add to `ci.yml` is two steps after the checkout,
 `scripts/check-docs.sh` and `scripts/check-docs_test.sh`, on `ubuntu-24.04` (bash,

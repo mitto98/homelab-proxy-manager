@@ -103,13 +103,12 @@ These are for people who change the code, not for people who run it:
 
 ## License and contributions
 
-homelab-proxy-manager is free software under the
-[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). Contributors agree to the
-[Contributor License Agreement](CLA.md), which lets the project owner keep distributing
-the code under the AGPL and, if ever needed, under other licenses; the project commits
-to keeping the contributed version available under the AGPL-3.0 or a later free
-license. You agree by ticking the checkbox in the pull request template (see
-`CLA.md`, "How to agree").
+homelab-proxy-manager is free software under the [MIT License](LICENSE). Contributors
+agree to the [Contributor License Agreement](CLA.md), which adds a patent license and a
+promise that the contribution is theirs to give; the project commits to keeping the
+contributed version available under the MIT License or another OSI-approved license.
+You agree by ticking the checkbox in the pull request template (see `CLA.md`, "How to
+agree").
 
 Traefik is a separate program under its own license (MIT) and is not part of this
 project's source; the Docker image contains an unmodified Traefik binary.

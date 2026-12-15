@@ -2,7 +2,7 @@
 
 Thank you for helping. A few things to know first:
 
-- **License and CLA.** The project is AGPL-3.0 ([LICENSE](LICENSE)). To contribute
+- **License and CLA.** The project is MIT-licensed ([LICENSE](LICENSE)). To contribute
   you accept the [CLA](CLA.md) by ticking the box in the pull request template;
   a check fails until you do, and a pull request is not merged without it.
 - **Development.** Start with [docs/development.md](docs/development.md): how to

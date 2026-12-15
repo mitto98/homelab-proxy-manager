@@ -807,7 +807,7 @@ must not be in the package; a path unit must activate the restart oneshot, not T
 unless `--force-confold` is given (slice 7.4 tests install, upgrade and removal on
 real systems; 7.3 only checks the built files); never glob `/etc/homelab-proxy-manager/*`.
 Lintian reports nothing today (three tags are overridden in `.goreleaser.yaml` with a
-reason each); the `copyright` file declares AGPL-3.0-only, and the packages ship the license text as `/usr/share/doc/homelab-proxy-manager/LICENSE`.
+reason each); the `copyright` file declares the MIT license (Debian name: Expat) with the full text, and the packages ship the license text as `/usr/share/doc/homelab-proxy-manager/LICENSE`.
 `rpmlint` is informational only and was not run locally (its Python `rpm` module is
 missing on the dev sandbox).
 

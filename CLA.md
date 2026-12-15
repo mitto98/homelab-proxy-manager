@@ -1,10 +1,10 @@
 # Contributor License Agreement
 
-homelab-proxy-manager is released under the GNU Affero General Public License v3.0
-(see [LICENSE](LICENSE)). To let the project owner keep the right to distribute
-the code under that license and, if the project ever needs it, under other
-licenses (for example a commercial license or a later version of the AGPL),
-every contributor agrees to the terms below before a contribution is merged.
+homelab-proxy-manager is released under the MIT License (see [LICENSE](LICENSE)).
+To give the project owner a clear patent license and a statement that each
+contribution is the contributor's to give, and to let the project owner keep
+distributing the code under other terms if the project ever needs it, every
+contributor agrees to the terms below before a contribution is merged.
 
 "Project Owner" means Mattia Dapino (GitHub user `mitto98`), who maintains this repository.
 "You" means the individual who submits a contribution. If you contribute on
@@ -43,8 +43,8 @@ code), in any form.
 
 6. **The project stays open.** The Project Owner commits that the version of
    the project that includes your Contribution, as published at the time of
-   merging, remains available under the AGPL-3.0 (or a later free-software
-   license approved by the Free Software Foundation or the OSI).
+   merging, remains available under the MIT License (or another license approved by the
+   OSI).
 
 ## How to agree
 

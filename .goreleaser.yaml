@@ -72,7 +72,7 @@ nfpms:
        generates the configuration of a Traefik it runs under systemd.
        Traefik itself is not included and not packaged by any distribution;
        see /usr/share/doc/homelab-proxy-manager/README.Traefik.
-    license: AGPL-3.0-only
+    license: MIT
     release: "1" # package revision, as the rpm has; makes the deb non-native
     section: net
     priority: optional
@@ -119,8 +119,8 @@ nfpms:
         packager: deb
         file_info:
           mode: 0644
-      # The AGPL is not among Debian's common-licenses, so the text ships with the
-      # package (both formats; the rpm keeps it beside the other docs).
+      # The license text ships with the package (both formats; the rpm keeps it
+      # beside the other docs).
       - src: LICENSE
         dst: /usr/share/doc/homelab-proxy-manager/LICENSE
         file_info:

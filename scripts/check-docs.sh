@@ -163,9 +163,9 @@ must "file names without ~" .goreleaser.yaml 'replace .ConventionalFileName "~" 
 must "prerelease file names in the guide" "$pk" "homelab-proxy-manager_X.Y.Z.rc.1-1_amd64.deb"
 
 # The license statement in the README matches the files.
-must "license" README.md "AGPL-3.0"
+must "license" README.md "MIT License"
 must "license" README.md "CLA.md"
-head -n 3 LICENSE | grep -qi "GNU AFFERO GENERAL PUBLIC LICENSE" || bad "LICENSE is not the AGPL"
+head -n 1 LICENSE | grep -qx "MIT License" || bad "LICENSE is not the MIT License"
 
 [ "$fail" = 0 ] && echo "check-docs: ok"
 exit "$fail"

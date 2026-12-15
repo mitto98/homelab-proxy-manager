@@ -92,7 +92,9 @@ for arch in amd64 arm64; do
   want=$(sed -n "s/^[[:space:]]*\"$arch\": \"\\([0-9a-f]*\\)\",/\\1/p" "$pin")
   [ -n "$want" ] || bad "cannot read the $arch hash from $pin"
   must "Traefik $arch sha256" "$pk" "| \`traefik_v${tv}_linux_$arch.tar.gz\` | \`$want\` |"
+  must "Traefik $arch sha256 in the install script" packaging/linux/install.sh "PINNED_SHA256_$(printf '%s' "$arch" | tr a-z A-Z)=$want"
 done
+must "Traefik version in the install script" packaging/linux/install.sh "PINNED_TRAEFIK_VERSION=$tv"
 
 image=ghcr.io/mitto98/homelab-proxy-manager
 must "image name" packaging/docker-compose.example.yml "image: $image:"
@@ -131,7 +133,7 @@ must "API port" docs/user/getting-started.md "127.0.0.1:8899"
 # Every HPM_ and TRAEFIK_BIN variable named in the user docs exists somewhere real.
 # (Test-only variables never appear in user docs.)
 for v in $(grep -ohE '\bHPM_[A-Z0-9_]+' $user_docs | sort -u); do
-  grep -rqF "$v" --include='*.go' --include='*.env' --include=Dockerfile --include='*.service' cmd internal packaging \
+  grep -rqF "$v" --include='*.go' --include='*.env' --include=Dockerfile --include='*.service' --include='*.sh' cmd internal packaging \
     || bad "the docs name $v, which no code or packaging file uses"
 done
 

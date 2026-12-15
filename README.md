@@ -95,7 +95,7 @@ confinement has not been tested (see [troubleshooting](docs/user/troubleshooting
 
 These are for people who change the code, not for people who run it:
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute (read the CLA section).
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute.
 - [docs/development.md](docs/development.md): building, testing, the Docker image,
   the release pipeline, the packages.
 - [docs/architecture.md](docs/architecture.md): the design and the decisions behind it.
@@ -103,12 +103,8 @@ These are for people who change the code, not for people who run it:
 
 ## License and contributions
 
-homelab-proxy-manager is free software under the [MIT License](LICENSE). Contributors
-agree to the [Contributor License Agreement](CLA.md), which adds a patent license and a
-promise that the contribution is theirs to give; the project commits to keeping the
-contributed version available under the MIT License or another OSI-approved license.
-You agree by ticking the checkbox in the pull request template (see `CLA.md`, "How to
-agree").
+homelab-proxy-manager is free software under the [MIT License](LICENSE). By contributing
+you agree that your contribution is released under the same license.
 
 Traefik is a separate program under its own license (MIT) and is not part of this
 project's source; the Docker image contains an unmodified Traefik binary.

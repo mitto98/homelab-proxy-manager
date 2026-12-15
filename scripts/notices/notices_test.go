@@ -294,6 +294,27 @@ copyright notice and this permission notice appear in all copies.
 	}
 }
 
+// modCache returns a module cache directory that is removed at the end of the
+// test. Go writes the cache read-only, which t.TempDir cannot remove unless the
+// test runs as root (it failed on the GitHub runner), so make it writable first.
+func modCache(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "notices-modcache-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				os.Chmod(p, 0o755)
+			}
+			return nil
+		})
+		os.RemoveAll(dir)
+	})
+	return dir
+}
+
 // buildProxy writes a file:// Go module proxy holding example.com/dep v1.0.0 with
 // the given files, so `go list` runs against a real, fake module.
 func buildProxy(t *testing.T, files map[string]string) string {
@@ -339,7 +360,7 @@ func TestGoListEndToEnd(t *testing.T) {
 			write(t, filepath.Join(app, "go.mod"), "module example.com/app\n\ngo 1.21\n\nrequire example.com/dep v1.0.0\n")
 			write(t, filepath.Join(app, "main.go"), "package main\n\nimport \"example.com/dep\"\n\nfunc main() { dep.F() }\n")
 			env := []string{"GOPROXY=file://" + proxy, "GOFLAGS=-mod=mod", "GONOSUMDB=*", "GONOSUMCHECK=1", "GOSUMDB=off",
-				"GOMODCACHE=" + t.TempDir(), "GOTOOLCHAIN=local"}
+				"GOMODCACHE=" + modCache(t), "GOTOOLCHAIN=local"}
 			mods, main, _, err := goModules(app, ".", env, false)
 			if err != nil {
 				t.Fatal(err)

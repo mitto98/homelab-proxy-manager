@@ -7,10 +7,12 @@
 # ports 80 and 443.
 services:
   homelab-proxy-manager:
-    # Published by the release pipeline (slice 7.2); until then build it from a
-    # checkout of the repository: replace `image:` with
+    # Use an exact tag and change it when you upgrade. `latest` exists only once a
+    # stable release (no -rc suffix) has been published; until then use the newest
+    # release candidate. To build it yourself from a checkout of the repository,
+    # replace `image:` with
     #   build: { context: .., dockerfile: packaging/Dockerfile }
-    image: ghcr.io/mitto98/homelab-proxy-manager:latest
+    image: ghcr.io/mitto98/homelab-proxy-manager:0.0.1-rc.2
     restart: unless-stopped
     ports:
       - "80:80" # HTTP: Traefik, the proxied sites

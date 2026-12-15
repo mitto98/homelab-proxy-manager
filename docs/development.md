@@ -771,8 +771,16 @@ throwaway key (keyless needs Sigstore services); it skips without cosign, and
 `HPM_REQUIRE_COSIGN=1` makes a missing cosign a failure. To try the `signs:` block
 locally, put a `cosign` wrapper that adds `--key`, `--use-signing-config=false` and
 `--tlog-upload=false` first on `PATH` and run
-`goreleaser release --snapshot --clean --skip=publish`. Keyless signing end to end
-has not run anywhere: the first tag is its first proof.
+`goreleaser release --snapshot --clean --skip=publish`. Keyless signing ran for the
+first time with the tag `v0.0.1-rc.2` (both jobs green); checking the signatures with
+cosign is still a manual step (the Sigstore services are not reachable from the
+authoring sandbox).
+
+Before you tag a release, update the version in the places that name the newest one:
+the `image:` tag in `packaging/docker-compose.example.yml` and in the compose excerpt of
+`docs/user/install-docker.md`, and the status paragraph of `README.md`. The example is
+read from the tag (`.../vX.Y.Z/packaging/docker-compose.example.yml`), so it has to
+name that release before the tag is created.
 
 ## Linux packages (slice 7.3)
 

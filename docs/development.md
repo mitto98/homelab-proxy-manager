@@ -709,23 +709,21 @@ tarball; the restart permission grant with the real `s6-supervise`/`s6-svc`; the
 web and Go stages' commands with the Dockerfile's exact COPY set for amd64 and
 arm64; `flow.sh` against a Panel and a real Traefik; `smoke.sh`'s control flow
 against a fake `docker`; every pinned digest and sha256 against the registry and
-the release. The CI job in `pending-workflows/2.8.jobs.yml` is what builds and
-tests the real image.
+the release. The job `docker` in `.github/workflows/ci.yml` is what builds and
+tests the real image (it has run on GitHub on every push since the first release).
 
 ## The release pipeline (slice 7.2)
 
-A `vX.Y.Z` tag (or `vX.Y.Z-rc.1`, any suffix) builds a release. **None of the
-workflow files below has run on GitHub yet**: they sit in `pending-workflows/`
-until the maintainer moves them to `.github/workflows/` (`release.yml` as it is;
-the job in `7.2.jobs.yml` into `ci.yml`). The first tag is therefore also the
-first run of `packaging/Dockerfile` on GitHub; try a throwaway prerelease tag
-such as `v0.0.1-rc.1` first (it moves no floating image tag).
+A `vX.Y.Z` tag (or `vX.Y.Z-rc.1`, any suffix) builds a release. Both workflow files
+below are in `.github/workflows/` and have run: `release.yml` on the tags
+`v0.0.1-rc.1` and `v0.0.1-rc.2`, `ci.yml` on every push. Try a throwaway prerelease
+tag first for a change to the pipeline (it moves no floating image tag).
 
 | Path | What it is |
 |---|---|
 | `.goreleaser.yaml` | Binaries, archives, `checksums.txt`, prerelease handling |
-| `pending-workflows/release.yml` | The tag workflow: job `release` (GoReleaser) and job `docker` (buildx, push to GHCR) |
-| `pending-workflows/7.2.jobs.yml` | Job `release-snapshot` for `ci.yml`: the same build on every pull request, nothing published |
+| `.github/workflows/release.yml` | The tag workflow: job `release` (GoReleaser) and job `docker` (buildx, push to GHCR) |
+| `.github/workflows/ci.yml` | Job `release-snapshot`: the same build on every pull request, nothing published |
 | `scripts/release-tags.sh`, `release-tags_test.sh` | Which image tags a release tag gets, and its test |
 | `scripts/check-release-dist.sh` | Checks a snapshot's `dist/` (both archives, checksums, version stamped, clean work tree) |
 
@@ -794,7 +792,7 @@ in the same run as the archives. The design is in `docs/architecture.md` section
 | `packaging/linux/homelab-proxy-manager.env` | Installed as `/etc/homelab-proxy-manager/homelab-proxy-manager.env`, `config\|noreplace` |
 | `packaging/linux/scripts/` | `postinstall.sh`, `preremove.sh`, `postremove.sh` (deb and rpm argument conventions both) |
 | `packaging/linux/copyright`, `changelog`, `README.Traefik` | Documentation files (the changelog is gzipped by a `before` hook into the git-ignored `packaging/linux/changelog.gz`) |
-| `pending-workflows/7.3.jobs.yml` | Job `packages` for `ci.yml` (not run on GitHub yet): snapshot, `scripts/check-packages.sh`, non-blocking lintian and rpmlint |
+| `.github/workflows/ci.yml` | Job `packages`: snapshot, `scripts/check-packages.sh`, non-blocking lintian and rpmlint |
 | `scripts/check-packages.sh` | Unpacks every package in `dist/` and checks contents, modes, scripts and units |
 
 Try it: `goreleaser release --snapshot --clean --skip=publish,sign`, then
@@ -815,12 +813,10 @@ missing on the dev sandbox).
 
 `scripts/check-packages.sh` (slice 7.3) only unpacks the packages. This slice installs
 them, with systemd as PID 1, in a container of every supported distribution on both
-architectures. **The matrix has never run on GitHub**: the authoring sandbox has neither
-a Docker daemon nor systemd. The jobs are `package-fixtures` and `package-install` in
-`pending-workflows/7.4.jobs.yml` (for `ci.yml`), plus `verify-release-assets` in
-`pending-workflows/7.4.release-jobs.yml` (for `release.yml`). Expect the first run to
-need fixes, and read each leg's job summary: it lists the facts the test records
-(`FINDING` lines).
+architectures. The authoring sandbox has neither a Docker daemon nor systemd, so the
+matrix runs only on GitHub. The jobs are `package-fixtures` and `package-install` in
+`.github/workflows/ci.yml`, plus `verify-release-assets` in `.github/workflows/release.yml`.
+Read each leg's job summary: it lists the facts the test records (`FINDING` lines).
 
 | Path | What it is |
 |---|---|
@@ -967,8 +963,8 @@ image, which are built in places with no Node, no Go proxy or no repository hist
 reviewer sees a license change in the diff. The price is that they can go stale, so
 `scripts/check-notices.sh` (run `scripts/check-notices_test.sh` to see it fail on a stale,
 edited and missing file) fails when `go run ./scripts/notices` would write something
-different, like `scripts/generate.sh` plus `git diff` does for generated code. The job to add
-to CI is in `pending-workflows/notices.jobs.yml` (it has not run on GitHub). The archives and
+different, like `scripts/generate.sh` plus `git diff` does for generated code. The CI job is
+`notices` in `.github/workflows/ci.yml`. The archives and
 packages are checked by `scripts/check-release-dist.sh` and `scripts/check-packages.sh`
 (the files must be there and equal the committed ones); the image by the existing `docker`
 job, which builds it on every push (its `COPY` fails if a file is missing).

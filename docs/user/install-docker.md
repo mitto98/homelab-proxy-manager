@@ -116,6 +116,15 @@ docker compose down                          # removes the container, keeps the 
 `docker compose down -v` also deletes the volume, that is, **all your data and the
 secret key**. Take a [backup](backup-restore.md) first.
 
+## Licenses
+
+The licenses of everything in the image are in `/usr/share/licenses/homelab-proxy-manager/`
+inside the container: `LICENSE` (this project), `THIRD-PARTY-NOTICES` (the Panel's
+dependencies) and `THIRD-PARTY-NOTICES.docker` (Traefik, s6-overlay and the Alpine base).
+Read them with
+`docker run --rm --entrypoint cat ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z /usr/share/licenses/homelab-proxy-manager/THIRD-PARTY-NOTICES.docker`.
+The license of each Alpine package is in the container's `/lib/apk/db/installed`.
+
 ## Next
 
 - [First run and where things live](getting-started.md)

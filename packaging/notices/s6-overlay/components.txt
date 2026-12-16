@@ -1,0 +1,19 @@
+# The programs inside the s6-overlay tarballs pinned in packaging/Dockerfile
+# (S6_OVERLAY_VERSION), and the license text of each, copied verbatim from the
+# project's repository at the tag below. One line per component:
+#   name version license file
+# The versions are those of /package/admin/* in s6-overlay-noarch.tar.xz and
+# s6-overlay-x86_64.tar.xz, and of conf/versions in the s6-overlay repository at
+# the s6-overlay tag (skalibs is linked statically into the programs).
+# When S6_OVERLAY_VERSION changes, unpack the tarballs, update this list and the
+# files (docs/development.md, "Third-party notices"). scripts/notices fails while
+# the s6-overlay version here differs from the Dockerfile's.
+s6-overlay 3.2.3.2 ISC s6-overlay.COPYING
+s6-overlay-helpers 0.1.2.2 ISC s6-overlay-helpers.COPYING
+s6 2.15.1.0 ISC s6.COPYING
+s6-rc 0.7.0.0 ISC s6-rc.COPYING
+s6-linux-init 1.2.0.2 ISC s6-linux-init.COPYING
+s6-linux-utils 2.6.4.1 ISC s6-linux-utils.COPYING
+s6-portable-utils 2.3.1.2 ISC s6-portable-utils.COPYING
+execline 2.9.9.2 ISC execline.COPYING
+skalibs 2.15.1.0 ISC skalibs.COPYING

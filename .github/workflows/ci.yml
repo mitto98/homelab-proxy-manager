@@ -498,8 +498,14 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # setup-go exports GOTOOLCHAIN=local, which only a step's own env overrides.
+      # Traefik's module needs a newer Go than go.mod, so let Go fetch it.
       - name: Check the notices (stale file, license allowlist)
+        env:
+          GOTOOLCHAIN: auto
         run: scripts/check-notices.sh
 
       - name: Check that the notices check catches a stale file
+        env:
+          GOTOOLCHAIN: auto
         run: scripts/check-notices_test.sh

@@ -709,8 +709,8 @@ tarball; the restart permission grant with the real `s6-supervise`/`s6-svc`; the
 web and Go stages' commands with the Dockerfile's exact COPY set for amd64 and
 arm64; `flow.sh` against a Panel and a real Traefik; `smoke.sh`'s control flow
 against a fake `docker`; every pinned digest and sha256 against the registry and
-the release. The job `docker` in `.github/workflows/ci.yml` is what builds and
-tests the real image (it has run on GitHub on every push since the first release).
+the release. The `docker` job in `.github/workflows/ci.yml` builds and
+tests the real image.
 
 ## The release pipeline (slice 7.2)
 
@@ -723,7 +723,7 @@ tag first for a change to the pipeline (it moves no floating image tag).
 |---|---|
 | `.goreleaser.yaml` | Binaries, archives, `checksums.txt`, prerelease handling |
 | `.github/workflows/release.yml` | The tag workflow: job `release` (GoReleaser) and job `docker` (buildx, push to GHCR) |
-| `.github/workflows/ci.yml` | Job `release-snapshot`: the same build on every pull request, nothing published |
+| `.github/workflows/ci.yml`, job `release-snapshot` | The same build on every pull request, nothing published; it also runs the package checks below |
 | `scripts/release-tags.sh`, `release-tags_test.sh` | Which image tags a release tag gets, and its test |
 | `scripts/check-release-dist.sh` | Checks a snapshot's `dist/` (both archives, checksums, version stamped, clean work tree) |
 
@@ -792,7 +792,7 @@ in the same run as the archives. The design is in `docs/architecture.md` section
 | `packaging/linux/homelab-proxy-manager.env` | Installed as `/etc/homelab-proxy-manager/homelab-proxy-manager.env`, `config\|noreplace` |
 | `packaging/linux/scripts/` | `postinstall.sh`, `preremove.sh`, `postremove.sh` (deb and rpm argument conventions both) |
 | `packaging/linux/copyright`, `changelog`, `README.Traefik` | Documentation files (the changelog is gzipped by a `before` hook into the git-ignored `packaging/linux/changelog.gz`) |
-| `.github/workflows/ci.yml` | Job `packages`: snapshot, `scripts/check-packages.sh`, non-blocking lintian and rpmlint |
+| `.github/workflows/ci.yml`, job `release-snapshot` | After the snapshot: `scripts/check-packages.sh`, non-blocking lintian and rpmlint |
 | `scripts/check-packages.sh` | Unpacks every package in `dist/` and checks contents, modes, scripts and units |
 
 Try it: `goreleaser release --snapshot --clean --skip=publish,sign`, then
@@ -815,8 +815,9 @@ missing on the dev sandbox).
 them, with systemd as PID 1, in a container of every supported distribution on both
 architectures. The authoring sandbox has neither a Docker daemon nor systemd, so the
 matrix runs only on GitHub. The jobs are `package-fixtures` and `package-install` in
-`.github/workflows/ci.yml`, plus `verify-release-assets` in `.github/workflows/release.yml`.
-Read each leg's job summary: it lists the facts the test records (`FINDING` lines).
+`.github/workflows/ci.yml` (pushes to `main` only), plus `verify-release-assets` in
+`.github/workflows/release.yml`. Read each leg's job summary: it lists the facts the
+test records (`FINDING` lines).
 
 | Path | What it is |
 |---|---|
@@ -1007,9 +1008,7 @@ the default paths and the three settings (`packaging/linux/`), the `HPM_*` varia
 `cmd/homelab-proxy-manager/cli.go`) and the rpm and dpkg flags (the install test). It does
 not run the commands; the package matrix (7.4) and the image smoke test (2.8) do that for
 the install paths. `scripts/check-docs_test.sh` breaks a copy of the docs in eleven ways and
-requires the check to notice each. **No CI job runs either script yet**: slice 7.6 did not touch the
-workflow files. The job to add to `ci.yml` is two steps after the checkout,
-`scripts/check-docs.sh` and `scripts/check-docs_test.sh`, on `ubuntu-24.04` (bash,
-python3 and git are preinstalled there).
+requires the check to notice each. The `docs` job in `.github/workflows/ci.yml` runs both
+scripts on every push to `main` and pull request.
 When you change a documented value (a path, a port, a flag, the pinned Traefik), run
 `scripts/check-docs.sh` and update the docs in the same change.

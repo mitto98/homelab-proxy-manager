@@ -6,9 +6,9 @@
 #
 # For every vX.Y.Z or vX.Y.Z-suffix tag:
 #   release  GoReleaser builds the linux amd64 + arm64 binaries, tar.gz archives and
-#            checksums.txt, signs checksums.txt with cosign keyless (slice 7.5,
-#            checksums.txt.sigstore.json) and publishes them as a GitHub Release
-#            (prerelease for tags with a suffix).
+#            checksums.txt, signs checksums.txt with cosign keyless
+#            (checksums.txt.sigstore.json) and publishes them as a GitHub
+#            Release (prerelease for tags with a suffix).
 #   docker   builds packaging/Dockerfile for amd64 + arm64 with docker buildx
 #            (the same steps as the `docker` job in ci.yml), smoke-tests the amd64
 #            image, then pushes it to GHCR. Tags: X.Y.Z always; X.Y and latest
@@ -16,7 +16,8 @@
 #            digest is then signed with cosign keyless.
 # The two jobs do not depend on each other, so either can be re-run alone.
 #
-# The snapshot build that runs on pull requests is the `release-snapshot` job in ci.yml.
+# The snapshot build that runs on pull requests is the `release-snapshot` job of
+# .github/workflows/ci.yml.
 name: release
 
 on:

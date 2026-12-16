@@ -332,13 +332,20 @@ func traefikComponents(version string) ([]*component, *component, []string, erro
 	}
 	defer os.RemoveAll(tmp)
 
-	env := []string{"GOFLAGS=-mod=mod", "GOWORK=off"}
+	// Traefik asks for a newer Go than this module does, so the go command must be
+	// allowed to fetch that toolchain: GOTOOLCHAIN=auto overrides the GOTOOLCHAIN=local
+	// that actions/setup-go sets in CI (the last value in cmd.Env wins).
+	env := []string{"GOFLAGS=-mod=mod", "GOWORK=off", "GOTOOLCHAIN=auto"}
 	cmd := exec.Command("go", "mod", "download", "-json", "github.com/traefik/traefik/v3@"+version)
 	cmd.Dir = tmp
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("go mod download traefik %s: %v", version, err)
+		var stderr string
+		if ee, ok := err.(*exec.ExitError); ok {
+			stderr = tail(string(ee.Stderr))
+		}
+		return nil, nil, nil, fmt.Errorf("go mod download traefik %s: %v\n%s", version, err, stderr)
 	}
 	var dl struct{ Dir string }
 	if err := json.Unmarshal(out, &dl); err != nil || dl.Dir == "" {

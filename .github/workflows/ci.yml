@@ -1,5 +1,6 @@
 # Continuous integration: Go, generated code, frontend, Docker image, Pebble ACME,
-# release snapshot with Linux packages, package install matrix, and docs checks.
+# release snapshot with Linux packages, package install matrix, docs and
+# third-party notices checks.
 # Pull requests run everything except the slow, push-only jobs (see `if:` below).
 #
 # Making a job a *required* check is a repository setting (Settings > Branches or
@@ -232,9 +233,9 @@ jobs:
 
   # Runs the real-ACME tests (internal/api/acme_pebble_test.go): a Traefik on the
   # Panel's generated config gets a certificate from Pebble over HTTP-01 and over
-  # TLS-ALPN-01. Pebble and pebble-challtestsrv run as plain loopback processes (no
-  # Docker, no root, no /etc/hosts edit); their release tarballs are checked against
-  # sha256 values pinned in internal/traefiktest/pebble_pin.go.
+  # TLS-ALPN-01 (and DNS-01 for wildcards). Pebble and pebble-challtestsrv run as plain
+  # loopback processes (no Docker, no root, no /etc/hosts edit); their release tarballs
+  # are checked against sha256 values pinned in internal/traefiktest/pebble_pin.go.
   #
   # The `go` job skips these tests (`-skip 'TestPebble'`); they run only here.
   pebble:
@@ -457,7 +458,7 @@ jobs:
   # Keeps the user documentation honest: scripts/check-docs.sh checks that links and
   # anchors resolve and that the Traefik version, hashes, image name, ports, paths and
   # environment variables in the docs match the code and the packaging;
-  # scripts/check-docs_test.sh breaks a copy of the docs eight ways and checks that each
+  # scripts/check-docs_test.sh breaks a copy of the docs eleven ways and checks that each
   # break is caught.
   docs:
     name: docs match the code
@@ -471,3 +472,34 @@ jobs:
 
       - name: Check that the docs check catches broken docs
         run: bash scripts/check-docs_test.sh
+
+  # THIRD-PARTY-NOTICES and packaging/THIRD-PARTY-NOTICES.docker are generated and
+  # committed. This job fails when either is stale (a dependency, the Traefik or
+  # s6-overlay pin, or the web bundle changed) or when a component has a license that
+  # is not in the allowlist (scripts/notices/license.go). It needs the Go module proxy
+  # (Traefik's module is downloaded: the Go toolchain Traefik asks for is fetched too)
+  # and the npm registry. scripts/check-notices_test.sh breaks copies of the file three
+  # ways and requires each break to be caught. The Go tests of scripts/notices (allowlist,
+  # a fake module with LICENSE and NOTICE) already run in the `go` job.
+  notices:
+    name: third-party notices are up to date
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Check the notices (stale file, license allowlist)
+        run: scripts/check-notices.sh
+
+      - name: Check that the notices check catches a stale file
+        run: scripts/check-notices_test.sh

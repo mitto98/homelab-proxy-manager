@@ -1,8 +1,8 @@
+# Releases. Triggered by a tag. Try a throwaway prerelease tag such as v0.0.2-rc.1 first
+# for a change to this file (a prerelease moves no floating image tag).
+#
 # sigstore/cosign-installer is pinned to the commit of its v4.1.3 tag (a lightweight
 # tag, so the tag object is the commit: resolved with `git ls-remote --tags`).
-#
-# Try changes with a throwaway tag such as v0.0.1-rc.1 (a prerelease: it moves no
-# floating image tag) before cutting a real release.
 #
 # For every vX.Y.Z or vX.Y.Z-suffix tag:
 #   release  GoReleaser builds the linux amd64 + arm64 binaries, tar.gz archives and
@@ -171,13 +171,10 @@ jobs:
           case "$DIGEST" in sha256:*) ;; *) echo "no image digest to sign: '$DIGEST'" >&2; exit 1 ;; esac
           cosign sign "${IMAGE}@${DIGEST}" --yes
 
-  # Checks that the published asset names match checksums.txt. What it settles:
-  # prerelease packages are named with "~"
-  # (homelab-proxy-manager-0.9.0~rc.1-1.x86_64.rpm) and GoReleaser writes that name into
-  # checksums.txt. Does GitHub keep "~" in the asset name? If not, `sha256sum --check`
-  # in docs/verifying-releases.md would silently skip those files. The first prerelease
-  # tag (v0.x.y-rc.1) answers it: this job fails then, and its message says which asset
-  # names changed. A release without a suffix has no "~" and passes trivially.
+  # GitHub stores a "~" in an asset name as ".", which made `sha256sum --check
+  # --ignore-missing` skip prerelease packages silently (found with v0.0.1-rc.1). The
+  # package file names are written with "." now; this job fails if any name in
+  # checksums.txt is not an asset of the release with exactly that name.
   verify-release-assets:
     name: published asset names match checksums.txt
     needs: release

@@ -5,11 +5,12 @@ You describe your sites in a browser; the Panel writes the Traefik configuration
 keeps it up to date. Traefik does the routing, SQLite stores the state, and the whole
 thing is one small Go binary with the web interface built in.
 
-> **Status: no release has been published yet.** The first release tag has not been
-> created, so there is no published Docker image tag and no release page to download
-> packages from. This documentation describes installing a released version. Where a
-> value does not exist yet, it is written as a placeholder and the text says so:
-> `X.Y.Z` stands for the version of the release you install.
+> **Status: release candidate.** The newest published version is
+> [`0.0.1-rc.2`](https://github.com/mitto98/homelab-proxy-manager/releases/tag/v0.0.1-rc.2),
+> a GitHub prerelease. There is no stable release yet, so the Docker tag `latest` does
+> not exist: use an exact tag such as `0.0.1-rc.2`. In the guides, `X.Y.Z` stands for
+> the version you install (for now `0.0.1-rc.2`, and `v0.0.1-rc.2` where the guide
+> says `vX.Y.Z`).
 
 ## What it does
 
@@ -94,7 +95,7 @@ confinement has not been tested (see [troubleshooting](docs/user/troubleshooting
 
 These are for people who change the code, not for people who run it:
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute (read the CLA section).
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute.
 - [docs/development.md](docs/development.md): building, testing, the Docker image,
   the release pipeline, the packages.
 - [docs/architecture.md](docs/architecture.md): the design and the decisions behind it.
@@ -102,13 +103,14 @@ These are for people who change the code, not for people who run it:
 
 ## License and contributions
 
-homelab-proxy-manager is free software under the
-[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). Contributors agree to the
-[Contributor License Agreement](CLA.md), which lets the project owner keep distributing
-the code under the AGPL and, if ever needed, under other licenses; the project commits
-to keeping the contributed version available under the AGPL-3.0 or a later free
-license. You agree by ticking the checkbox in the pull request template (see
-`CLA.md`, "How to agree").
+homelab-proxy-manager is free software under the [MIT License](LICENSE). By contributing
+you agree that your contribution is released under the same license.
 
 Traefik is a separate program under its own license (MIT) and is not part of this
 project's source; the Docker image contains an unmodified Traefik binary.
+
+The program contains third-party software (Go modules and the web interface's JavaScript
+packages), and the Docker image more (Traefik, s6-overlay, Alpine Linux). Their licenses
+are in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) and, for the image,
+[packaging/THIRD-PARTY-NOTICES.docker](packaging/THIRD-PARTY-NOTICES.docker); every
+release archive, package and image carries them next to `LICENSE`.

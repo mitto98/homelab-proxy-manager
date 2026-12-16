@@ -14,6 +14,25 @@ arm64.
 > the package its version is `X.Y.Z~rc.1`, which sorts before `X.Y.Z`. Copy the exact
 > name from the release page.
 
+## The quick way: the install script
+
+[`packaging/linux/install.sh`](https://github.com/mitto98/homelab-proxy-manager/blob/main/packaging/linux/install.sh)
+does sections 1 to 4 in one run, as root, on a Debian, Ubuntu, Fedora, AlmaLinux or
+Rocky Linux host or container (for example a Proxmox LXC container) with systemd. It
+downloads the package and `checksums.txt` for a release, checks the package against
+the list (and the signature too, if cosign is installed), installs it, installs the
+Traefik that the project tests after checking its pinned sha256, and starts the
+services. Read it first; it is short.
+
+```sh
+curl -fLO https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/vX.Y.Z/packaging/linux/install.sh
+sh install.sh                      # HPM_VERSION=X.Y.Z sh install.sh  for another release
+HPM_DRY_RUN=1 sh install.sh        # downloads and checks everything, installs nothing
+```
+
+`HPM_VERSION` defaults to the release the script was published with. The script does not
+open ports and does not touch your data. The sections below are the same steps by hand.
+
 ## 1. Download and verify
 
 Pick your architecture: `amd64` or `arm64` (Debian names), which are `x86_64` and
@@ -193,6 +212,14 @@ user. On rpm systems a settings file you edited is renamed to
 afterwards: `sudo rm -rf /var/lib/homelab-proxy-manager` and `sudo userdel homelab-proxy-manager`.
 Reinstalling later starts on the kept data. Traefik at `/usr/local/bin/traefik` is not
 part of the package and stays.
+
+## Licenses
+
+`/usr/share/doc/homelab-proxy-manager/LICENSE` is the license of the Panel and
+`/usr/share/doc/homelab-proxy-manager/THIRD-PARTY-NOTICES` lists the third-party software
+inside the binary with its license texts. The same two files are in the `.tar.gz`
+archives. Traefik is not part of the package; it comes from Traefik under Traefik's own
+license (MIT).
 
 ## Next
 

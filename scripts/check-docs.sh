@@ -92,7 +92,9 @@ for arch in amd64 arm64; do
   want=$(sed -n "s/^[[:space:]]*\"$arch\": \"\\([0-9a-f]*\\)\",/\\1/p" "$pin")
   [ -n "$want" ] || bad "cannot read the $arch hash from $pin"
   must "Traefik $arch sha256" "$pk" "| \`traefik_v${tv}_linux_$arch.tar.gz\` | \`$want\` |"
+  must "Traefik $arch sha256 in the install script" packaging/linux/install.sh "PINNED_SHA256_$(printf '%s' "$arch" | tr a-z A-Z)=$want"
 done
+must "Traefik version in the install script" packaging/linux/install.sh "PINNED_TRAEFIK_VERSION=$tv"
 
 image=ghcr.io/mitto98/homelab-proxy-manager
 must "image name" packaging/docker-compose.example.yml "image: $image:"
@@ -131,7 +133,7 @@ must "API port" docs/user/getting-started.md "127.0.0.1:8899"
 # Every HPM_ and TRAEFIK_BIN variable named in the user docs exists somewhere real.
 # (Test-only variables never appear in user docs.)
 for v in $(grep -ohE '\bHPM_[A-Z0-9_]+' $user_docs | sort -u); do
-  grep -rqF "$v" --include='*.go' --include='*.env' --include=Dockerfile --include='*.service' cmd internal packaging \
+  grep -rqF "$v" --include='*.go' --include='*.env' --include=Dockerfile --include='*.service' --include='*.sh' cmd internal packaging \
     || bad "the docs name $v, which no code or packaging file uses"
 done
 
@@ -160,10 +162,33 @@ must "rpm name in the guide" "$pk" "homelab-proxy-manager-X.Y.Z-1.x86_64.rpm"
 must "file names without ~" .goreleaser.yaml 'replace .ConventionalFileName "~" "."'
 must "prerelease file names in the guide" "$pk" "homelab-proxy-manager_X.Y.Z.rc.1-1_amd64.deb"
 
+# The third-party notices: the files and paths the docs name are the ones the code
+# uses (scripts/notices, .goreleaser.yaml, the Dockerfile, the check scripts).
+for f in THIRD-PARTY-NOTICES packaging/THIRD-PARTY-NOTICES.docker packaging/notices/s6-overlay/components.txt scripts/notices/main.go scripts/check-notices.sh scripts/check-notices_test.sh; do
+  [ -f "$f" ] || bad "notices: $f does not exist"
+done
+must "notices in the README" README.md "[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)"
+must "image notices in the README" README.md "[packaging/THIRD-PARTY-NOTICES.docker](packaging/THIRD-PARTY-NOTICES.docker)"
+must "notices in the archives" .goreleaser.yaml "      - THIRD-PARTY-NOTICES"
+must "notices in the packages" .goreleaser.yaml "dst: /usr/share/doc/homelab-proxy-manager/THIRD-PARTY-NOTICES"
+must "notices in the image" packaging/Dockerfile "COPY LICENSE THIRD-PARTY-NOTICES packaging/THIRD-PARTY-NOTICES.docker /usr/share/licenses/homelab-proxy-manager/"
+must "notices path in the Docker guide" docs/user/install-docker.md "/usr/share/licenses/homelab-proxy-manager/"
+must "notices file in the Docker guide" docs/user/install-docker.md "THIRD-PARTY-NOTICES.docker"
+must "notices path in the package guide" "$pk" "/usr/share/doc/homelab-proxy-manager/THIRD-PARTY-NOTICES"
+must "generator in the developer guide" docs/development.md "go run ./scripts/notices"
+must "s6 manifest in the developer guide" docs/development.md "packaging/notices/s6-overlay/components.txt"
+must "check script in the developer guide" docs/development.md "scripts/check-notices.sh"
+must "generator output file" scripts/notices/main.go 'panelFile  = "THIRD-PARTY-NOTICES"'
+must "generator output file" scripts/notices/main.go 'dockerFile = "packaging/THIRD-PARTY-NOTICES.docker"'
+# The s6-overlay version the notices list is the one the Dockerfile pins.
+s6=$(sed -n 's/^ARG S6_OVERLAY_VERSION=\(.*\)/\1/p' packaging/Dockerfile)
+must "s6-overlay version in the notices manifest" packaging/notices/s6-overlay/components.txt "s6-overlay $s6 ISC"
+must "s6-overlay version in the notices" packaging/THIRD-PARTY-NOTICES.docker "s6-overlay $s6"
+must "Traefik version in the image notices" packaging/THIRD-PARTY-NOTICES.docker "Traefik (github.com/traefik/traefik/v3) v$tv"
+
 # The license statement in the README matches the files.
-must "license" README.md "AGPL-3.0"
-must "license" README.md "CLA.md"
-head -n 3 LICENSE | grep -qi "GNU AFFERO GENERAL PUBLIC LICENSE" || bad "LICENSE is not the AGPL"
+must "license" README.md "MIT License"
+head -n 1 LICENSE | grep -qx "MIT License" || bad "LICENSE is not the MIT License"
 
 [ "$fail" = 0 ] && echo "check-docs: ok"
 exit "$fail"

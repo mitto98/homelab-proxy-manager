@@ -9,7 +9,7 @@ package api
 // (traefiktest.TXTRelay), and Pebble resolves them through challtestsrv too.
 //
 // Edits to the generated traefik.yml (all of them test-server plumbing):
-//   - caServer and caCertificates (as in acme_pebble_test.go);
+//   - caServer, caCertificates and the log on stdout (as in acme_pebble_test.go);
 //   - dnsChallenge.resolvers: challtestsrv's DNS port, so Traefik's own
 //     propagation check queries the mock;
 //   - dnsChallenge.propagation.disableANSChecks: challtestsrv answers SOA

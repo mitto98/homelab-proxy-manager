@@ -46,13 +46,22 @@ func routerJSON(t *testing.T, tr *traefiktest.Traefik, name string) apiRouter {
 	return r
 }
 
-// offlineCA gives every resolver a CA that nothing listens on.
+// logToStdout drops the generated log.filePath so a test's Traefik logs to
+// stdout, where tr.Output() (failure messages, log assertions) can read it.
+func logToStdout(doc map[string]any) {
+	if l, ok := doc["log"].(map[string]any); ok {
+		delete(l, "filePath")
+	}
+}
+
+// offlineCA gives every resolver a CA that nothing listens on, and logs to stdout.
 func offlineCA(t *testing.T, static []byte) string {
 	t.Helper()
 	var doc map[string]any
 	if err := yaml.Unmarshal(static, &doc); err != nil {
 		t.Fatal(err)
 	}
+	logToStdout(doc)
 	for _, r := range doc["certificatesResolvers"].(map[string]any) {
 		r.(map[string]any)["acme"].(map[string]any)["caServer"] = "https://127.0.0.1:1/directory"
 	}

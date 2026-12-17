@@ -8,7 +8,8 @@ package api
 // The only edit made to the generated traefik.yml is what a test server needs:
 // every resolver's caServer points at Pebble and caCertificates trusts Pebble's
 // ACME endpoint certificate (native keys of Traefik 3.7.19; the LEGO_CA_*
-// variables are not used). Everything else, including the entry point ports
+// variables are not used), and log.filePath is dropped so Traefik logs to
+// stdout for the failure messages. Everything else, including the entry point ports
 // (Pebble dials <domain>:<httpPort> and <domain>:<tlsPort>, not 80 and 443), is
 // what the Panel rendered from its settings.
 //
@@ -167,7 +168,8 @@ func issueThroughPanel(t *testing.T, challenge, domain string) *traefiktest.Pebb
 }
 
 // pointAtPebble applies the one edit a test server needs to the generated
-// traefik.yml: caServer and caCertificates on every resolver.
+// traefik.yml: caServer and caCertificates on every resolver, and the log on
+// stdout so tr.Output() has it.
 func pointAtPebble(t *testing.T, static []byte, p *traefiktest.Pebble) string {
 	t.Helper()
 	var doc map[string]any
@@ -178,6 +180,7 @@ func pointAtPebble(t *testing.T, static []byte, p *traefiktest.Pebble) string {
 	if len(resolvers) == 0 {
 		t.Fatalf("the generated traefik.yml has no certificatesResolvers:\n%s", static)
 	}
+	logToStdout(doc)
 	for _, r := range resolvers {
 		acme := r.(map[string]any)["acme"].(map[string]any)
 		acme["caServer"] = p.ACMEURL

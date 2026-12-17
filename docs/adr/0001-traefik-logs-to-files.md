@@ -2,7 +2,7 @@
 
 Traefik's own log and its access log go to `logs/traefik.log` and `logs/access.log` under the data directory (`log.filePath` and `accessLog.filePath` in the generated `traefik.yml`), and the Panel reads those files for its Logs page (`GET /api/logs/{source}`, polled with a byte offset). We chose files because they are the one mechanism that works the same on both installs: under systemd Traefik's stdout goes to journald, which the unprivileged Panel user cannot read without extra group membership, and in the Docker image it goes straight to the container's stdout, which no process inside the container can read back. Traefik and the Panel run as the same user on both, so a file under the data directory needs no new permissions, and a byte offset makes "the tail, then what is new" a stateless poll that fits the REST API (no SSE or websocket plumbing).
 
-The level (`ERROR` by default, or `WARN`, `INFO`, `DEBUG`) and the access log switch are settings (`GET/PUT /api/settings/logs`, admin only to change). Both are static config, so a change rewrites `traefik.yml` and goes through the existing restart path. Reading the logs is admin only: the access log holds client addresses and full request paths, and a `DEBUG` log can hold configuration details.
+The level (`ERROR` by default, or `WARN`, `INFO`, `DEBUG`) and the access log switch are settings (`GET/PUT /api/settings/logs`, in their own sections of the Settings page; viewers read them, admins change them). Both are static config, so a change rewrites `traefik.yml` and goes through the existing restart path. Reading the logs is admin only: the access log holds client addresses and full request paths, and a `DEBUG` log can hold configuration details.
 
 ## Size
 

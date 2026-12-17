@@ -5,8 +5,10 @@ const signedIn = (user: typeof admin | typeof viewer = admin) => ({
   'GET /api/status': () => json(200, { setupRequired: false, version: 'test' }),
   'GET /api/auth/me': () => json(200, user),
 })
+// Every Settings page load also reads the log settings (SettingsPage.logs.test.ts).
 const providers = {
   'GET /api/dns-providers': () => json(200, { providers: ['cloudflare', 'namecheap', 'route53'] }),
+  'GET /api/settings/logs': () => json(200, { traefikLogLevel: 'ERROR', accessLog: false }),
 }
 const noDns = { provider: '', variables: [], credentialsUnreadable: false }
 

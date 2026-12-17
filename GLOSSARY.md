@@ -14,8 +14,8 @@
 
 **Access List** — A named set of rules (allowed users or IP ranges) that can be attached to a Proxy Host to restrict who may reach it.
 
-**Traefik Log** — Traefik's own log of what it does (configuration loaded, certificates requested, errors), at the configured log level. Shown on the Logs page.
+**Traefik Log** — Traefik's own log of what it does (configuration loaded, certificates requested, errors), at the log level set in Settings. Shown on the Logs page.
 
-**Access Log** — Traefik's one-line-per-request log of the traffic it routes. Off by default; turned on in the Logs page. Not the same as an audit log of Panel changes, which v1 does not have.
+**Access Log** — Traefik's one-line-per-request log of the traffic it routes. Off by default; turned on in Settings, read on the Logs page. Not the same as an audit log of Panel changes, which v1 does not have.
 
 **User** — A person who can sign in to the Panel. The first User is the administrator created at first run.

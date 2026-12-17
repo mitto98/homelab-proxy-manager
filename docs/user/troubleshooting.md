@@ -69,7 +69,7 @@ Where to look first:
 
 Traefik gives the Panel no reason; the host stays `warning` ("Certificate not issued
 yet") and the reason is in **Traefik's log**. Open the **Logs** page (set the log level
-to `INFO` or `DEBUG` for more detail), or read the file:
+to `INFO` or `DEBUG` under **Settings** for more detail), or read the file:
 
 ```sh
 docker compose exec homelab-proxy-manager grep -i acme /data/logs/traefik.log      # Docker

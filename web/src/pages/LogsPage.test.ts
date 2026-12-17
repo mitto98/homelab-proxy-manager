@@ -12,13 +12,6 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-function field(label: string): HTMLInputElement | HTMLSelectElement | HTMLButtonElement {
-  const l = [...document.body.querySelectorAll('label')].find(
-    (x) => x.textContent?.trim() === label,
-  )
-  if (!l) throw new Error(`no label ${label}`)
-  return document.getElementById(l.htmlFor) as HTMLInputElement
-}
 function button(text: string) {
   const el = [...document.body.querySelectorAll('button')].find(
     (b) => b.textContent?.trim() === text,
@@ -52,6 +45,8 @@ describe('Logs page', () => {
     })
     await mountApp('/logs')
     await settle()
+    // The settings live on the Settings page now.
+    expect(document.body.textContent).not.toContain('Log level')
     expect(document.body.textContent).toContain('second line')
 
     await vi.advanceTimersByTimeAsync(5000)
@@ -74,36 +69,7 @@ describe('Logs page', () => {
     button('Access log').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     button('Access log').click()
     await settle()
-    expect(document.body.textContent).toContain('The access log is off')
-  })
-
-  it('saves the log level and the access log switch', async () => {
-    let current: unknown = defaults
-    const { calls } = mockApi({
-      ...signedIn(),
-      'GET /api/settings/logs': () => json(200, current),
-      'PUT /api/settings/logs': (rec) => {
-        current = rec.body
-        return new Response(JSON.stringify(rec.body), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', 'X-Traefik-Restarted': 'true' },
-        })
-      },
-      'GET /api/logs/traefik': () => json(200, { lines: [], next: 0 }),
-    })
-    await mountApp('/logs')
-    await settle()
-
-    const level = field('Log level') as HTMLSelectElement
-    level.value = 'DEBUG'
-    level.dispatchEvent(new Event('change', { bubbles: true }))
-    ;(field('Write an access log') as HTMLButtonElement).click()
-    await settle()
-    button('Save').click()
-    await settle()
-
-    const put = calls.find((c) => c.method === 'PUT')
-    expect(put?.body).toEqual({ traefikLogLevel: 'DEBUG', accessLog: true })
-    expect(document.body.textContent).toContain('Traefik restarted')
+    expect(document.body.textContent).toContain('The access log is off. Turn it on in Settings.')
+    expect(document.body.querySelector('a[href="/settings"]:not(nav a)')).not.toBeNull()
   })
 })

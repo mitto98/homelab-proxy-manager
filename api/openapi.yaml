@@ -951,7 +951,7 @@ paths:
       operationId: getLogSettings
       summary: The Traefik log level and whether Traefik writes an access log
       security: [{ session: [] }]
-      x-role: admin
+      x-role: viewer
       responses:
         "200":
           description: The log settings

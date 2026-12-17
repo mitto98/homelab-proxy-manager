@@ -371,6 +371,27 @@ Traefik supports one DNS challenge provider per instance, so the provider and it
 - **Issued certificates (slice 3.4).** `traefik.ReadIssuedCertificates` (`internal/traefik/acme.go`) is the only code that knows the shape of `acme.json`: `{"<resolver>": {"Certificates": [{"domain": {"main", "sans"}, "certificate": <base64 PEM bundle>}]}}`. It opens the file read-only, never decodes the key or the account, caps the read at 32 MiB, and takes `notAfter` from the first certificate of the bundle. `GET /certificates/issued` returns `{status, certificates}` and is never an error because of the file: `status` is `ok`, `missing` (no file) or `unreadable` (cannot be read or is not that JSON shape), and the latter two give an empty list. An empty file or `{}` is `ok` (Traefik creates the file empty). A certificate whose leaf cannot be decoded is still listed with `notAfter: null`, shown as "unknown". Each item has the file's `resolver` key and `resolverName`, the Panel's name for `resolver-<id>` (null if that resolver no longer exists). The list is ordered by expiry, soonest first, unknown last. The Certificates page has an Issued tab with a table of domains (main, then SANs), resolver and expiry; the badge turns amber at the same 30 days as custom certificates (`EXPIRY_WARNING_DAYS`) and red once expired, though Traefik renews these on its own, so amber there suggests a renewal is late or failing. The tab explains when the file is missing or unreadable instead of showing a bare empty list.
 - At startup the Panel checks the Traefik version in the background (up to 5 tries, 2 s apart, because Traefik starts alongside it) and logs a warning when it is outside the supported range. It never blocks startup, and nothing polls in the background: the UI polls the status routes.
 
+### 7.8 Traefik's logs
+
+Traefik writes its own log and, when the access log is on, one line per request to `logs/traefik.log` and `logs/access.log` in the data directory (7.4); the Panel never pipes Traefik's output. The Logs page reads the files through `GET /logs/{source}` (section 8): the first request returns the last 500 lines and the byte offset `next`, and every later one asks for what was written after it. A file shorter than the offset was rotated or capped and is read from the start (`internal/logtail`). Why files: `docs/adr/0001-traefik-logs-to-files.md`.
+
+```mermaid
+sequenceDiagram
+    participant UI as Logs page
+    participant Panel
+    participant Files as <data>/logs
+    participant Traefik
+    Traefik->>Files: append
+    UI->>Panel: GET /api/logs/traefik
+    Panel->>Files: last 500 lines
+    Panel-->>UI: {lines, next}
+    loop every 2 s
+        UI->>Panel: GET /api/logs/traefik?after=next
+        Panel-->>UI: new lines, next
+    end
+    Note over Panel,Files: every minute: access.log > 10 MiB → copy to access.log.1, truncate in place
+```
+
 ## 8. HTTP API and authentication
 
 All routes are under `/api` and defined in `api/openapi.yaml`.

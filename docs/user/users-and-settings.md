@@ -43,7 +43,7 @@ is set, never at sign-in. Sessions last 14 days.
 ![The Settings page](../images/settings.png)
 
 
-**Settings** holds one thing in version 1: the DNS provider whose API Traefik uses to
+The DNS provider is the first section of **Settings**: the provider whose API Traefik uses to
 prove domain ownership for wildcard certificates. It is described in
 [HTTPS](https.md#wildcards-and-the-dns-challenge). Only admins can change it; viewers
 see which provider and which variable names are set, never a value.
@@ -51,6 +51,21 @@ see which provider and which variable names are set, never a value.
 If it says "The saved credentials cannot be read (the secret key changed)", the
 `secret.key` of this installation is not the one that encrypted them: enter the values
 again, or put the right key back ([backup and restore](backup-restore.md)).
+
+## Settings: Traefik's log and the access log
+
+![The Traefik log and Access log sections of Settings](../images/settings-logs.png)
+
+Two more sections, each with its own **Save**:
+
+- **Traefik log**: how much Traefik records about itself (configuration, certificates,
+  errors). `ERROR` is the default; `WARN`, `INFO` and `DEBUG` add more, and `DEBUG` is
+  verbose.
+- **Access log**: on or off (off by default). When on, Traefik writes one line per
+  request it routes: client address, request, status, size and the router that served it.
+
+Saving either one restarts Traefik, which takes a second or two. Only admins can change
+them. The logs themselves are on the **Logs** page ([troubleshooting](troubleshooting.md#reading-traefiks-logs)).
 
 ## Where other settings are
 

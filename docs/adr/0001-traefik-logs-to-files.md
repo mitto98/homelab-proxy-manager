@@ -4,6 +4,8 @@ Traefik's own log and its access log go to `logs/traefik.log` and `logs/access.l
 
 The level (`ERROR` by default, or `WARN`, `INFO`, `DEBUG`) and the access log switch are settings (`GET/PUT /api/settings/logs`, in their own sections of the Settings page; viewers read them, admins change them). Both are static config, so a change rewrites `traefik.yml` and goes through the existing restart path. Reading the logs is admin only: the access log holds client addresses and full request paths, and a `DEBUG` log can hold configuration details.
 
+How the Logs page reads the files, as a sequence diagram: `docs/architecture.md` section 7.8.
+
 ## Size
 
 - `traefik.log` is rotated by Traefik itself: `maxSize: 10` (MB) and `maxBackups: 1`.

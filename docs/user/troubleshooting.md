@@ -9,6 +9,17 @@ Where to look first:
 | Status | `docker compose ps` (health check) | `systemctl status homelab-proxy-manager homelab-proxy-manager-traefik homelab-proxy-manager-traefik.path` |
 | Panel answers? | `curl http://<host>:81/api/status` | same; it prints `{"setupRequired":...,"version":"..."}` |
 
+## Reading Traefik's logs
+
+![The Logs page, Access log tab](../images/logs.png)
+
+The **Logs** page (admins only) shows Traefik's own log and the access log in two tabs,
+the last 500 lines first and then new lines as they arrive. Set the level and turn the
+access log on under **Settings** ([Traefik's log and the access log](users-and-settings.md#settings-traefiks-log-and-the-access-log)).
+The files are in the `logs` directory of the data directory; Traefik keeps its own log
+under 10 MB plus one compressed older file, and the Panel keeps `access.log` under
+10 MiB plus one `access.log.1`. They are not part of a backup.
+
 ## The Panel does not start
 
 | Message | Cause and fix |

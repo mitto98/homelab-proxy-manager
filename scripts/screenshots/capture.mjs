@@ -10,9 +10,10 @@
 // with Chromium. Nothing here touches the network and nothing is left behind except
 // the PNG files.
 //
-// The data is made up: domains are under example.org, the passwords are not real.
+// The data is made up: domains are under example.org, the passwords are not real, and
+// the fake Traefik writes no logs, so sample log lines stand in for Traefik's.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
@@ -269,6 +270,55 @@ try {
   await page.getByRole('heading', { name: 'Settings' }).first().waitFor()
   await page.waitForTimeout(600)
   await shot('settings')
+
+  // 5. Traefik's logs: the two log sections of Settings, then the Logs page.
+  const r = await api.put(`${url}/api/settings/logs`, { data: { traefikLogLevel: 'INFO', accessLog: true } })
+  if (!r.ok()) throw new Error(`/settings/logs: ${r.status()} ${await r.text()}`)
+  const logs = join(tmp, 'data', 'logs')
+  writeFileSync(
+    join(logs, 'traefik.log'),
+    [
+      'INF Traefik version 3.7.19 built on 2026-11-13T09:24:59Z version=3.7.19',
+      'INF Starting provider aggregator *aggregator.ProviderAggregator',
+      'INF Starting provider *file.Provider',
+      'INF Starting provider *traefik.Provider',
+      'INF Starting provider *acme.ChallengeTLSALPN',
+      'INF Starting provider *acme.Provider',
+      'INF Testing certificate renew... acmeCA=https://acme-v02.api.letsencrypt.org/directory providerName=resolver-1.acme',
+      'WRN Router uses a non-existent certificate, the default one is used routerName=host-6-https@file',
+    ]
+      .map((l, i) => `2026-12-17T08:00:0${i}Z ${l}\n`)
+      .join(''),
+  )
+  const requests = [
+    ['192.168.1.23', 'GET /web/index.html HTTP/2.0', 200, 1532, 'host-1-https@file', 'http://127.0.0.1:8096', 4],
+    ['192.168.1.23', 'GET /api/states HTTP/2.0', 200, 18211, 'host-2-https@file', 'http://127.0.0.1:8123', 12],
+    ['192.168.1.40', 'GET / HTTP/2.0', 401, 17, 'host-3-https@file', '-', 0],
+    ['192.168.1.40', 'GET / HTTP/2.0', 200, 4810, 'host-3-https@file', 'http://127.0.0.1:9000', 7],
+    ['10.0.0.12', 'GET /d/home HTTP/2.0', 200, 30542, 'host-4-https@file', 'http://127.0.0.1:3001', 21],
+    ['10.0.0.12', 'GET / HTTP/1.1', 301, 17, 'host-7-http@file', 'noop@internal', 0],
+    ['192.168.1.23', 'GET /v2/ HTTP/1.1', 200, 2, 'host-5-http@file', 'http://127.0.0.1:5000', 1],
+  ]
+  writeFileSync(
+    join(logs, 'access.log'),
+    requests
+      .map(
+        ([ip, req, status, size, router, server, ms], i) =>
+          `${ip} - - [17/Dec/2026:08:01:${String(10 + i * 3)} +0000] "${req}" ${status} ${size} "-" "Mozilla/5.0" ${i + 1} "${router}" "${server}" ${ms}ms\n`,
+      )
+      .join(''),
+  )
+  await page.goto(`${url}/settings`)
+  const traefikLog = page.getByRole('region', { name: 'Traefik log' })
+  await traefikLog.waitFor()
+  await traefikLog.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(600)
+  await shot('settings-logs')
+
+  await page.goto(`${url}/logs`)
+  await page.getByRole('tab', { name: 'Access log' }).click()
+  await page.getByRole('log', { name: 'Access log' }).getByText('host-1-https@file').waitFor()
+  await shot('logs')
 } catch (e) {
   console.error(e)
   process.exitCode = 1

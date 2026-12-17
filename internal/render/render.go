@@ -38,6 +38,10 @@ const (
 	// SkipTLSVerifyTransport is the serversTransport for upstreams whose
 	// certificate is not verified.
 	SkipTLSVerifyTransport = "skip-tls-verify"
+	// TraefikLogFile and AccessLogFile are the names of the log files under
+	// Input.LogsDir.
+	TraefikLogFile = "traefik.log"
+	AccessLogFile  = "access.log"
 )
 
 // Input is everything the renderer needs.
@@ -67,6 +71,9 @@ type Input struct {
 	// (settings), "" when none is set. Every resolver with the dns challenge
 	// names it as dnsChallenge.provider; the credentials travel in traefik.env.
 	DNSProvider string
+	// LogsDir is the absolute path of the directory Traefik writes its log files
+	// to. Empty means Traefik logs to stdout.
+	LogsDir string
 }
 
 // Certificate is a custom certificate as the renderer needs it. Combined is the
@@ -258,6 +265,8 @@ type Static struct {
 	EntryPoints map[string]EntryPoint `yaml:"entryPoints"`
 	Providers   Providers             `yaml:"providers"`
 	API         API                   `yaml:"api"`
+	Log         Log                   `yaml:"log"`
+	AccessLog   *AccessLog            `yaml:"accessLog,omitempty"`
 	// CertificatesResolvers is omitted when there are no resolvers, which keeps
 	// the file identical to what earlier versions wrote (no needless restart).
 	CertificatesResolvers map[string]CertificatesResolver `yaml:"certificatesResolvers,omitempty"`
@@ -328,6 +337,20 @@ type FileProvider struct {
 type API struct {
 	Insecure  bool `yaml:"insecure"`
 	Dashboard bool `yaml:"dashboard"`
+}
+
+// Log is Traefik's own log. With no FilePath it goes to stdout.
+type Log struct {
+	Level      string `yaml:"level"`
+	FilePath   string `yaml:"filePath,omitempty"`
+	MaxSize    int    `yaml:"maxSize,omitempty"`
+	MaxBackups int    `yaml:"maxBackups,omitempty"`
+}
+
+// AccessLog is Traefik's access log. Traefik never rotates it itself; the Panel
+// caps its size (internal/logtail).
+type AccessLog struct {
+	FilePath string `yaml:"filePath,omitempty"`
 }
 
 // Names derived from IDs only, never from user input.
@@ -510,10 +533,39 @@ func Build(in Input) Model {
 			},
 			Providers: Providers{File: FileProvider{Directory: in.DynamicDir, Watch: true}},
 			API:       API{Insecure: true, Dashboard: false},
+			Log:       traefikLog(in),
+			AccessLog: accessLog(in),
 
 			CertificatesResolvers: certificatesResolvers(in),
 		},
 	}
+}
+
+// traefikLog is Traefik's own log section. Traefik rotates this file itself.
+func traefikLog(in Input) Log {
+	l := Log{Level: in.Settings.TraefikLogLevel}
+	if l.Level == "" {
+		l.Level = model.LogLevelError
+	}
+	if in.LogsDir != "" {
+		l.FilePath = filepath.Join(in.LogsDir, TraefikLogFile)
+		l.MaxSize = 10
+		l.MaxBackups = 1
+	}
+	return l
+}
+
+// accessLog is nil when the access log is off. Traefik never rotates it, so the
+// Panel caps its size (internal/logtail).
+func accessLog(in Input) *AccessLog {
+	if !in.Settings.AccessLog {
+		return nil
+	}
+	a := &AccessLog{}
+	if in.LogsDir != "" {
+		a.FilePath = filepath.Join(in.LogsDir, AccessLogFile)
+	}
+	return a
 }
 
 // customCertificates renders the "tls" section for the certificates in use, in

@@ -946,6 +946,44 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /settings/logs:
+    get:
+      operationId: getLogSettings
+      summary: The Traefik log level and whether Traefik writes an access log
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "200":
+          description: The log settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogSettings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateLogSettings
+      summary: Replace the Traefik log level and the access log switch
+      description: Static config, so a change restarts Traefik (`X-Traefik-Restarted`).
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogSettings" }
+      responses:
+        "200":
+          description: The stored log settings
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /dns-providers:
     get:
       operationId: listDnsProviders
@@ -1483,6 +1521,12 @@ components:
       properties:
         defaultAcmeEmail: { type: string }
         defaultResolverId: { type: integer, format: int64, nullable: true }
+    LogSettings:
+      type: object
+      required: [traefikLogLevel, accessLog]
+      properties:
+        traefikLogLevel: { type: string, enum: [ERROR, WARN, INFO, DEBUG], description: Traefik's log level }
+        accessLog: { type: boolean, description: Whether Traefik writes an access log }
     Error:
       type: object
       required: [error]

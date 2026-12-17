@@ -12,6 +12,7 @@
 #   - a request for the host on port 80 reaches the upstream
 #   - a changed static config makes the Panel restart Traefik through s6, and
 #     the host still routes afterwards
+#   - with the access log on, the Logs API shows the request and Traefik's log
 #   - disabling the host makes Traefik answer 404 (dynamic file reload)
 # Everything it creates is removed on exit, success or not. Ports are chosen by
 # Docker on 127.0.0.1, so the test never needs a fixed free port.
@@ -146,6 +147,10 @@ fi
 echo "ok: the Panel restarted Traefik without error"
 
 sh "$here/flow.sh" routed
+
+# --- Traefik's logs reach the Panel (files under /data/logs, ADR 0001) -----------
+echo "== turning the access log on"
+sh "$here/flow.sh" logs
 
 # --- a change to the host reaches Traefik --------------------------------------------
 echo "== disabling the host"

@@ -522,6 +522,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Traefik log level and whether Traefik writes an access log */
+        get: operations["getLogSettings"];
+        /**
+         * Replace the Traefik log level and the access log switch
+         * @description Static config, so a change restarts Traefik (`X-Traefik-Restarted`).
+         */
+        put: operations["updateLogSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dns-providers": {
         parameters: {
             query?: never;
@@ -966,6 +987,15 @@ export interface components {
             defaultAcmeEmail: string;
             /** Format: int64 */
             defaultResolverId: number | null;
+        };
+        LogSettings: {
+            /**
+             * @description Traefik's log level
+             * @enum {string}
+             */
+            traefikLogLevel: "ERROR" | "WARN" | "INFO" | "DEBUG";
+            /** @description Whether Traefik writes an access log */
+            accessLog: boolean;
         };
         Error: {
             error: string;
@@ -2218,6 +2248,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DnsSettings"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getLogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The log settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogSettings"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateLogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogSettings"];
+            };
+        };
+        responses: {
+            /** @description The stored log settings */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogSettings"];
                 };
             };
             400: components["responses"]["Error"];

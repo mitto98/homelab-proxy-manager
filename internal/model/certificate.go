@@ -33,8 +33,11 @@ type CustomCertificate struct {
 	// bare CERTIFICATE blocks.
 	CertificatePEM string
 	NotAfter       time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// AuthorityID is the Certificate Authority that signed it, nil for an
+	// uploaded certificate.
+	AuthorityID *int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // NormalizeCertificateName trims the name.

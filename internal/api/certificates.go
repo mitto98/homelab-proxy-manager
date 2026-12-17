@@ -19,6 +19,7 @@ func toCertificate(c model.CustomCertificate) CustomCertificate {
 		Domains:        c.Domains,
 		CertificatePem: c.CertificatePEM,
 		NotAfter:       c.NotAfter,
+		AuthorityId:    c.AuthorityID,
 		CreatedAt:      c.CreatedAt,
 		UpdatedAt:      c.UpdatedAt,
 	}

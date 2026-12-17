@@ -23,6 +23,8 @@ thing is one small Go binary with the web interface built in.
 - **HTTPS**: free certificates from Let's Encrypt over the HTTP-01, TLS-ALPN-01 or
   DNS-01 challenge (DNS-01 also gives wildcard certificates), or your own
   certificate and key. Force HTTPS and HSTS per host.
+- **Your own certificate authority**: create a CA in the Panel, or upload one, and sign
+  certificates for names that only exist on your network (`nas.home.lan`).
 - **Access Lists**: restrict a Proxy Host to given networks, to users with a
   password (basic authentication), or both.
 - **Users with roles**: `admin` can change everything, `viewer` can only look.

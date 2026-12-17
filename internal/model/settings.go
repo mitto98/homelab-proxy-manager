@@ -22,11 +22,33 @@ type Settings struct {
 	// means none. Neither changes any generated file.
 	DefaultACMEEmail  string
 	DefaultResolverID *int64
+	// TraefikLogLevel is Traefik's log level (one of the LogLevel constants).
+	// AccessLog is whether Traefik writes an access log. Both are static config,
+	// so changing either restarts Traefik.
+	TraefikLogLevel string
+	AccessLog       bool
 }
+
+// Traefik log levels, as Traefik spells them.
+const (
+	LogLevelError = "ERROR"
+	LogLevelWarn  = "WARN"
+	LogLevelInfo  = "INFO"
+	LogLevelDebug = "DEBUG"
+)
 
 // DefaultSettings returns the values the migration seeds.
 func DefaultSettings() Settings {
-	return Settings{HTTPPort: DefaultHTTPPort, HTTPSPort: DefaultHTTPSPort, APIPort: DefaultAPIPort}
+	return Settings{HTTPPort: DefaultHTTPPort, HTTPSPort: DefaultHTTPSPort, APIPort: DefaultAPIPort, TraefikLogLevel: LogLevelError}
+}
+
+// ValidateLogLevel accepts the four Traefik log levels.
+func ValidateLogLevel(level string) error {
+	switch level {
+	case LogLevelError, LogLevelWarn, LogLevelInfo, LogLevelDebug:
+		return nil
+	}
+	return invalid("traefikLogLevel", "log level must be ERROR, WARN, INFO or DEBUG")
 }
 
 // Normalize trims the default email.

@@ -30,6 +30,7 @@ test('first-run setup, sign out, sign in, deep link', async ({ page }) => {
     'Redirection Hosts',
     'Certificates',
     'Access Lists',
+    'Logs', // admin only
     'Users', // the first user is an admin
     'Settings',
   ])

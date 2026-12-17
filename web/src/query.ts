@@ -14,6 +14,7 @@ export const accessListsKey = ['access-lists'] as const
 export const settingsKey = ['settings'] as const
 export const dnsKey = ['settings', 'dns'] as const
 export const dnsProvidersKey = ['dns-providers'] as const
+export const logSettingsKey = ['settings', 'logs'] as const
 
 export function createQueryClient() {
   return new QueryClient({

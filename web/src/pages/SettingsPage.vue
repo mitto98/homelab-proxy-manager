@@ -2,19 +2,26 @@
 import { computed } from 'vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
+import AccessLogSection from '@/components/settings/AccessLogSection.vue'
 import DnsProviderSection from '@/components/settings/DnsProviderSection.vue'
+import TraefikLogSection from '@/components/settings/TraefikLogSection.vue'
 import { useDnsProvidersQuery, useDnsSettingsQuery } from '@/dns/queries'
+import { useLogSettingsQuery } from '@/logs/queries'
 
 const dns = useDnsSettingsQuery()
 const providers = useDnsProvidersQuery()
-const error = computed(() => dns.error.value ?? providers.error.value)
-const ready = computed(() => dns.data.value && providers.data.value)
-const retrying = computed(() => dns.isFetching.value || providers.isFetching.value)
+const logs = useLogSettingsQuery()
+const error = computed(() => dns.error.value ?? providers.error.value ?? logs.error.value)
+const ready = computed(() => dns.data.value && providers.data.value && logs.data.value)
+const retrying = computed(
+  () => dns.isFetching.value || providers.isFetching.value || logs.isFetching.value,
+)
 
 // Only the query that failed is asked again.
 function retry() {
   if (dns.error.value) dns.refetch()
   if (providers.error.value) providers.refetch()
+  if (logs.error.value) logs.refetch()
 }
 </script>
 
@@ -30,5 +37,7 @@ function retry() {
   <!-- One FormSection per group of settings; later slices add their own below. -->
   <div v-else class="max-w-3xl space-y-6">
     <DnsProviderSection :dns="dns.data.value!" :providers="providers.data.value!" />
+    <TraefikLogSection :logs="logs.data.value!" />
+    <AccessLogSection :logs="logs.data.value!" />
   </div>
 </template>

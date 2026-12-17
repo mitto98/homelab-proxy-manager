@@ -186,6 +186,8 @@ systemctl status homelab-proxy-manager homelab-proxy-manager-traefik
 journalctl -u homelab-proxy-manager -u homelab-proxy-manager-traefik -f
 ```
 
+Traefik writes its own log and the access log to `/var/lib/homelab-proxy-manager/logs/`, not to the journal; read them on the Panel's **Logs** page. The log level and the access log are set under **Settings**.
+
 ## Settings file
 
 `/etc/homelab-proxy-manager/homelab-proxy-manager.env` is read by the units as plain

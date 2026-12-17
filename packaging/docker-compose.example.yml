@@ -12,7 +12,7 @@ services:
     # release candidate. To build it yourself from a checkout of the repository,
     # replace `image:` with
     #   build: { context: .., dockerfile: packaging/Dockerfile }
-    image: ghcr.io/mitto98/homelab-proxy-manager:0.0.1-rc.2
+    image: ghcr.io/mitto98/homelab-proxy-manager:0.0.2-rc.2
     restart: unless-stopped
     ports:
       - "80:80" # HTTP: Traefik, the proxied sites

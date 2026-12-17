@@ -1,9 +1,12 @@
 #!/bin/sh
 # Installs homelab-proxy-manager and Traefik on a Debian, Ubuntu, Fedora, AlmaLinux or
 # Rocky Linux host or container with systemd (for example a Proxmox LXC container).
-# Run it as root:
+# One command, as root (it installs the newest release; read the script first if you
+# like, it is short):
 #
-#   sh install.sh
+#   curl -fsSL https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/linux/install.sh | sh
+#
+# or download it, read it and run it: sh install.sh
 #
 # What it does, in order (the manual version is docs/user/install-packages.md):
 #   1. downloads the .deb or .rpm of a release and its checksums.txt from GitHub,
@@ -15,7 +18,10 @@
 #   4. starts the Panel and Traefik.
 #
 # Settings, as environment variables:
-#   HPM_VERSION      release to install, without the "v" (default below)
+#   HPM_VERSION      release to install, without the "v" (default: the newest release on
+#                    GitHub, prereleases included, or the fallback version below if
+#                    GitHub's API cannot be reached). With a pipe:
+#                    curl -fsSL URL | HPM_VERSION=0.0.2-rc.1 sh
 #   TRAEFIK_VERSION  Traefik version (default below). Any other value than the pinned
 #                    one needs TRAEFIK_SHA256, the sha256 of the tarball for this
 #                    architecture, which you take from Traefik's release page.
@@ -23,11 +29,17 @@
 #                    everything else the .rpm
 #   HPM_DRY_RUN=1    download and verify everything, but install and start nothing
 #
+# The script is run by `sh` from a pipe in the one-command form, so it does two
+# things on purpose: every action is inside main(), which the shell reads completely
+# before it runs anything, and main() then takes standard input away (a package
+# script that reads stdin must not eat the rest of this script).
+#
 # Nothing here is hidden: read it before you run it. It does not touch the firewall,
 # the router or your data (an existing installation keeps its settings and data).
 set -eu
 
-HPM_VERSION=${HPM_VERSION:-0.0.1-rc.2}
+HPM_VERSION=${HPM_VERSION:-}
+FALLBACK_VERSION=0.0.2-rc.1
 TRAEFIK_VERSION=${TRAEFIK_VERSION:-3.7.19}
 HPM_DRY_RUN=${HPM_DRY_RUN:-0}
 REPO=mitto98/homelab-proxy-manager
@@ -50,123 +62,155 @@ run() {
 	fi
 }
 
-[ "$(id -u)" = 0 ] || fail "run this as root"
-command -v curl >/dev/null 2>&1 || fail "curl is required (Debian and Ubuntu: apt install curl ca-certificates)"
-command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
-command -v tar >/dev/null 2>&1 || fail "tar is required"
-if [ "$HPM_DRY_RUN" != 1 ]; then
-	[ -d /run/systemd/system ] || fail "systemd is not running here: the packages need it"
-fi
+main() {
+	# Package scripts (dpkg conffile questions, debconf) must not read this script from
+	# a pipe; there is nothing to answer, so they get an empty standard input.
+	exec </dev/null
+	export DEBIAN_FRONTEND=noninteractive
 
-case $(uname -m) in
-x86_64 | amd64) deb_arch=amd64 rpm_arch=x86_64 tr_arch=amd64 ;;
-aarch64 | arm64) deb_arch=arm64 rpm_arch=aarch64 tr_arch=arm64 ;;
-*) fail "unsupported architecture $(uname -m) (amd64 and arm64 only)" ;;
-esac
-
-# Debian and Ubuntu use the .deb even when an rpm tool happens to be installed.
-fmt=${HPM_PACKAGE_FORMAT:-}
-if [ -z "$fmt" ]; then
-	if [ -f /etc/debian_version ] && command -v dpkg >/dev/null 2>&1; then
-		fmt=deb
-	elif command -v rpm >/dev/null 2>&1; then
-		fmt=rpm
-	else
-		fail "neither dpkg nor rpm found: this system is not supported"
+	[ "$(id -u)" = 0 ] || fail "run this as root"
+	command -v curl >/dev/null 2>&1 || fail "curl is required (Debian and Ubuntu: apt install curl ca-certificates)"
+	command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
+	command -v tar >/dev/null 2>&1 || fail "tar is required"
+	if [ "$HPM_DRY_RUN" != 1 ]; then
+		[ -d /run/systemd/system ] || fail "systemd is not running here: the packages need it"
 	fi
-fi
-[ "$fmt" = deb ] || [ "$fmt" = rpm ] || fail "HPM_PACKAGE_FORMAT must be deb or rpm"
 
-# GitHub stores release assets with "~" and "-" turned into "." in package names: a
-# prerelease 1.2.3-rc.1 is homelab-proxy-manager_1.2.3.rc.1-1_amd64.deb.
-pv=$(printf '%s' "$HPM_VERSION" | sed 's/-/./g')
-if [ "$fmt" = deb ]; then
-	pkg="homelab-proxy-manager_${pv}-1_${deb_arch}.deb"
-else
-	pkg="homelab-proxy-manager-${pv}-1.${rpm_arch}.rpm"
-fi
-base="https://github.com/$REPO/releases/download/v$HPM_VERSION"
-
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT INT TERM
-cd "$tmp"
-
-fetch() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1" || fail "download failed: $1"; }
-
-# --- 1. the package -------------------------------------------------------------
-say "downloading $pkg (release v$HPM_VERSION)"
-fetch "$base/$pkg" "$pkg"
-fetch "$base/checksums.txt" checksums.txt
-fetch "$base/checksums.txt.sigstore.json" checksums.txt.sigstore.json
-
-# The file must be LISTED in checksums.txt: `sha256sum --check --ignore-missing` alone
-# says nothing (and succeeds) for a file whose name the list does not contain.
-grep -F "  $pkg" checksums.txt >pkg.sha256 || fail "$pkg is not listed in checksums.txt"
-sha256sum -c pkg.sha256 || fail "the checksum of $pkg does not match checksums.txt"
-
-if command -v cosign >/dev/null 2>&1; then
-	say "verifying the signature of checksums.txt with cosign"
-	cosign verify-blob \
-		--certificate-identity "https://github.com/$REPO/.github/workflows/release.yml@refs/tags/v$HPM_VERSION" \
-		--certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-		--bundle checksums.txt.sigstore.json checksums.txt || fail "the signature of checksums.txt is not valid"
-else
-	say "cosign is not installed: the signature of checksums.txt was NOT checked (docs/verifying-releases.md explains how)"
-fi
-
-say "installing the package"
-if [ "$fmt" = deb ]; then
-	run dpkg -i "$pkg"
-else
-	if rpm -q homelab-proxy-manager >/dev/null 2>&1; then
-		run rpm -U --nosignature --define '_pkgverify_level none' "$pkg"
-	else
-		run rpm -i --nosignature --define '_pkgverify_level none' "$pkg"
+	# No version given: the newest release on GitHub, prereleases included (the API
+	# lists releases newest first). Offline or rate-limited: the fallback version.
+	if [ -z "$HPM_VERSION" ]; then
+		HPM_VERSION=$(curl -fsSL --retry 2 "https://api.github.com/repos/$REPO/releases?per_page=5" 2>/dev/null |
+			sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\([0-9][^"]*\)".*/\1/p' | head -n 1) || HPM_VERSION=
+		if [ -z "$HPM_VERSION" ]; then
+			HPM_VERSION=$FALLBACK_VERSION
+			say "cannot read the newest release from GitHub: using $HPM_VERSION"
+		else
+			say "newest release: $HPM_VERSION"
+		fi
 	fi
-fi
 
-# --- 2. Traefik -----------------------------------------------------------------
-traefik_bin=${TRAEFIK_BIN:-/usr/local/bin/traefik}
-if [ -x "$traefik_bin" ] && "$traefik_bin" version 2>/dev/null | grep -q '^Version:[[:space:]]*3\.'; then
-	say "Traefik v3 is already installed at $traefik_bin: leaving it"
-else
-	tarball="traefik_v${TRAEFIK_VERSION}_linux_${tr_arch}.tar.gz"
-	if [ -n "${TRAEFIK_SHA256:-}" ]; then
-		want=$TRAEFIK_SHA256
-	elif [ "$TRAEFIK_VERSION" = "$PINNED_TRAEFIK_VERSION" ]; then
-		if [ "$tr_arch" = amd64 ]; then want=$PINNED_SHA256_AMD64; else want=$PINNED_SHA256_ARM64; fi
-	else
-		fail "Traefik $TRAEFIK_VERSION is not the pinned version ($PINNED_TRAEFIK_VERSION): set TRAEFIK_SHA256 to the sha256 of $tarball"
+	case $(uname -m) in
+	x86_64 | amd64) deb_arch=amd64 rpm_arch=x86_64 tr_arch=amd64 ;;
+	aarch64 | arm64) deb_arch=arm64 rpm_arch=aarch64 tr_arch=arm64 ;;
+	*) fail "unsupported architecture $(uname -m) (amd64 and arm64 only)" ;;
+	esac
+
+	# Debian and Ubuntu use the .deb even when an rpm tool happens to be installed.
+	fmt=${HPM_PACKAGE_FORMAT:-}
+	if [ -z "$fmt" ]; then
+		if [ -f /etc/debian_version ] && command -v dpkg >/dev/null 2>&1; then
+			fmt=deb
+		elif command -v rpm >/dev/null 2>&1; then
+			fmt=rpm
+		else
+			fail "neither dpkg nor rpm found: this system is not supported"
+		fi
 	fi
-	say "downloading Traefik $TRAEFIK_VERSION"
-	fetch "https://github.com/traefik/traefik/releases/download/v${TRAEFIK_VERSION}/$tarball" "$tarball"
-	printf '%s  %s\n' "$want" "$tarball" | sha256sum -c - || fail "the checksum of $tarball does not match"
-	tar -xzf "$tarball" traefik
-	run install -m 0755 traefik "$traefik_bin"
-fi
+	[ "$fmt" = deb ] || [ "$fmt" = rpm ] || fail "HPM_PACKAGE_FORMAT must be deb or rpm"
 
-# --- 3. start -------------------------------------------------------------------
-say "starting the services"
-run systemctl daemon-reload
-run systemctl start homelab-proxy-manager homelab-proxy-manager-traefik.path
-if [ "$HPM_DRY_RUN" != 1 ]; then
-	# The Panel writes the Traefik configuration when it starts; Traefik needs it.
-	n=0
-	while [ ! -s /var/lib/homelab-proxy-manager/traefik.yml ] && [ "$n" -lt 30 ]; do
-		sleep 1
-		n=$((n + 1))
-	done
-	[ -s /var/lib/homelab-proxy-manager/traefik.yml ] || fail "the Panel did not write traefik.yml: see journalctl -u homelab-proxy-manager"
-fi
-# The path unit only restarts a Traefik that is already running, so start it once.
-run systemctl start homelab-proxy-manager-traefik
+	# GitHub stores release assets with "~" and "-" turned into "." in package names: a
+	# prerelease 1.2.3-rc.1 is homelab-proxy-manager_1.2.3.rc.1-1_amd64.deb.
+	pv=$(printf '%s' "$HPM_VERSION" | sed 's/-/./g')
+	if [ "$fmt" = deb ]; then
+		pkg="homelab-proxy-manager_${pv}-1_${deb_arch}.deb"
+	else
+		pkg="homelab-proxy-manager-${pv}-1.${rpm_arch}.rpm"
+	fi
+	base="https://github.com/$REPO/releases/download/v$HPM_VERSION"
 
-if [ "$HPM_DRY_RUN" = 1 ]; then
-	say "dry run finished: the downloads and checksums are fine, nothing was installed"
-	exit 0
-fi
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' EXIT INT TERM
+	cd "$tmp"
 
-ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-say "done. Open http://${ip:-<this host>}:81 and create the administrator account."
-say "Forward only ports 80 and 443 from your router to this host; keep port 81 on your LAN."
-say "Logs: journalctl -u homelab-proxy-manager -u homelab-proxy-manager-traefik -f"
+	fetch() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1" || fail "download failed: $1"; }
+
+	# --- 1. the package -------------------------------------------------------------
+	say "downloading $pkg (release v$HPM_VERSION)"
+	fetch "$base/$pkg" "$pkg"
+	fetch "$base/checksums.txt" checksums.txt
+	fetch "$base/checksums.txt.sigstore.json" checksums.txt.sigstore.json
+
+	# The file must be LISTED in checksums.txt: `sha256sum --check --ignore-missing` alone
+	# says nothing (and succeeds) for a file whose name the list does not contain.
+	grep -F "  $pkg" checksums.txt >pkg.sha256 || fail "$pkg is not listed in checksums.txt"
+	sha256sum -c pkg.sha256 || fail "the checksum of $pkg does not match checksums.txt"
+
+	if command -v cosign >/dev/null 2>&1; then
+		say "verifying the signature of checksums.txt with cosign"
+		cosign verify-blob \
+			--certificate-identity "https://github.com/$REPO/.github/workflows/release.yml@refs/tags/v$HPM_VERSION" \
+			--certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+			--bundle checksums.txt.sigstore.json checksums.txt || fail "the signature of checksums.txt is not valid"
+	else
+		say "cosign is not installed: the signature of checksums.txt was NOT checked (docs/verifying-releases.md explains how)"
+	fi
+
+	say "installing the package"
+	if [ "$fmt" = deb ]; then
+		run dpkg --force-confold -i "$pkg"
+	else
+		if rpm -q homelab-proxy-manager >/dev/null 2>&1; then
+			run rpm -U --nosignature --define '_pkgverify_level none' "$pkg"
+		else
+			run rpm -i --nosignature --define '_pkgverify_level none' "$pkg"
+		fi
+	fi
+
+	# --- 2. Traefik -----------------------------------------------------------------
+	traefik_bin=${TRAEFIK_BIN:-/usr/local/bin/traefik}
+	if [ -x "$traefik_bin" ] && "$traefik_bin" version 2>/dev/null | grep -q '^Version:[[:space:]]*3\.'; then
+		say "Traefik v3 is already installed at $traefik_bin: leaving it"
+	else
+		tarball="traefik_v${TRAEFIK_VERSION}_linux_${tr_arch}.tar.gz"
+		if [ -n "${TRAEFIK_SHA256:-}" ]; then
+			want=$TRAEFIK_SHA256
+		elif [ "$TRAEFIK_VERSION" = "$PINNED_TRAEFIK_VERSION" ]; then
+			if [ "$tr_arch" = amd64 ]; then want=$PINNED_SHA256_AMD64; else want=$PINNED_SHA256_ARM64; fi
+		else
+			fail "Traefik $TRAEFIK_VERSION is not the pinned version ($PINNED_TRAEFIK_VERSION): set TRAEFIK_SHA256 to the sha256 of $tarball"
+		fi
+		say "downloading Traefik $TRAEFIK_VERSION"
+		fetch "https://github.com/traefik/traefik/releases/download/v${TRAEFIK_VERSION}/$tarball" "$tarball"
+		printf '%s  %s\n' "$want" "$tarball" | sha256sum -c - || fail "the checksum of $tarball does not match"
+		tar -xzf "$tarball" traefik
+		run install -m 0755 traefik "$traefik_bin"
+	fi
+
+	# --- 3. start -------------------------------------------------------------------
+	# Packages released before the capability fix cannot bind port 81 as a normal user
+	# ("listen tcp :81: bind: permission denied") on a host or LXC container. When the
+	# installed unit lacks it, a systemd drop-in grants it; a fixed package needs none.
+	unit=/usr/lib/systemd/system/homelab-proxy-manager.service
+	if [ "$HPM_DRY_RUN" != 1 ] && ! grep -q '^AmbientCapabilities=.*CAP_NET_BIND_SERVICE' "$unit"; then
+		say "this package's Panel unit cannot bind port 81 as a normal user: adding a systemd drop-in"
+		mkdir -p /etc/systemd/system/homelab-proxy-manager.service.d
+		printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' >/etc/systemd/system/homelab-proxy-manager.service.d/bind-port-81.conf
+	fi
+
+	say "starting the services"
+	run systemctl daemon-reload
+	run systemctl start homelab-proxy-manager homelab-proxy-manager-traefik.path
+	if [ "$HPM_DRY_RUN" != 1 ]; then
+		# The Panel writes the Traefik configuration when it starts; Traefik needs it.
+		n=0
+		while [ ! -s /var/lib/homelab-proxy-manager/traefik.yml ] && [ "$n" -lt 30 ]; do
+			sleep 1
+			n=$((n + 1))
+		done
+		[ -s /var/lib/homelab-proxy-manager/traefik.yml ] || fail "the Panel did not write traefik.yml: see journalctl -u homelab-proxy-manager"
+	fi
+	# The path unit only restarts a Traefik that is already running, so start it once.
+	run systemctl start homelab-proxy-manager-traefik
+
+	if [ "$HPM_DRY_RUN" = 1 ]; then
+		say "dry run finished: the downloads and checksums are fine, nothing was installed"
+		exit 0
+	fi
+
+	ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+	say "done. Open http://${ip:-<this host>}:81 and create the administrator account."
+	say "Forward only ports 80 and 443 from your router to this host; keep port 81 on your LAN."
+	say "Logs: journalctl -u homelab-proxy-manager -u homelab-proxy-manager-traefik -f"
+}
+
+main "$@"

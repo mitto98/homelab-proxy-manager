@@ -54,6 +54,7 @@ check_tree() { # <name> <root of unpacked files>
   grep -q '^User=homelab-proxy-manager$' "$f" || fail "$name: Panel unit lacks User="
   grep -q '^StateDirectory=homelab-proxy-manager$' "$f" || fail "$name: Panel unit lacks StateDirectory="
   grep -q '^StateDirectoryMode=0750$' "$f" || fail "$name: Panel unit lacks StateDirectoryMode=0750"
+  grep -q '^AmbientCapabilities=CAP_NET_BIND_SERVICE$' "$f" || fail "$name: Panel unit lacks AmbientCapabilities (port 81 is privileged)"
   f="$sys/homelab-proxy-manager-traefik.service"
   grep -q '^AmbientCapabilities=CAP_NET_BIND_SERVICE$' "$f" || fail "$name: Traefik unit lacks AmbientCapabilities"
   grep -q '^ConditionPathExists=/var/lib/homelab-proxy-manager/traefik.yml$' "$f" || fail "$name: Traefik unit lacks ConditionPathExists"

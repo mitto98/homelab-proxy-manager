@@ -60,8 +60,12 @@ else
 	set --
 fi
 
+# net.ipv4.ip_unprivileged_port_start is 1024 on a real host and in an LXC container,
+# but Docker sets it to 0 inside containers, which hid a service that could not bind
+# port 81. Set the real value so the test sees what a user sees.
 docker run -d --name "$name" \
 	--privileged --cgroupns=host \
+	--sysctl net.ipv4.ip_unprivileged_port_start=1024 \
 	--tmpfs /tmp --tmpfs /run --tmpfs /run/lock \
 	-v /sys/fs/cgroup:/sys/fs/cgroup:rw \
 	-v "$here":/ci/test:ro \

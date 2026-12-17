@@ -16,6 +16,7 @@ Where to look first:
 | `secret.key ... must be exactly 32 bytes; refusing to start. Restore it from a backup; do not delete it` | The key file is damaged or truncated. Restore it from a [backup](backup-restore.md). Deleting it would orphan every stored secret. |
 | `secrets: cannot read .../secret.key` or a permission error on the data directory | The service user cannot read or write the data directory. Packages: the directory must be owned by `homelab-proxy-manager`; Docker: the container re-owns `/data` to uid 10001 on start; check its log for `init-data: warning`. |
 | `listen tcp :81: bind: address already in use` | Something else uses port 81. Packages: set another `HPM_LISTEN` in the settings file. Docker: publish a different host port. |
+| `listen tcp :81: bind: permission denied` | The service user may not bind a port below 1024. Packages released after `0.0.2-rc.1` grant `CAP_NET_BIND_SERVICE` in the unit; with `0.0.2-rc.1` or older add a systemd drop-in with `[Service]` and `AmbientCapabilities=CAP_NET_BIND_SERVICE` (`systemctl edit homelab-proxy-manager`), or set `HPM_LISTEN=:8081` in the settings file. |
 | `write Traefik config: ...` | The Panel could not write its generated files (read-only or full disk, wrong owner). It refuses to serve a state it could not publish. |
 | `unknown HPM_TRAEFIK_CONTROLLER "...": supported values are "none" and "s6"` | The variable has another value. Remove it (packages) or leave it at `s6` (Docker). |
 

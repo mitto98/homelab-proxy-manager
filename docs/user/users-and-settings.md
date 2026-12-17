@@ -13,6 +13,9 @@ the interface: a viewer who calls the API directly is refused with `403`.
 
 ## The Users page (admins)
 
+![The Users page](../images/users.png)
+
+
 **Users**, **Add User**:
 
 - **Username**: 1 to 64 characters, trimmed, unique ignoring case. It **cannot be
@@ -36,6 +39,9 @@ A password set under an older rule still signs in: the length rule applies when 
 is set, never at sign-in. Sessions last 14 days.
 
 ## Settings: the DNS challenge provider
+
+![The Settings page](../images/settings.png)
+
 
 **Settings** holds one thing in version 1: the DNS provider whose API Traefik uses to
 prove domain ownership for wildcard certificates. It is described in

@@ -13,6 +13,9 @@ Do the setup straight after installing, from a machine you trust.
 The setup page is available only once: after the first user exists, the Panel answers
 the setup request with an error and every visitor must sign in. Sessions last 14 days.
 
+![The first-run setup page](../images/setup.png)
+
+
 ## What you see
 
 The sidebar lists:
@@ -29,6 +32,9 @@ The sidebar lists:
 The sidebar also has a theme switch (system, light, dark), **Change password** and
 **Sign out**. A banner appears when something needs attention, for
 example when Traefik cannot be reached or runs a version outside 3.x.
+
+![The Proxy Hosts page with a few sites](../images/hosts.png)
+
 
 ## A first site in five steps
 

@@ -5,6 +5,11 @@ networks, ask for a username and password, or both. You create lists under **Acc
 Lists** in the sidebar and choose one in a Proxy Host's **Access List** field. One list
 can be shared by many hosts. (Redirection Hosts cannot have an Access List.)
 
+![The Access Lists page](../images/access-lists.png)
+
+![Editing an Access List](../images/access-list-edit.png)
+
+
 ## A list has
 
 | Part | Meaning |

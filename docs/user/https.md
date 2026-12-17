@@ -11,6 +11,9 @@ sidebar, which has three tabs: **Resolvers**, **Custom** and **Issued**.
 
 ## ACME resolvers (Let's Encrypt)
 
+![The Certificates page](../images/certificates.png)
+
+
 **Certificates**, **Resolvers**, **Add ACME Resolver**:
 
 | Field | Meaning |
@@ -111,6 +114,9 @@ check with `dig +short CNAME _acme-challenge.example.org` that the record is vis
 read Traefik's log.
 
 ## Custom certificates
+
+![Custom certificates](../images/certificates-custom.png)
+
 
 For a certificate you got elsewhere (an internal CA, a commercial certificate, a
 Cloudflare origin certificate). **Certificates**, **Custom**, **Add custom certificate**:

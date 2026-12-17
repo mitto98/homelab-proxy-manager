@@ -56,12 +56,20 @@ Then open `http://<this host>:81` and create the administrator account. The
 [Docker guide](docs/user/install-docker.md) explains each line, including the
 placeholder `X.Y.Z`.
 
-### Packages in short
+### Packages in short: one command
 
-Download the package for your system from the release page, verify it
-([docs/verifying-releases.md](docs/verifying-releases.md)), install it, then install
-Traefik (no distribution packages it) and start the units. The
-[package guide](docs/user/install-packages.md) has every command.
+On a Debian, Ubuntu, Fedora, AlmaLinux or Rocky Linux host or container with systemd
+(for example a Proxmox LXC container), as root:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/linux/install.sh | sh
+```
+
+It installs the newest release and the tested Traefik, checking both against their
+checksums, and starts the services. Read the script first if you like; the
+[package guide](docs/user/install-packages.md) explains it and has every step by hand,
+and [docs/verifying-releases.md](docs/verifying-releases.md) shows how to check the
+signature of a release.
 
 ### Supported systems
 

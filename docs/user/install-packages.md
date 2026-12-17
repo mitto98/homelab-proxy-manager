@@ -14,24 +14,35 @@ arm64.
 > the package its version is `X.Y.Z~rc.1`, which sorts before `X.Y.Z`. Copy the exact
 > name from the release page.
 
-## The quick way: the install script
+## The quick way: one command
 
 [`packaging/linux/install.sh`](https://github.com/mitto98/homelab-proxy-manager/blob/main/packaging/linux/install.sh)
 does sections 1 to 4 in one run, as root, on a Debian, Ubuntu, Fedora, AlmaLinux or
-Rocky Linux host or container (for example a Proxmox LXC container) with systemd. It
-downloads the package and `checksums.txt` for a release, checks the package against
-the list (and the signature too, if cosign is installed), installs it, installs the
-Traefik that the project tests after checking its pinned sha256, and starts the
-services. Read it first; it is short.
+Rocky Linux host or container (for example a Proxmox LXC container) with systemd:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/vX.Y.Z/packaging/linux/install.sh
-sh install.sh                      # HPM_VERSION=X.Y.Z sh install.sh  for another release
-HPM_DRY_RUN=1 sh install.sh        # downloads and checks everything, installs nothing
+curl -fsSL https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/linux/install.sh | sh
 ```
 
-`HPM_VERSION` defaults to the release the script was published with. The script does not
-open ports and does not touch your data. The sections below are the same steps by hand.
+It finds the newest release on GitHub (prereleases included), downloads the package and
+`checksums.txt`, checks the package against the list (and the signature too, if cosign is
+installed), installs it, installs the Traefik that the project tests after checking its
+pinned sha256, and starts the services. Open `http://<this host>:81` afterwards.
+
+Running a script from a pipe means trusting its source, so read it first; it is short:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/linux/install.sh -o install.sh
+less install.sh
+HPM_DRY_RUN=1 sh install.sh        # downloads and checks everything, installs nothing
+sh install.sh
+```
+
+To install another release, set `HPM_VERSION` (`curl ... | HPM_VERSION=X.Y.Z sh`). The script
+does not open ports and does not touch your data; on an existing installation it is an
+upgrade that keeps your settings file. If the installed Panel unit cannot bind port 81 as a
+normal user (packages released before the fix; see [troubleshooting](troubleshooting.md)),
+it adds a systemd drop-in. The sections below are the same steps by hand.
 
 ## 1. Download and verify
 

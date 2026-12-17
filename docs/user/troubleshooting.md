@@ -4,7 +4,8 @@ Where to look first:
 
 | | Docker | Packages |
 |---|---|---|
-| Logs of Panel and Traefik | `docker compose logs homelab-proxy-manager` | `journalctl -u homelab-proxy-manager -u homelab-proxy-manager-traefik` |
+| Logs of the Panel | `docker compose logs homelab-proxy-manager` | `journalctl -u homelab-proxy-manager` |
+| Logs of Traefik | The **Logs** page (admins), or `/data/logs/traefik.log` and `access.log` | The **Logs** page (admins), or `/var/lib/homelab-proxy-manager/logs/` |
 | Status | `docker compose ps` (health check) | `systemctl status homelab-proxy-manager homelab-proxy-manager-traefik homelab-proxy-manager-traefik.path` |
 | Panel answers? | `curl http://<host>:81/api/status` | same; it prints `{"setupRequired":...,"version":"..."}` |
 
@@ -67,11 +68,12 @@ Where to look first:
 ## Certificates are not issued
 
 Traefik gives the Panel no reason; the host stays `warning` ("Certificate not issued
-yet") and the reason is in **Traefik's log**:
+yet") and the reason is in **Traefik's log**. Open the **Logs** page (set the log level
+to `INFO` or `DEBUG` for more detail), or read the file:
 
 ```sh
-docker compose logs homelab-proxy-manager | grep -i acme            # Docker
-journalctl -u homelab-proxy-manager-traefik | grep -i acme           # packages
+docker compose exec homelab-proxy-manager grep -i acme /data/logs/traefik.log      # Docker
+grep -i acme /var/lib/homelab-proxy-manager/logs/traefik.log                       # packages
 ```
 
 Usual causes:

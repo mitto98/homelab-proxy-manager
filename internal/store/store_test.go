@@ -92,14 +92,14 @@ func TestSettingsDefaultsAndChecks(t *testing.T) {
 		t.Errorf("defaults = %+v, want %+v", got, model.DefaultSettings())
 	}
 
-	want := model.Settings{HTTPPort: 8080, HTTPSPort: 8443, APIPort: 9000}
+	want := model.Settings{HTTPPort: 8080, HTTPSPort: 8443, APIPort: 9000, TraefikLogLevel: model.LogLevelError}
 	if err := st.UpdateSettings(ctx, want); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ = st.GetSettings(ctx); got != want {
 		t.Errorf("after update = %+v, want %+v", got, want)
 	}
-	for _, bad := range []model.Settings{{HTTPPort: 0, HTTPSPort: 443, APIPort: 8899}, {HTTPPort: 80, HTTPSPort: 65536, APIPort: 8899}, {HTTPPort: 80, HTTPSPort: 443, APIPort: -1}} {
+	for _, bad := range []model.Settings{{HTTPPort: 0, HTTPSPort: 443, APIPort: 8899, TraefikLogLevel: model.LogLevelError}, {HTTPPort: 80, HTTPSPort: 65536, APIPort: 8899, TraefikLogLevel: model.LogLevelError}, {HTTPPort: 80, HTTPSPort: 443, APIPort: -1, TraefikLogLevel: model.LogLevelError}} {
 		if err := st.UpdateSettings(ctx, bad); err == nil {
 			t.Errorf("UpdateSettings(%+v) accepted an out-of-range port", bad)
 		}

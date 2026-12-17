@@ -18,7 +18,7 @@ Everything else (`traefik.yml`, `traefik.env`, `dynamic/`, `certs/`) is regenera
 the database when the Panel starts, so it is not saved.
 
 > **Warning: `secret.key` is part of the backup, and a backup is as sensitive as the
-> key.** Anyone holding the archive can read the custom certificate private keys and the
+> key.** Anyone holding the archive can read the custom certificate and certificate authority private keys and the
 > DNS provider credentials in it. Store it like a password database, and never in a place
 > the people you protect the sites from can read. **If you lose `secret.key` and have no
 > backup of it, the custom certificate private keys and DNS credentials become

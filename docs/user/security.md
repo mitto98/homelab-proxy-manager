@@ -40,7 +40,7 @@
 
 ## Secrets
 
-- `secret.key` encrypts, with AES-256-GCM, the private keys of custom certificates and the
+- `secret.key` encrypts, with AES-256-GCM, the private keys of custom certificates and certificate authorities and the
   DNS provider credentials stored in the database. It is created with mode 0600 on first
   start and never regenerated. **A backup contains it**, so a backup is as sensitive as
   the key ([backup and restore](backup-restore.md)). Losing it makes the encrypted secrets

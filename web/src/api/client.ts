@@ -19,6 +19,10 @@ export type AcmeResolverInput = components['schemas']['AcmeResolverInput']
 export type CustomCertificate = components['schemas']['CustomCertificate']
 export type CustomCertificateCreate = components['schemas']['CustomCertificateCreate']
 export type CustomCertificateUpdate = components['schemas']['CustomCertificateUpdate']
+export type CertificateAuthority = components['schemas']['CertificateAuthority']
+export type CertificateAuthorityUpload = components['schemas']['CertificateAuthorityUpload']
+export type CertificateAuthorityGenerate = components['schemas']['CertificateAuthorityGenerate']
+export type IssueCertificateRequest = components['schemas']['IssueCertificateRequest']
 export type IssuedCertificates = components['schemas']['IssuedCertificates']
 export type IssuedCertificate = components['schemas']['IssuedCertificate']
 export type AccessList = components['schemas']['AccessList']
@@ -116,12 +120,18 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     }
     if (result.error !== undefined) {
       const e = result.error as
-        (Partial<components['schemas']['Error']> & { domains?: unknown }) | undefined
+        | (Partial<components['schemas']['Error']> & { domains?: unknown; certificates?: unknown })
+        | undefined
       throw new ApiError(
         result.response.status,
         typeof e?.error === 'string' ? e.error : `Unexpected response (${result.response.status})`,
         e?.field,
-        Array.isArray(e?.domains) ? e.domains.map(String) : undefined,
+        // A refused authority deletion lists the certificates it signed in the same slot.
+        Array.isArray(e?.domains)
+          ? e.domains.map(String)
+          : Array.isArray(e?.certificates)
+            ? e.certificates.map(String)
+            : undefined,
       )
     }
     return {
@@ -179,6 +189,24 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       runApplied(client.PUT('/custom-certificates/{id}', { params: { path: { id } }, body })),
     deleteCertificate: (id: number) =>
       runApplied(client.DELETE('/custom-certificates/{id}', { params: { path: { id } } })),
+    listAuthorities: () => run(client.GET('/certificate-authorities')),
+    generateAuthority: (body: CertificateAuthorityGenerate) =>
+      runApplied(client.POST('/certificate-authorities/generate', { body })),
+    uploadAuthority: (body: CertificateAuthorityUpload) =>
+      runApplied(client.POST('/certificate-authorities', { body })),
+    deleteAuthority: (id: number) =>
+      runApplied(client.DELETE('/certificate-authorities/{id}', { params: { path: { id } } })),
+    issueCertificate: (id: number, body: IssueCertificateRequest) =>
+      runApplied(
+        client.POST('/certificate-authorities/{id}/issue', { params: { path: { id } }, body }),
+      ),
+    reissueCertificate: (id: number, validityDays: number) =>
+      runApplied(
+        client.POST('/custom-certificates/{id}/reissue', {
+          params: { path: { id } },
+          body: { validityDays },
+        }),
+      ),
     /** Certificates Traefik issued, from acme.json (best effort; never an error for the file). */
     listIssuedCertificates: () => run(client.GET('/certificates/issued')),
     listAccessLists: () => run(client.GET('/access-lists')),

@@ -23,7 +23,10 @@ test('configure the DNS challenge provider; values are write-only', async ({ pag
     page.getByRole('heading', { name: 'DNS challenge provider', level: 3 }),
   ).toBeVisible()
   await expect(page.getByText('No DNS provider is configured')).toBeVisible()
-  const save = page.getByRole('button', { name: 'Save' })
+  // The Traefik log and Access log sections have their own Save.
+  const save = page
+    .getByRole('region', { name: 'DNS challenge provider' })
+    .getByRole('button', { name: 'Save' })
   await expect(save).toBeDisabled()
 
   // The Cloudflare preset lists its variables; the required one is checked before sending.

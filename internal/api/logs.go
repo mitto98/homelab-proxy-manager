@@ -3,8 +3,11 @@ package api
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/logtail"
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
+	"github.com/mitto98/homelab-proxy-manager/internal/render"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 )
 
@@ -46,4 +49,29 @@ func (s *Server) UpdateLogSettings(ctx context.Context, req UpdateLogSettingsReq
 		Body:    LogSettings{TraefikLogLevel: LogSettingsTraefikLogLevel(stored.TraefikLogLevel), AccessLog: stored.AccessLog},
 		Headers: UpdateLogSettings200ResponseHeaders{XTraefikRestarted: res.Restarted},
 	}, nil
+}
+
+// ReadLog returns the tail of a Traefik log, or the lines after an offset.
+func (s *Server) ReadLog(_ context.Context, req ReadLogRequestObject) (ReadLogResponseObject, error) {
+	var name string
+	switch req.Source {
+	case "traefik":
+		name = render.TraefikLogFile
+	case "access":
+		name = render.AccessLogFile
+	default:
+		return ReadLog404JSONResponse(Error{Error: "log not found"}), nil
+	}
+	after := int64(-1)
+	if req.Params.After != nil {
+		after = *req.Params.After
+	}
+	lines, next, err := logtail.Read(filepath.Join(s.applier.LogsDir(), name), after, 500)
+	if err != nil {
+		return nil, err
+	}
+	if lines == nil {
+		lines = []string{}
+	}
+	return ReadLog200JSONResponse{Lines: lines, Next: next}, nil
 }

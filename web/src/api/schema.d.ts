@@ -543,6 +543,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/logs/{source}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: "traefik" | "access";
+            };
+            cookie?: never;
+        };
+        /** The recent lines of a Traefik log, or the lines written since an offset */
+        get: operations["readLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dns-providers": {
         parameters: {
             query?: never;
@@ -996,6 +1015,14 @@ export interface components {
             traefikLogLevel: "ERROR" | "WARN" | "INFO" | "DEBUG";
             /** @description Whether Traefik writes an access log */
             accessLog: boolean;
+        };
+        LogLines: {
+            lines: string[];
+            /**
+             * Format: int64
+             * @description Pass as after on the next request
+             */
+            next: number;
         };
         Error: {
             error: string;
@@ -2305,6 +2332,36 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    readLog: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous answer; omit it for the last lines */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                source: "traefik" | "access";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lines and the offset to pass as `after` next time */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogLines"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

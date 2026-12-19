@@ -21,6 +21,8 @@ const valid: HostFormValues = {
   hstsEnabled: false,
   hstsIncludeSubdomains: false,
   accessListId: null,
+  defaultEntrypoint: true,
+  entrypointIds: [],
 }
 const messages = (v: unknown) => {
   const r = hostFormSchema.safeParse(v)
@@ -155,5 +157,33 @@ describe('Access List selection', () => {
   it('refuses a list id that is not a number', () => {
     expect(messages({ ...valid, accessListId: 'x' })).toHaveLength(1)
     expect(messages({ ...valid, accessListId: undefined })).toHaveLength(1)
+  })
+})
+
+describe('Served on (entrypoints)', () => {
+  it('starts a new host on the default entrypoint with no extras', () => {
+    expect(newHostValues).toMatchObject({ defaultEntrypoint: true, entrypointIds: [] })
+    expect(messages(valid)).toEqual([])
+  })
+
+  it('needs at least one entrypoint when the default one is off', () => {
+    expect(messages({ ...valid, defaultEntrypoint: false, entrypointIds: [] })).toEqual([
+      'entrypointIds: Choose at least one entrypoint',
+    ])
+    expect(messages({ ...valid, defaultEntrypoint: false, entrypointIds: [3] })).toEqual([])
+    expect(messages({ ...valid, defaultEntrypoint: true, entrypointIds: [3] })).toEqual([])
+  })
+
+  it('sends the choice in the request', () => {
+    expect(
+      formValuesToInput({ ...valid, defaultEntrypoint: false, entrypointIds: [3, 5] }),
+    ).toMatchObject({ defaultEntrypoint: false, entrypointIds: [3, 5] })
+    expect(formValuesToInput(valid)).toMatchObject({ defaultEntrypoint: true, entrypointIds: [] })
+  })
+
+  it('reads the choice of a stored host back into the form', () => {
+    expect(
+      hostToFormValues(host({ id: 1, defaultEntrypoint: false, entrypointIds: [2] })),
+    ).toMatchObject({ defaultEntrypoint: false, entrypointIds: [2] })
   })
 })

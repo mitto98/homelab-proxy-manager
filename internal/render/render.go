@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -44,6 +45,10 @@ const (
 type Input struct {
 	Settings model.Settings
 	Hosts    []model.Host
+	// Entrypoints are the extra listeners hosts may be served on, besides the
+	// default web/websecure pair. Each one renders its own Traefik entrypoints
+	// (see [entryPointName]).
+	Entrypoints []model.Entrypoint
 	// Resolvers become the certificatesResolvers of the static config.
 	Resolvers []model.Resolver
 	// DynamicDir is the absolute path of the directory Traefik's file provider
@@ -115,6 +120,9 @@ type Model struct {
 	// (the model validates targets before they are stored, so this is a
 	// stored value that no longer parses).
 	badRedirects []string
+	// missingEntrypoints records hosts that name an extra entrypoint the input
+	// lacks; the host would silently lose that listener.
+	missingEntrypoints []string
 	// missingCerts records custom certificate ids an enabled host references
 	// that the input does not hold.
 	missingCerts []int64
@@ -330,14 +338,28 @@ type API struct {
 	Dashboard bool `yaml:"dashboard"`
 }
 
+// entryPointName is the Traefik entrypoint of an extra entrypoint's HTTP
+// ("web") or HTTPS ("websecure") listener. Derived from the ID only.
+func entryPointName(id int64, kind string) string {
+	return "ep-" + strconv.FormatInt(id, 10) + "-" + kind
+}
+
+// listenAddress is the static address of a listener: every interface when the
+// entrypoint has no bind address.
+func listenAddress(bindIP string, port int) string {
+	if bindIP == "" {
+		return ":" + strconv.Itoa(port)
+	}
+	return net.JoinHostPort(bindIP, strconv.Itoa(port))
+}
+
 // Names derived from IDs only, never from user input.
-func routerName(id int64) string      { return "host-" + strconv.FormatInt(id, 10) + "-http" }
-func httpsRouterName(id int64) string { return "host-" + strconv.FormatInt(id, 10) + "-https" }
-func serviceName(id int64) string     { return "host-" + strconv.FormatInt(id, 10) }
-func redirectName(id int64) string    { return "host-" + strconv.FormatInt(id, 10) + "-redirect-https" }
-func accessIPName(id int64) string    { return "access-list-" + strconv.FormatInt(id, 10) + "-ip" }
-func accessAuthName(id int64) string  { return "access-list-" + strconv.FormatInt(id, 10) + "-auth" }
-func hstsName(id int64) string        { return "host-" + strconv.FormatInt(id, 10) + "-hsts" }
+func routerName(id int64) string     { return "host-" + strconv.FormatInt(id, 10) + "-http" }
+func serviceName(id int64) string    { return "host-" + strconv.FormatInt(id, 10) }
+func redirectName(id int64) string   { return "host-" + strconv.FormatInt(id, 10) + "-redirect-https" }
+func accessIPName(id int64) string   { return "access-list-" + strconv.FormatInt(id, 10) + "-ip" }
+func accessAuthName(id int64) string { return "access-list-" + strconv.FormatInt(id, 10) + "-auth" }
+func hstsName(id int64) string       { return "host-" + strconv.FormatInt(id, 10) + "-hsts" }
 
 // targetRedirectName is a Redirection Host's redirect to its target, not to be
 // confused with redirectName, the redirect from HTTP to HTTPS.
@@ -396,6 +418,11 @@ func Build(in Input) Model {
 		lists[l.ID] = l
 	}
 	var missingLists []string
+	eps := make(map[int64]model.Entrypoint, len(in.Entrypoints))
+	for _, e := range in.Entrypoints {
+		eps[e.ID] = e
+	}
+	var missingEntrypoints []string
 	for _, h := range hosts {
 		// Disabled hosts are left out entirely, and so are kinds the renderer
 		// does not know.
@@ -406,21 +433,17 @@ func Build(in Input) Model {
 			http.Routers = map[string]Router{}
 			http.Services = map[string]Service{}
 		}
+		ls := hostListeners(h, in.Settings, eps, &missingEntrypoints)
 		if h.Kind == model.KindRedirect {
-			if dup := buildRedirect(&http, in.Settings, h, usedCerts, &badTargets); dup {
+			if dup := buildRedirect(&http, ls, h, usedCerts, &badTargets); dup {
 				dups = append(dups, routerName(h.ID))
 			}
 			continue
 		}
-		rules := make([]string, len(h.Domains))
-		for i, d := range h.Domains {
-			rules[i] = "Host(`" + d + "`)"
-		}
+		rule := hostRule(h.Domains)
 		if _, dup := http.Routers[routerName(h.ID)]; dup {
 			dups = append(dups, routerName(h.ID))
 		}
-		rule := strings.Join(rules, " || ")
-		httpRouter := Router{Rule: rule, EntryPoints: []string{EntryPointWeb}, Service: serviceName(h.ID)}
 		// The Access List middlewares come first, so a request is refused
 		// before anything else (HSTS headers, the upstream) happens.
 		var access []string
@@ -432,53 +455,20 @@ func Build(in Input) Model {
 				access = accessMiddlewares(&http, l)
 			}
 		}
-		httpRouter.Middlewares = slices.Clone(access)
-		if h.ACMEResolverID != nil || h.CustomCertificateID != nil {
-			// A host with a certificate is also served on websecure, with the
-			// resolver that obtains it or the custom certificate Traefik finds
-			// by name.
-			tlsCfg := &RouterTLS{}
-			if h.ACMEResolverID != nil {
-				tlsCfg.CertResolver = ResolverName(*h.ACMEResolverID)
-				tlsCfg.Domains = tlsDomains(h.Domains)
-			} else {
-				usedCerts[*h.CustomCertificateID] = true
+		plain, secure := slices.Clone(access), slices.Clone(access)
+		tls := hostTLS(h, usedCerts)
+		if tls != nil && h.HSTSEnabled {
+			if http.Middlewares == nil {
+				http.Middlewares = map[string]Middleware{}
 			}
-			httpsRouter := Router{
-				Rule: rule, EntryPoints: []string{EntryPointWebsecure}, Service: serviceName(h.ID),
-				TLS: tlsCfg, Middlewares: slices.Clone(access),
-			}
-			if h.HSTSEnabled {
-				if http.Middlewares == nil {
-					http.Middlewares = map[string]Middleware{}
-				}
-				http.Middlewares[hstsName(h.ID)] = Middleware{Headers: &Headers{
-					STSSeconds: HSTSMaxAgeSeconds, STSIncludeSubdomains: h.HSTSIncludeSubdomains, ForceSTSHeader: true,
-				}}
-				httpsRouter.Middlewares = append(httpsRouter.Middlewares, hstsName(h.ID))
-			}
-			http.Routers[httpsRouterName(h.ID)] = httpsRouter
-
-			if h.ForceHTTPS {
-				// The redirect answers before the service is reached.
-				if http.Middlewares == nil {
-					http.Middlewares = map[string]Middleware{}
-				}
-				rs := &RedirectScheme{Scheme: "https", Permanent: true}
-				// Traefik drops the port when none is configured, and also when
-				// it is 443; send the user to the real HTTPS port otherwise.
-				if in.Settings.HTTPSPort != 443 {
-					rs.Port = strconv.Itoa(in.Settings.HTTPSPort)
-				}
-				http.Middlewares[redirectName(h.ID)] = Middleware{RedirectScheme: rs}
-				// Only the redirect: it reveals nothing, and asking for a
-				// password on plain HTTP would send it unencrypted. The
-				// restriction applies on the HTTPS router the user lands on.
-				httpRouter.Middlewares = []string{redirectName(h.ID)}
-				httpRouter.Service = NoopService
-			}
+			http.Middlewares[hstsName(h.ID)] = Middleware{Headers: &Headers{
+				STSSeconds: HSTSMaxAgeSeconds, STSIncludeSubdomains: h.HSTSIncludeSubdomains, ForceSTSHeader: true,
+			}}
+			secure = append(secure, hstsName(h.ID))
 		}
-		http.Routers[routerName(h.ID)] = httpRouter
+		for _, l := range ls {
+			addRouters(&http, l, rule, serviceName(h.ID), plain, secure, tls, h.ForceHTTPS)
+		}
 		lb := LoadBalancer{Servers: []Server{{URL: upstreamURL(h)}}}
 		if h.UpstreamSkipTLSVerify {
 			lb.ServersTransport = SkipTLSVerifyTransport
@@ -492,28 +482,136 @@ func Build(in Input) Model {
 
 	tlsSection, certFiles, missing := customCertificates(in, usedCerts)
 
+	entryPoints := map[string]EntryPoint{
+		EntryPointWeb:       {Address: ":" + strconv.Itoa(in.Settings.HTTPPort)},
+		EntryPointWebsecure: {Address: ":" + strconv.Itoa(in.Settings.HTTPSPort)},
+		// Loopback only. Without an explicit 127.0.0.1 here Traefik would
+		// serve its unauthenticated API on every interface.
+		EntryPointAPI: {Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))},
+	}
+	for _, e := range in.Entrypoints {
+		// No HTTP port, no plain-HTTP listener: the entrypoint is HTTPS only.
+		if e.HTTPPort != nil {
+			entryPoints[entryPointName(e.ID, "web")] = EntryPoint{Address: listenAddress(e.BindIP, *e.HTTPPort)}
+		}
+		entryPoints[entryPointName(e.ID, "websecure")] = EntryPoint{Address: listenAddress(e.BindIP, e.HTTPSPort)}
+	}
+
 	return Model{
-		duplicateRouters: dups,
-		badRedirects:     badTargets,
-		missingCerts:     missing,
-		missingLists:     missingLists,
-		CertFiles:        certFiles,
-		Dynamic:          Dynamic{HTTP: http, TLS: tlsSection},
+		duplicateRouters:   dups,
+		badRedirects:       badTargets,
+		missingCerts:       missing,
+		missingLists:       missingLists,
+		missingEntrypoints: missingEntrypoints,
+		CertFiles:          certFiles,
+		Dynamic:            Dynamic{HTTP: http, TLS: tlsSection},
 		Static: Static{
-			Global: Global{},
-			EntryPoints: map[string]EntryPoint{
-				EntryPointWeb:       {Address: ":" + strconv.Itoa(in.Settings.HTTPPort)},
-				EntryPointWebsecure: {Address: ":" + strconv.Itoa(in.Settings.HTTPSPort)},
-				// Loopback only. Without an explicit 127.0.0.1 here Traefik would
-				// serve its unauthenticated API on every interface.
-				EntryPointAPI: {Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))},
-			},
-			Providers: Providers{File: FileProvider{Directory: in.DynamicDir, Watch: true}},
-			API:       API{Insecure: true, Dashboard: false},
+			Global:      Global{},
+			EntryPoints: entryPoints,
+			Providers:   Providers{File: FileProvider{Directory: in.DynamicDir, Watch: true}},
+			API:         API{Insecure: true, Dashboard: false},
 
 			CertificatesResolvers: certificatesResolvers(in),
 		},
 	}
+}
+
+// listener is one pair of entrypoints a host is served on: the default
+// web/websecure pair, or an extra entrypoint. Router names, entrypoints and the
+// HTTP-to-HTTPS redirect come from it, so both kinds go through [addRouters].
+type listener struct {
+	stem            string // router name stem: "host-7", or "host-7-ep-2" on entrypoint 2
+	web             string // plain-HTTP entrypoint, "" when there is none
+	websecure       string // HTTPS entrypoint
+	redirect        string // middleware sending HTTP to HTTPS
+	publicHTTPSPort int    // the port the redirect sends the client to
+}
+
+// hostListeners returns where a host is served. A host with no extra entrypoint
+// is always on the default pair, so an empty EntrypointIDs counts as default
+// too. An unknown entrypoint id is recorded in missing and skipped.
+func hostListeners(h model.Host, s model.Settings, eps map[int64]model.Entrypoint, missing *[]string) []listener {
+	stem := "host-" + strconv.FormatInt(h.ID, 10)
+	var ls []listener
+	if h.DefaultEntrypoint || len(h.EntrypointIDs) == 0 {
+		ls = append(ls, listener{stem: stem, web: EntryPointWeb, websecure: EntryPointWebsecure,
+			redirect: redirectName(h.ID), publicHTTPSPort: s.HTTPSPort})
+	}
+	for _, id := range h.EntrypointIDs {
+		e, ok := eps[id]
+		if !ok {
+			*missing = append(*missing, fmt.Sprintf("host %d refers to entrypoint %d, which does not exist", h.ID, id))
+			continue
+		}
+		l := listener{
+			stem:      stem + "-ep-" + strconv.FormatInt(e.ID, 10),
+			websecure: entryPointName(e.ID, "websecure"),
+			// The redirect is shared by every host on this entrypoint.
+			redirect:        entryPointName(e.ID, "redirect-https"),
+			publicHTTPSPort: e.HTTPSPort,
+		}
+		if e.HTTPPort != nil {
+			l.web = entryPointName(e.ID, "web")
+		}
+		if e.PublicHTTPSPort != 0 {
+			l.publicHTTPSPort = e.PublicHTTPSPort
+		}
+		ls = append(ls, l)
+	}
+	return ls
+}
+
+// hostTLS is the TLS block of a host's HTTPS routers, nil for a host without a
+// certificate. A custom certificate is recorded in used so the tls section
+// carries it.
+func hostTLS(h model.Host, used map[int64]bool) *RouterTLS {
+	if !h.HasCertificate() {
+		return nil
+	}
+	tls := &RouterTLS{}
+	if h.ACMEResolverID != nil {
+		tls.CertResolver = ResolverName(*h.ACMEResolverID)
+		tls.Domains = tlsDomains(h.Domains)
+	} else {
+		used[*h.CustomCertificateID] = true
+	}
+	return tls
+}
+
+// addRouters adds the routers of one host on one listener: an HTTP router when
+// the listener has a plain-HTTP entrypoint, and an HTTPS router when the host has
+// a certificate (tls non-nil). Proxy and Redirection Hosts both use it, with plain
+// and secure carrying their middlewares and service their service. With force the
+// HTTP router only redirects, through the listener's redirect middleware, and so
+// needs no service.
+func addRouters(http *HTTP, l listener, rule, service string, plain, secure []string, tls *RouterTLS, force bool) {
+	if l.web != "" {
+		r := Router{Rule: rule, EntryPoints: []string{l.web}, Service: service, Middlewares: slices.Clone(plain)}
+		// Only with a certificate: forcing HTTPS without one has nowhere to go.
+		if force && tls != nil {
+			if http.Middlewares == nil {
+				http.Middlewares = map[string]Middleware{}
+			}
+			http.Middlewares[l.redirect] = redirectToHTTPS(l.publicHTTPSPort)
+			r.Middlewares = []string{l.redirect}
+			r.Service = NoopService
+		}
+		http.Routers[l.stem+"-http"] = r
+	}
+	if tls != nil {
+		http.Routers[l.stem+"-https"] = Router{Rule: rule, EntryPoints: []string{l.websecure}, Service: service,
+			TLS: tls, Middlewares: slices.Clone(secure)}
+	}
+}
+
+// redirectToHTTPS sends plain HTTP to HTTPS. Traefik drops the port when none is
+// configured, and also when it is 443; send the user to the real port otherwise.
+func redirectToHTTPS(httpsPort int) Middleware {
+	rs := &RedirectScheme{Scheme: "https", Permanent: true}
+	if httpsPort != 443 {
+		rs.Port = strconv.Itoa(httpsPort)
+	}
+	return Middleware{RedirectScheme: rs}
 }
 
 // customCertificates renders the "tls" section for the certificates in use, in
@@ -657,6 +755,12 @@ func (m Model) Validate() error {
 	if len(m.missingLists) > 0 {
 		return errors.New(m.missingLists[0])
 	}
+	if len(m.missingEntrypoints) > 0 {
+		return errors.New(m.missingEntrypoints[0])
+	}
+	if err := checkListeners(m.Static.EntryPoints); err != nil {
+		return err
+	}
 	for _, name := range sortedKeys(h.Routers) {
 		r := h.Routers[name]
 		if strings.TrimSpace(r.Rule) == "" {
@@ -751,6 +855,43 @@ func marshal(v any) ([]byte, error) {
 		return nil, fmt.Errorf("marshal config: %w", err)
 	}
 	return b, nil
+}
+
+// checkListeners refuses two entrypoints that would bind one port on an address
+// they share: the same IP, or either one on every interface (an empty IP). The
+// second listener could never serve, and Traefik may refuse to start.
+func checkListeners(eps map[string]EntryPoint) error {
+	type bind struct {
+		name string
+		b    model.Bind
+	}
+	names := sortedKeys(eps)
+	binds := make([]bind, 0, len(names))
+	for _, n := range names {
+		host, port, err := net.SplitHostPort(eps[n].Address)
+		if err != nil {
+			return fmt.Errorf("entrypoint %q has an address %q that is not host:port", n, eps[n].Address)
+		}
+		var ip netip.Addr
+		if host != "" {
+			if ip, err = netip.ParseAddr(host); err != nil {
+				return fmt.Errorf("entrypoint %q has an address %q that is not an IP", n, eps[n].Address)
+			}
+		}
+		p, err := strconv.Atoi(port)
+		if err != nil {
+			return fmt.Errorf("entrypoint %q has an address %q whose port is not a number", n, eps[n].Address)
+		}
+		binds = append(binds, bind{n, model.Bind{IP: ip, Port: p}})
+	}
+	for i, a := range binds {
+		for _, b := range binds[i+1:] {
+			if a.b.Clashes(b.b) {
+				return fmt.Errorf("entrypoints %q and %q both listen on port %d", a.name, b.name, a.b.Port)
+			}
+		}
+	}
+	return nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {

@@ -8,6 +8,7 @@ export const redirectionHostsKey = ['redirection-hosts'] as const
 export const hostStatusesKey = ['host-statuses'] as const
 export const systemStatusKey = ['system-status'] as const
 export const resolversKey = ['acme-resolvers'] as const
+export const entrypointsKey = ['entrypoints'] as const
 export const certificatesKey = ['custom-certificates'] as const
 export const issuedCertificatesKey = ['issued-certificates'] as const
 export const accessListsKey = ['access-lists'] as const

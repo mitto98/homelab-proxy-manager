@@ -111,3 +111,30 @@ describe('describeRedirect', () => {
     expect(describeRedirect({ ...base }).at(-1)).toContain('redirected to the target directly')
   })
 })
+
+describe('Served on (entrypoints)', () => {
+  it('starts on the default entrypoint with no extras', () => {
+    expect(newRedirectValues).toMatchObject({ defaultEntrypoint: true, entrypointIds: [] })
+    expect(redirectFormSchema.safeParse(valid).success).toBe(true)
+  })
+
+  it('needs at least one entrypoint when the default one is off', () => {
+    const none = redirectFormSchema.safeParse({ ...valid, defaultEntrypoint: false })
+    expect(none.success).toBe(false)
+    expect(none.success ? [] : none.error.issues.map((i) => i.message)).toEqual([
+      'Choose at least one entrypoint',
+    ])
+    expect(
+      redirectFormSchema.safeParse({ ...valid, defaultEntrypoint: false, entrypointIds: [4] })
+        .success,
+    ).toBe(true)
+  })
+
+  it('sends and reads back the choice', () => {
+    expect(
+      redirectValuesToInput({ ...valid, defaultEntrypoint: false, entrypointIds: [4] }),
+    ).toMatchObject({ defaultEntrypoint: false, entrypointIds: [4] })
+    const h = redirectionHost({ id: 1, defaultEntrypoint: false, entrypointIds: [4] })
+    expect(redirectToFormValues(h)).toMatchObject({ defaultEntrypoint: false, entrypointIds: [4] })
+  })
+})

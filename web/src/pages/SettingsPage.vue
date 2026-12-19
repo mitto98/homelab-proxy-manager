@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
+import EntrypointsSection from '@/components/entrypoints/EntrypointsSection.vue'
 import DnsProviderSection from '@/components/settings/DnsProviderSection.vue'
 import { useDnsProvidersQuery, useDnsSettingsQuery } from '@/dns/queries'
 
@@ -30,5 +31,6 @@ function retry() {
   <!-- One FormSection per group of settings; later slices add their own below. -->
   <div v-else class="max-w-3xl space-y-6">
     <DnsProviderSection :dns="dns.data.value!" :providers="providers.data.value!" />
+    <EntrypointsSection />
   </div>
 </template>

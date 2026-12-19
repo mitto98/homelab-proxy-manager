@@ -7,6 +7,8 @@ import { useResolversQuery } from '@/acme/queries'
 import { challengeLabel } from '@/acme/schema'
 import { ApiError, type AcmeResolver, type RedirectionHost } from '@/api/client'
 import { useCertificatesQuery } from '@/certificates/queries'
+import { useEntrypointsQuery } from '@/entrypoints/queries'
+import ServedOnField from '@/components/entrypoints/ServedOnField.vue'
 import { expiryOf } from '@/certificates/schema'
 import FormSection from '@/components/FormSection.vue'
 import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
@@ -64,6 +66,9 @@ const dirty = computed(() => meta.value.dirty)
 
 const resolversQuery = useResolversQuery()
 const resolvers = computed(() => resolversQuery.data.value ?? [])
+// The extra entrypoints for "Served on". Hidden while there are none.
+const entrypointsQuery = useEntrypointsQuery()
+const entrypoints = computed(() => entrypointsQuery.data.value ?? [])
 const certificatesQuery = useCertificatesQuery()
 const certificates = computed(() => certificatesQuery.data.value ?? [])
 const noCertificateSources = computed(
@@ -241,6 +246,8 @@ defineExpose({ dirty })
             <FormLabel>Enabled</FormLabel>
           </FormItem>
         </FormField>
+
+        <ServedOnField :entrypoints="entrypoints" />
       </FormSection>
 
       <FormSection

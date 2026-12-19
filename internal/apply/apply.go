@@ -205,6 +205,10 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		if err != nil {
 			return fmt.Errorf("read resolvers: %w", err)
 		}
+		entrypoints, err := tx.ListEntrypoints(ctx)
+		if err != nil {
+			return fmt.Errorf("read entrypoints: %w", err)
+		}
 		accessLists, err := tx.ListAccessLists(ctx)
 		if err != nil {
 			return fmt.Errorf("read access lists: %w", err)
@@ -220,7 +224,7 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 			return fmt.Errorf("read DNS provider: %w", err)
 		}
 		m := render.Build(render.Input{
-			Settings: settings, Hosts: hosts, Resolvers: resolvers, DNSProvider: dnsProvider,
+			Settings: settings, Hosts: hosts, Resolvers: resolvers, Entrypoints: entrypoints, DNSProvider: dnsProvider,
 			DynamicDir: a.dynDir, ACMEStorage: a.acmeP,
 			Certificates: certs, AccessLists: accessLists, CertsDir: a.certsDir,
 		})

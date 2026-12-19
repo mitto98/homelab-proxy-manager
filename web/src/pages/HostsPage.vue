@@ -5,6 +5,7 @@ import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
 import HostSheet from '@/components/hosts/HostSheet.vue'
 import HostsTable from '@/components/hosts/HostsTable.vue'
+import { useEntrypointsQuery } from '@/entrypoints/queries'
 import { useHostsQuery } from '@/hosts/queries'
 import { statusView } from '@/hosts/status'
 import { useHostStatusesQuery } from '@/status/queries'
@@ -14,6 +15,7 @@ const { data: hosts, isPending, error, isFetching, refetch } = useHostsQuery()
 // Polled; a failed status call keeps the last answer (data stays) and the table
 // still works, so this page shows no error for it.
 const { data: statusList } = useHostStatusesQuery()
+const { data: entrypointList } = useEntrypointsQuery()
 const statuses = computed(() =>
   Object.fromEntries((statusList.value ?? []).map((s) => [s.hostId, s])),
 )
@@ -46,6 +48,7 @@ function openSheet(host: Host | null) {
     v-else
     :hosts="hosts ?? []"
     :statuses="statuses"
+    :entrypoints="entrypointList ?? []"
     @add="openSheet(null)"
     @edit="openSheet"
   />

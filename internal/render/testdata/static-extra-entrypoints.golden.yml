@@ -1,0 +1,25 @@
+global:
+    checkNewVersion: false
+    sendAnonymousUsage: false
+entryPoints:
+    ep-1-websecure:
+        address: 192.168.1.5:8443
+    ep-2-web:
+        address: 10.0.0.1:8080
+    ep-2-websecure:
+        address: 10.0.0.1:8444
+    ep-3-websecure:
+        address: :9443
+    traefik:
+        address: 127.0.0.1:8899
+    web:
+        address: :80
+    websecure:
+        address: :443
+providers:
+    file:
+        directory: /data/dynamic
+        watch: true
+api:
+    insecure: true
+    dashboard: false

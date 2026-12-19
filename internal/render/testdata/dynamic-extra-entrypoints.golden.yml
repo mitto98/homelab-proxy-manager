@@ -1,0 +1,42 @@
+http:
+    routers:
+        host-1-ep-2-https:
+            rule: Host(`app.example.com`)
+            entryPoints:
+                - ep-2-websecure
+            service: host-1
+            tls:
+                certResolver: resolver-1
+        host-1-http:
+            rule: Host(`app.example.com`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-1-redirect-https
+        host-1-https:
+            rule: Host(`app.example.com`)
+            entryPoints:
+                - websecure
+            service: host-1
+            tls:
+                certResolver: resolver-1
+        host-2-ep-3-http:
+            rule: Host(`only3.example.com`)
+            entryPoints:
+                - ep-3-web
+            service: host-2
+    middlewares:
+        host-1-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://192.168.1.10:8080
+        host-2:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.5:8000

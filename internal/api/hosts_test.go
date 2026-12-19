@@ -63,7 +63,8 @@ func TestHostsCRUD(t *testing.T) {
 		Id: created.Id, Kind: "proxy", Enabled: true,
 		Domains:        []string{"app.example.com", "www.example.com"}, // lower-cased, order kept
 		UpstreamScheme: "http", UpstreamHost: "192.168.1.20", UpstreamPort: 8080,
-		UpstreamSkipTlsVerify: false, CreatedAt: created.CreatedAt, UpdatedAt: created.UpdatedAt,
+		UpstreamSkipTlsVerify: false, DefaultEntrypoint: true, EntrypointIds: []int64{},
+		CreatedAt: created.CreatedAt, UpdatedAt: created.UpdatedAt,
 	}
 	if created.Id == 0 || !reflect.DeepEqual(created, want) {
 		t.Fatalf("created host:\n got  %+v\n want %+v", created, want)

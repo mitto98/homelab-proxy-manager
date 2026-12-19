@@ -12,6 +12,8 @@
 
 **Custom Certificate** — A TLS certificate and private key that an administrator uploaded, used instead of an automatically issued one.
 
+**Entrypoint** — A listener Traefik accepts traffic on. The default Entrypoint is the HTTP/HTTPS port pair from the settings, on every interface. An administrator can add extra Entrypoints, each with an optional bind IP, an optional HTTP port, an HTTPS port and a public HTTPS port (the port visitors use when a router forwards to it, used in HTTPS redirects). Each host chooses which Entrypoints serve it.
+
 **Access List** — A named set of rules (allowed users or IP ranges) that can be attached to a Proxy Host to restrict who may reach it.
 
 **User** — A person who can sign in to the Panel. The first User is the administrator created at first run.

@@ -68,6 +68,9 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkAccessList(ctx, h.AccessListID); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkEntrypoints(ctx, h.EntrypointIDs); err != nil {
+		return model.Host{}, err
+	}
 	if err := t.checkRedirectCycle(ctx, h); err != nil {
 		return model.Host{}, err
 	}
@@ -75,11 +78,13 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO hosts (kind, enabled, upstream_scheme, upstream_host, upstream_port, upstream_skip_tls_verify,
 		                    redirect_target, redirect_status_code, redirect_preserve_path,
-		                    acme_resolver_id, custom_certificate_id, access_list_id, force_https, hsts_enabled, hsts_include_subdomains)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                    acme_resolver_id, custom_certificate_id, access_list_id, force_https, hsts_enabled, hsts_include_subdomains,
+		                    default_entrypoint)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.Kind, h.Enabled, nullString(h.UpstreamScheme), nullString(h.UpstreamHost), nullPort(h.UpstreamPort), h.UpstreamSkipTLSVerify,
 		target, code, preserve,
-		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
+		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains,
+		h.DefaultEntrypoint)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -88,6 +93,9 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 		return model.Host{}, err
 	}
 	if err := t.insertDomains(ctx, id, h.Domains); err != nil {
+		return model.Host{}, err
+	}
+	if err := t.insertEntrypoints(ctx, id, h.EntrypointIDs); err != nil {
 		return model.Host{}, err
 	}
 	return t.GetHost(ctx, id)
@@ -117,6 +125,9 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	if err := t.checkAccessList(ctx, h.AccessListID); err != nil {
 		return model.Host{}, err
 	}
+	if err := t.checkEntrypoints(ctx, h.EntrypointIDs); err != nil {
+		return model.Host{}, err
+	}
 	if err := t.checkRedirectCycle(ctx, h); err != nil {
 		return model.Host{}, err
 	}
@@ -127,11 +138,12 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 		`UPDATE hosts SET enabled = ?, upstream_scheme = ?, upstream_host = ?, upstream_port = ?,
 		        upstream_skip_tls_verify = ?, redirect_target = ?, redirect_status_code = ?, redirect_preserve_path = ?,
 		        acme_resolver_id = ?, custom_certificate_id = ?, access_list_id = ?, force_https = ?, hsts_enabled = ?,
-		        hsts_include_subdomains = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		        hsts_include_subdomains = ?, default_entrypoint = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ? AND kind = ?`,
 		h.Enabled, nullString(h.UpstreamScheme), nullString(h.UpstreamHost), nullPort(h.UpstreamPort), h.UpstreamSkipTLSVerify,
 		target, code, preserve,
-		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains, h.ID, h.Kind)
+		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains,
+		h.DefaultEntrypoint, h.ID, h.Kind)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -144,6 +156,12 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 		return model.Host{}, err
 	}
 	if err := t.insertDomains(ctx, h.ID, h.Domains); err != nil {
+		return model.Host{}, err
+	}
+	if _, err := t.q.ExecContext(ctx, `DELETE FROM host_entrypoints WHERE host_id = ?`, h.ID); err != nil {
+		return model.Host{}, err
+	}
+	if err := t.insertEntrypoints(ctx, h.ID, h.EntrypointIDs); err != nil {
 		return model.Host{}, err
 	}
 	return t.GetHost(ctx, h.ID)
@@ -300,7 +318,8 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		`SELECT h.id, h.kind, h.enabled, COALESCE(h.upstream_scheme, ''), COALESCE(h.upstream_host, ''),
 		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify,
 		        COALESCE(h.redirect_target, ''), h.redirect_status_code, h.redirect_preserve_path, h.acme_resolver_id, h.custom_certificate_id,
-		        h.access_list_id, h.force_https, h.hsts_enabled, h.hsts_include_subdomains, h.created_at, h.updated_at
+		        h.access_list_id, h.force_https, h.hsts_enabled, h.hsts_include_subdomains, h.default_entrypoint,
+		        h.created_at, h.updated_at
 		   FROM hosts h `+where+` ORDER BY h.id`, args...)
 	if err != nil {
 		return nil, err
@@ -314,7 +333,7 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		if err := rows.Scan(&h.ID, &h.Kind, &h.Enabled, &h.UpstreamScheme, &h.UpstreamHost,
 			&h.UpstreamPort, &h.UpstreamSkipTLSVerify,
 			&h.RedirectTarget, &h.RedirectStatusCode, &h.RedirectPreservePath, &h.ACMEResolverID, &h.CustomCertificateID,
-			&h.AccessListID, &h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
+			&h.AccessListID, &h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &h.DefaultEntrypoint, &created, &updated); err != nil {
 			return nil, err
 		}
 		if h.CreatedAt, err = time.Parse(timeLayout, created); err != nil {
@@ -328,6 +347,7 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 			h.RedirectStatusCode, h.RedirectPreservePath = 0, false
 		}
 		h.Domains = []string{}
+		h.EntrypointIDs = []int64{}
 		byID[h.ID] = len(hosts)
 		hosts = append(hosts, h)
 	}
@@ -353,7 +373,54 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 			hosts[i].Domains = append(hosts[i].Domains, domain)
 		}
 	}
-	return hosts, drows.Err()
+	if err := drows.Err(); err != nil {
+		return nil, err
+	}
+	drows.Close()
+
+	// Extra entrypoints in id order.
+	erows, err := t.q.QueryContext(ctx,
+		`SELECT he.host_id, he.entrypoint_id FROM host_entrypoints he JOIN hosts h ON h.id = he.host_id `+where+` ORDER BY he.entrypoint_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer erows.Close()
+	for erows.Next() {
+		var id, ep int64
+		if err := erows.Scan(&id, &ep); err != nil {
+			return nil, err
+		}
+		if i, ok := byID[id]; ok {
+			hosts[i].EntrypointIDs = append(hosts[i].EntrypointIDs, ep)
+		}
+	}
+	return hosts, erows.Err()
+}
+
+// checkEntrypoints returns a *model.ValidationError on entrypointIds when one of
+// the ids names no entrypoint. The foreign key would refuse it too, but with an
+// error nobody can show next to the right input.
+func (t *Tx) checkEntrypoints(ctx context.Context, ids []int64) error {
+	for _, id := range ids {
+		var n int
+		if err := t.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM entrypoints WHERE id = ?`, id).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return &model.ValidationError{Field: "entrypointIds", Message: fmt.Sprintf("entrypoint %d does not exist", id)}
+		}
+	}
+	return nil
+}
+
+func (t *Tx) insertEntrypoints(ctx context.Context, hostID int64, ids []int64) error {
+	for _, id := range ids {
+		if _, err := t.q.ExecContext(ctx,
+			`INSERT INTO host_entrypoints (host_id, entrypoint_id) VALUES (?, ?)`, hostID, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nullString and nullPort store an empty upstream field as NULL, which is what

@@ -96,7 +96,8 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
   await customTab().click()
   await expect(add('Add custom certificate')).toBeVisible()
   await page.goto('/settings')
-  await expect(add('Save')).toBeVisible()
+  // DNS provider, Traefik log and Access log each have their own Save.
+  await expect(add('Save')).toHaveCount(3)
   await expect(nav.getByRole('link', { name: 'Users' })).toBeVisible()
   await signOut(page)
 
@@ -135,6 +136,8 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
 
   await nav.getByRole('link', { name: 'Settings' }).click()
   await expect(page.getByLabel('Provider', { exact: true })).toBeDisabled()
+  await expect(page.getByLabel('Log level')).toBeDisabled()
+  await expect(page.getByLabel('Write an access log')).toBeDisabled()
   await expect(add('Save')).toHaveCount(0)
 
   await page.goto('/users')

@@ -6,6 +6,8 @@
 #   flow.sh create    create the admin, create a Proxy Host, wait until a request
 #                     on the web entrypoint reaches the upstream
 #   flow.sh routed    assert such a request still reaches the upstream
+#   flow.sh logs      turn the access log on (INFO level), send a request, and wait
+#                     until the Panel's Logs API shows it and Traefik's own log
 #   flow.sh disable   disable the host and wait until the same request gets 404
 #
 # Environment (all required):
@@ -71,6 +73,16 @@ reaches_upstream() {
 	[ "$(through_traefik)" = 200 ] && grep -q "Host: $DOMAIN" "$out"
 }
 
+# The access log names the router that served the request: host-<id>-http.
+access_logged() {
+	through_traefik >/dev/null
+	[ "$(api GET /api/logs/access)" = 200 ] && grep -q "host-$(cat "$STATE_DIR/host_id")-http" "$out"
+}
+
+traefik_logged() {
+	[ "$(api GET /api/logs/traefik)" = 200 ] && grep -q '"lines":\["' "$out"
+}
+
 is_not_found() {
 	[ "$(through_traefik)" = 404 ]
 }
@@ -98,6 +110,13 @@ create)
 routed)
 	wait_until "a request for $DOMAIN reaches the upstream through Traefik" reaches_upstream
 	;;
+logs)
+	status=$(api PUT /api/settings/logs '{"traefikLogLevel":"INFO","accessLog":true}')
+	[ "$status" = 200 ] || fail "PUT /api/settings/logs returned $status: $(cat "$out")"
+	echo "ok: access log on, level INFO"
+	wait_until "the access log shows a request for $DOMAIN on the Logs API" access_logged
+	wait_until "Traefik's own log is readable on the Logs API" traefik_logged
+	;;
 disable)
 	id=$(cat "$STATE_DIR/host_id")
 	body=$(printf '{"domains":["%s"],"upstreamScheme":"http","upstreamHost":"%s","upstreamPort":%s,"enabled":false}' \
@@ -108,7 +127,7 @@ disable)
 	wait_until "a request for $DOMAIN gets 404 from Traefik" is_not_found
 	;;
 *)
-	echo "usage: flow.sh create|routed|disable" >&2
+	echo "usage: flow.sh create|routed|logs|disable" >&2
 	exit 2
 	;;
 esac

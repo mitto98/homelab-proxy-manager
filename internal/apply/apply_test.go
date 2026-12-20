@@ -225,7 +225,7 @@ func TestRestartOnlyWhenStaticContentChanges(t *testing.T) {
 	}
 	// A port change alters the static file.
 	res, err = e.a.Apply(ctx, func(tx *store.Tx) error {
-		return tx.UpdateSettings(ctx, model.Settings{HTTPPort: 8080, HTTPSPort: 443, APIPort: 8899})
+		return tx.UpdateSettings(ctx, model.Settings{HTTPPort: 8080, HTTPSPort: 443, APIPort: 8899, TraefikLogLevel: model.LogLevelError})
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestRestartOnlyWhenStaticContentChanges(t *testing.T) {
 	}
 	// Writing the same settings again changes nothing.
 	if _, err := e.a.Apply(ctx, func(tx *store.Tx) error {
-		return tx.UpdateSettings(ctx, model.Settings{HTTPPort: 8080, HTTPSPort: 443, APIPort: 8899})
+		return tx.UpdateSettings(ctx, model.Settings{HTTPPort: 8080, HTTPSPort: 443, APIPort: 8899, TraefikLogLevel: model.LogLevelError})
 	}); err != nil {
 		t.Fatal(err)
 	}

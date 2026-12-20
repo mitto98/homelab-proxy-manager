@@ -14,7 +14,9 @@ import (
 	"github.com/mitto98/homelab-proxy-manager/internal/api"
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/lock"
+	"github.com/mitto98/homelab-proxy-manager/internal/logtail"
 	"github.com/mitto98/homelab-proxy-manager/internal/probe"
+	"github.com/mitto98/homelab-proxy-manager/internal/render"
 	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
@@ -86,6 +88,23 @@ func run(ctx context.Context) error {
 			return
 		}
 		traefik.CheckVersion(ctx, traefik.NewClient(traefik.LoopbackURL(settings.APIPort)), slog.Default(), 5, 2*time.Second)
+	}()
+
+	// Traefik never rotates its access log; keep it under 10 MiB (ADR 0001).
+	go func() {
+		accessLog := filepath.Join(applier.LogsDir(), render.AccessLogFile)
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			if err := logtail.Cap(accessLog, 10<<20); err != nil {
+				slog.Warn("cannot cap the access log", "file", accessLog, "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
 	}()
 
 	// Probe each enabled host's upstream in the background (architecture 7.7).

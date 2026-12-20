@@ -242,6 +242,8 @@ func (a *inUseApplier) Apply(context.Context, func(*store.Tx) error) (apply.Resu
 	return apply.Result{}, &store.ResolverInUseError{Domains: []string{"a.example.com", "b.example.com"}}
 }
 
+func (a *inUseApplier) LogsDir() string { return "" }
+
 func TestDeleteResolverInUseIs409WithDomains(t *testing.T) {
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {

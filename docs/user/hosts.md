@@ -23,6 +23,11 @@ the form stands.
 
 ## Proxy Hosts
 
+![The Proxy Hosts list](../images/hosts.png)
+
+![Editing a Proxy Host](../images/host-edit.png)
+
+
 | Field | Meaning |
 |---|---|
 | Domain names | the public names |
@@ -76,6 +81,9 @@ the same machine. If Traefik breaks, port 81 still works directly. See
 [security notes](security.md) before you do this.
 
 ## Redirection Hosts
+
+![The Redirection Hosts list](../images/redirection-hosts.png)
+
 
 | Field | Meaning |
 |---|---|

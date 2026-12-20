@@ -6,11 +6,13 @@ keeps it up to date. Traefik does the routing, SQLite stores the state, and the 
 thing is one small Go binary with the web interface built in.
 
 > **Status: release candidate.** The newest published version is
-> [`0.0.1-rc.2`](https://github.com/mitto98/homelab-proxy-manager/releases/tag/v0.0.1-rc.2),
+> [`0.0.2-rc.2`](https://github.com/mitto98/homelab-proxy-manager/releases/tag/v0.0.2-rc.2),
 > a GitHub prerelease. There is no stable release yet, so the Docker tag `latest` does
-> not exist: use an exact tag such as `0.0.1-rc.2`. In the guides, `X.Y.Z` stands for
-> the version you install (for now `0.0.1-rc.2`, and `v0.0.1-rc.2` where the guide
+> not exist: use an exact tag such as `0.0.2-rc.2`. In the guides, `X.Y.Z` stands for
+> the version you install (for now `0.0.2-rc.2`, and `v0.0.2-rc.2` where the guide
 > says `vX.Y.Z`).
+
+![Proxy Hosts page of the Panel](docs/images/hosts.png)
 
 ## What it does
 
@@ -56,12 +58,20 @@ Then open `http://<this host>:81` and create the administrator account. The
 [Docker guide](docs/user/install-docker.md) explains each line, including the
 placeholder `X.Y.Z`.
 
-### Packages in short
+### Packages in short: one command
 
-Download the package for your system from the release page, verify it
-([docs/verifying-releases.md](docs/verifying-releases.md)), install it, then install
-Traefik (no distribution packages it) and start the units. The
-[package guide](docs/user/install-packages.md) has every command.
+On a Debian, Ubuntu, Fedora, AlmaLinux or Rocky Linux host or container with systemd
+(for example a Proxmox LXC container), as root:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/linux/install.sh | sh
+```
+
+It installs the newest release and the tested Traefik, checking both against their
+checksums, and starts the services. Read the script first if you like; the
+[package guide](docs/user/install-packages.md) explains it and has every step by hand,
+and [docs/verifying-releases.md](docs/verifying-releases.md) shows how to check the
+signature of a release.
 
 ### Supported systems
 

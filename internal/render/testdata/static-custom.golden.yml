@@ -15,3 +15,5 @@ providers:
 api:
     insecure: true
     dashboard: false
+log:
+    level: ERROR

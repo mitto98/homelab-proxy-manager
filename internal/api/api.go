@@ -40,6 +40,8 @@ var errForbidden = errors.New("forbidden")
 // through it so the generated files cannot drift from the database.
 type Applier interface {
 	Apply(ctx context.Context, change func(*store.Tx) error) (apply.Result, error)
+	// LogsDir is the directory Traefik writes its log files into.
+	LogsDir() string
 }
 
 // Server holds the API's dependencies and implements StrictServerInterface.

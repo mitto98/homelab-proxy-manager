@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
 	"github.com/mitto98/homelab-proxy-manager/internal/render"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefiktest"
@@ -138,8 +139,9 @@ func TestPanelStaticConfigStartsTraefik(t *testing.T) {
 	tr := traefiktest.Start(t, traefiktest.WithStaticConfig(func(c traefiktest.Config) string {
 		cfg = c
 		m := render.Build(render.Input{
-			Settings:   model.Settings{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, APIPort: c.APIPort},
+			Settings:   panelSettings(c),
 			DynamicDir: c.DynamicDir,
+			LogsDir:    filepath.Join(filepath.Dir(c.DynamicDir), apply.LogsDir),
 		})
 		b, err := m.StaticYAML()
 		if err != nil {
@@ -151,7 +153,7 @@ func TestPanelStaticConfigStartsTraefik(t *testing.T) {
 	// The Panel runs on the same data directory with the same ports, so its own
 	// traefik.yml is byte-identical to the one Traefik started with.
 	ts, st := newServerAt(t, filepath.Dir(tr.DynamicDir()))
-	if err := st.UpdateSettings(t.Context(), model.Settings{HTTPPort: cfg.HTTPPort, HTTPSPort: cfg.HTTPSPort, APIPort: cfg.APIPort}); err != nil {
+	if err := st.UpdateSettings(t.Context(), panelSettings(cfg)); err != nil {
 		t.Fatal(err)
 	}
 	c := signedIn(t, ts)
@@ -187,6 +189,13 @@ func TestPanelStaticConfigStartsTraefik(t *testing.T) {
 		conn.Close()
 		t.Fatalf("the API accepted a connection on %s:%d; it must listen on 127.0.0.1 only", addr, tr.APIPort())
 	}
+}
+
+// panelSettings are the default settings on the harness's ports.
+func panelSettings(c traefiktest.Config) model.Settings {
+	s := model.DefaultSettings()
+	s.HTTPPort, s.HTTPSPort, s.APIPort = c.HTTPPort, c.HTTPSPort, c.APIPort
+	return s
 }
 
 func nonLoopbackIPv4(t *testing.T) string {

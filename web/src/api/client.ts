@@ -30,6 +30,7 @@ export type Settings = components['schemas']['Settings']
 export type SettingsInput = components['schemas']['SettingsInput']
 export type DnsSettings = components['schemas']['DnsSettings']
 export type DnsSettingsInput = components['schemas']['DnsSettingsInput']
+export type LogSettings = components['schemas']['LogSettings']
 
 /** A mutation's result plus whether the server restarted Traefik to apply it. */
 export interface Applied<T> {
@@ -201,6 +202,15 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     updateDnsSettings: (body: DnsSettingsInput) =>
       runApplied(client.PUT('/settings/dns', { body })),
     listDnsProviders: async () => (await run(client.GET('/dns-providers'))).providers,
+    getLogSettings: () => run(client.GET('/settings/logs')),
+    updateLogSettings: (body: LogSettings) => runApplied(client.PUT('/settings/logs', { body })),
+    /** The lines of a log: the last ones, or with `after` the lines written since. */
+    readLog: (source: 'traefik' | 'access', after?: number) =>
+      run(
+        client.GET('/logs/{source}', {
+          params: { path: { source }, query: after === undefined ? {} : { after } },
+        }),
+      ),
   }
 }
 

@@ -165,6 +165,13 @@ const scenarios: { name: string; open: (page: Page) => Promise<void> }[] = [
     },
   },
   {
+    name: 'Logs',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Logs' }).click()
+      await expect(page.getByRole('log', { name: 'Traefik log' })).toBeVisible()
+    },
+  },
+  {
     name: 'Settings',
     open: async (page) => {
       await nav(page).getByRole('link', { name: 'Settings' }).click()
@@ -342,6 +349,7 @@ test.describe('accessibility', () => {
       '/access-lists',
       '/certificates',
       '/users',
+      '/logs',
       '/settings',
     ]
     for (const width of [768, 1024, 1280]) {
@@ -363,6 +371,7 @@ test.describe('accessibility', () => {
       'Redirection Hosts',
       'Certificates',
       'Access Lists',
+      'Logs',
       'Users',
       'Settings',
     ]) {

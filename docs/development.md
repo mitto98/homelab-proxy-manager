@@ -1012,3 +1012,10 @@ requires the check to notice each. The `docs` job in `.github/workflows/ci.yml` 
 scripts on every push to `main` and pull request.
 When you change a documented value (a path, a port, a flag, the pinned Traefik), run
 `scripts/check-docs.sh` and update the docs in the same change.
+
+### Screenshots
+
+The images in `docs/images/` are generated, not hand-made. `node scripts/screenshots/capture.mjs`
+builds the frontend and the binary, starts the Panel against a fake Traefik with a throwaway
+database, seeds sample data (example domains only) and writes the PNGs with Chromium.
+Re-run it after a visible UI change and commit the new images.

@@ -41,10 +41,16 @@ const mockApi = (routes: Parameters<typeof baseMockApi>[0]) =>
       'GET /api/acme-resolvers': () => json(200, resolverList),
       'GET /api/custom-certificates': () => json(200, certificateList),
       'GET /api/access-lists': () => json(200, accessLists),
+      'GET /api/entrypoints': () => json(200, []),
       ...routes,
     },
     {
-      quiet: ['GET /api/acme-resolvers', 'GET /api/custom-certificates', 'GET /api/access-lists'],
+      quiet: [
+        'GET /api/acme-resolvers',
+        'GET /api/custom-certificates',
+        'GET /api/access-lists',
+        'GET /api/entrypoints',
+      ],
     },
   )
 beforeEach(() => {
@@ -340,6 +346,8 @@ describe('requests', () => {
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
       accessListId: null,
+      defaultEntrypoint: true,
+      entrypointIds: [],
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -366,6 +374,8 @@ describe('requests', () => {
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
       accessListId: null,
+      defaultEntrypoint: true,
+      entrypointIds: [],
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -735,6 +745,8 @@ describe('SSL section', () => {
       hstsEnabled: true,
       hstsIncludeSubdomains: false,
       accessListId: null,
+      defaultEntrypoint: true,
+      entrypointIds: [],
     })
   })
 

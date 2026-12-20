@@ -1,0 +1,49 @@
+http:
+    routers:
+        host-7-ep-2-https:
+            rule: Host(`old.example`)
+            entryPoints:
+                - ep-2-websecure
+            service: noop@internal
+            middlewares:
+                - host-7-redirect
+            tls:
+                certResolver: resolver-1
+        host-7-http:
+            rule: Host(`old.example`)
+            entryPoints:
+                - web
+            service: noop@internal
+            middlewares:
+                - host-7-redirect-https
+        host-7-https:
+            rule: Host(`old.example`)
+            entryPoints:
+                - websecure
+            service: noop@internal
+            middlewares:
+                - host-7-redirect
+            tls:
+                certResolver: resolver-1
+        host-8-ep-3-http:
+            rule: Host(`r.example.com`)
+            entryPoints:
+                - ep-3-web
+            service: noop@internal
+            middlewares:
+                - host-8-redirect
+    middlewares:
+        host-7-redirect:
+            redirectRegex:
+                regex: ^https?://[^/]+(.*)$
+                replacement: https://new.example/landing${1}
+                permanent: true
+        host-7-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+        host-8-redirect:
+            redirectRegex:
+                regex: ^https?://[^/]+.*$
+                replacement: http://plain.example/
+                permanent: false

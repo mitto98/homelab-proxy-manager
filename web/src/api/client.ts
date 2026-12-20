@@ -16,6 +16,8 @@ export type SystemStatus = components['schemas']['SystemStatus']
 export type SystemWarning = components['schemas']['SystemWarning']
 export type AcmeResolver = components['schemas']['AcmeResolver']
 export type AcmeResolverInput = components['schemas']['AcmeResolverInput']
+export type Entrypoint = components['schemas']['Entrypoint']
+export type EntrypointInput = components['schemas']['EntrypointInput']
 export type CustomCertificate = components['schemas']['CustomCertificate']
 export type CustomCertificateCreate = components['schemas']['CustomCertificateCreate']
 export type CustomCertificateUpdate = components['schemas']['CustomCertificateUpdate']
@@ -46,7 +48,7 @@ export class ApiError extends Error {
     message: string,
     /** The request field a validation error is about, when the server names one. */
     readonly field?: string,
-    /** For a refused resolver deletion: the domains of the hosts that use it. */
+    /** For a refused resolver or entrypoint deletion: the domains of the hosts that use it. */
     readonly domains?: string[],
   ) {
     super(message)
@@ -173,6 +175,12 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       runApplied(client.PUT('/acme-resolvers/{id}', { params: { path: { id } }, body })),
     deleteResolver: (id: number) =>
       runApplied(client.DELETE('/acme-resolvers/{id}', { params: { path: { id } } })),
+    listEntrypoints: () => run(client.GET('/entrypoints')),
+    createEntrypoint: (body: EntrypointInput) => runApplied(client.POST('/entrypoints', { body })),
+    updateEntrypoint: (id: number, body: EntrypointInput) =>
+      runApplied(client.PUT('/entrypoints/{id}', { params: { path: { id } }, body })),
+    deleteEntrypoint: (id: number) =>
+      runApplied(client.DELETE('/entrypoints/{id}', { params: { path: { id } } })),
     listCertificates: () => run(client.GET('/custom-certificates')),
     createCertificate: (body: CustomCertificateCreate) =>
       runApplied(client.POST('/custom-certificates', { body })),

@@ -469,6 +469,48 @@ type DnsSettingsInput struct {
 	} `json:"variables"`
 }
 
+// Entrypoint defines model for Entrypoint.
+type Entrypoint struct {
+	// BindIp Empty for every interface
+	BindIp    string    `json:"bindIp"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// HttpPort Null when the entrypoint has no plain-HTTP listener
+	HttpPort  *int   `json:"httpPort"`
+	HttpsPort int    `json:"httpsPort"`
+	Id        int64  `json:"id"`
+	Name      string `json:"name"`
+
+	// PublicHttpsPort 0 means the same as httpsPort
+	PublicHttpsPort int       `json:"publicHttpsPort"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// EntrypointInUse The error body of a refused entrypoint deletion
+type EntrypointInUse struct {
+	// Domains The first domain of every host that uses the entrypoint
+	Domains []string `json:"domains"`
+	Error   string   `json:"error"`
+}
+
+// EntrypointInput The editable fields of an extra Entrypoint: a listener besides the default
+// web and websecure pair. `name` is unique (ignoring case). An empty `bindIp`
+// (the default) listens on every interface. A null `httpPort` (the default)
+// means HTTPS only. `publicHttpsPort` is the port clients connect to when a
+// router forwards to `httpsPort` (for example internet port 443 to host port
+// 8443); 0 or null means the same as `httpsPort`. Listeners must not clash:
+// two may not share a port on the same address, and an address of every
+// interface clashes with every address. The default ports and the API port
+// count too (`400`, field `httpPort` or `httpsPort`).
+type EntrypointInput struct {
+	// BindIp An IPv4 or IPv6 address of this machine, or empty for every interface
+	BindIp          *string `json:"bindIp,omitempty"`
+	HttpPort        *int    `json:"httpPort"`
+	HttpsPort       int     `json:"httpsPort"`
+	Name            string  `json:"name"`
+	PublicHttpsPort *int    `json:"publicHttpsPort"`
+}
+
 // Error defines model for Error.
 type Error struct {
 	Error string `json:"error"`
@@ -483,8 +525,10 @@ type Host struct {
 	AcmeResolverId        *int64             `json:"acmeResolverId"`
 	CreatedAt             time.Time          `json:"createdAt"`
 	CustomCertificateId   *int64             `json:"customCertificateId"`
+	DefaultEntrypoint     bool               `json:"defaultEntrypoint"`
 	Domains               []string           `json:"domains"`
 	Enabled               bool               `json:"enabled"`
+	EntrypointIds         []int64            `json:"entrypointIds"`
 	ForceHttps            bool               `json:"forceHttps"`
 	HstsEnabled           bool               `json:"hstsEnabled"`
 	HstsIncludeSubdomains bool               `json:"hstsIncludeSubdomains"`
@@ -527,9 +571,17 @@ type HostInput struct {
 	// host with a wildcard domain cannot use a custom certificate.
 	CustomCertificateId *int64 `json:"customCertificateId"`
 
+	// DefaultEntrypoint Serve the host on the default web and websecure entrypoints. A host
+	// with no `entrypointIds` is always served there, so this is forced on.
+	DefaultEntrypoint *bool `json:"defaultEntrypoint,omitempty"`
+
 	// Domains Public domain names, in the order shown to users. Each must be unique across all hosts.
 	Domains []string `json:"domains"`
 	Enabled *bool    `json:"enabled,omitempty"`
+
+	// EntrypointIds The extra entrypoints that also serve this host. Each must exist
+	// (`400` with `field: entrypointIds` otherwise).
+	EntrypointIds *[]int64 `json:"entrypointIds,omitempty"`
 
 	// ForceHttps Redirect HTTP requests to HTTPS. Needs a certificate.
 	ForceHttps *bool `json:"forceHttps,omitempty"`
@@ -649,8 +701,10 @@ type RedirectionHost struct {
 	AcmeResolverId       *int64                            `json:"acmeResolverId"`
 	CreatedAt            time.Time                         `json:"createdAt"`
 	CustomCertificateId  *int64                            `json:"customCertificateId"`
+	DefaultEntrypoint    bool                              `json:"defaultEntrypoint"`
 	Domains              []string                          `json:"domains"`
 	Enabled              bool                              `json:"enabled"`
+	EntrypointIds        []int64                           `json:"entrypointIds"`
 	ForceHttps           bool                              `json:"forceHttps"`
 	Id                   int64                             `json:"id"`
 	Kind                 RedirectionHostKind               `json:"kind"`
@@ -675,9 +729,17 @@ type RedirectionHostInput struct {
 	// CustomCertificateId A custom certificate to serve instead, or `null`. It must exist and cover every domain. At most one of `acmeResolverId` and `customCertificateId` may be set.
 	CustomCertificateId *int64 `json:"customCertificateId"`
 
+	// DefaultEntrypoint Serve the host on the default web and websecure entrypoints. A host
+	// with no `entrypointIds` is always served there, so this is forced on.
+	DefaultEntrypoint *bool `json:"defaultEntrypoint,omitempty"`
+
 	// Domains Domain names that redirect, in the order shown to users. Each must be unique across all hosts.
 	Domains []string `json:"domains"`
 	Enabled *bool    `json:"enabled,omitempty"`
+
+	// EntrypointIds The extra entrypoints that also serve this host. Each must exist
+	// (`400` with `field: entrypointIds` otherwise).
+	EntrypointIds *[]int64 `json:"entrypointIds,omitempty"`
 
 	// ForceHttps Send HTTP requests to HTTPS first, then to the target. Needs a certificate.
 	ForceHttps *bool `json:"forceHttps,omitempty"`
@@ -813,6 +875,12 @@ type CreateCustomCertificateJSONRequestBody = CustomCertificateCreate
 // UpdateCustomCertificateJSONRequestBody defines body for UpdateCustomCertificate for application/json ContentType.
 type UpdateCustomCertificateJSONRequestBody = CustomCertificateUpdate
 
+// CreateEntrypointJSONRequestBody defines body for CreateEntrypoint for application/json ContentType.
+type CreateEntrypointJSONRequestBody = EntrypointInput
+
+// UpdateEntrypointJSONRequestBody defines body for UpdateEntrypoint for application/json ContentType.
+type UpdateEntrypointJSONRequestBody = EntrypointInput
+
 // CreateHostJSONRequestBody defines body for CreateHost for application/json ContentType.
 type CreateHostJSONRequestBody = HostInput
 
@@ -908,6 +976,21 @@ type ServerInterface interface {
 	// ListDnsProviders The DNS challenge providers the Panel accepts
 	// (GET /dns-providers)
 	ListDnsProviders(w http.ResponseWriter, r *http.Request)
+	// ListEntrypoints List all extra Entrypoints, oldest first
+	// (GET /entrypoints)
+	ListEntrypoints(w http.ResponseWriter, r *http.Request)
+	// CreateEntrypoint Create an extra Entrypoint
+	// (POST /entrypoints)
+	CreateEntrypoint(w http.ResponseWriter, r *http.Request)
+	// DeleteEntrypoint Delete an entrypoint that no host uses
+	// (DELETE /entrypoints/{id})
+	DeleteEntrypoint(w http.ResponseWriter, r *http.Request, id int64)
+
+	// (GET /entrypoints/{id})
+	GetEntrypoint(w http.ResponseWriter, r *http.Request, id int64)
+	// UpdateEntrypoint Replace an entrypoint's fields
+	// (PUT /entrypoints/{id})
+	UpdateEntrypoint(w http.ResponseWriter, r *http.Request, id int64)
 	// ListHosts List all Proxy Hosts, oldest first
 	// (GET /hosts)
 	ListHosts(w http.ResponseWriter, r *http.Request)
@@ -1393,6 +1476,112 @@ func (siw *ServerInterfaceWrapper) ListDnsProviders(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListDnsProviders(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListEntrypoints operation middleware
+func (siw *ServerInterfaceWrapper) ListEntrypoints(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEntrypoints(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateEntrypoint operation middleware
+func (siw *ServerInterfaceWrapper) CreateEntrypoint(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEntrypoint(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteEntrypoint operation middleware
+func (siw *ServerInterfaceWrapper) DeleteEntrypoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteEntrypoint(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEntrypoint operation middleware
+func (siw *ServerInterfaceWrapper) GetEntrypoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEntrypoint(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateEntrypoint operation middleware
+func (siw *ServerInterfaceWrapper) UpdateEntrypoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateEntrypoint(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2077,6 +2266,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/acme-resolvers/{id}", wrapper.DeleteAcmeResolver)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/acme-resolvers/{id}", wrapper.GetAcmeResolver)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/acme-resolvers/{id}", wrapper.UpdateAcmeResolver)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/entrypoints", wrapper.ListEntrypoints)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/entrypoints", wrapper.CreateEntrypoint)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/entrypoints/{id}", wrapper.DeleteEntrypoint)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/entrypoints/{id}", wrapper.GetEntrypoint)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/entrypoints/{id}", wrapper.UpdateEntrypoint)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/custom-certificates", wrapper.ListCustomCertificates)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/custom-certificates", wrapper.CreateCustomCertificate)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/custom-certificates/{id}", wrapper.DeleteCustomCertificate)
@@ -3917,6 +4111,472 @@ func (response ListDnsProviders403JSONResponse) VisitListDnsProvidersResponse(w 
 type ListDnsProviders500JSONResponse Error
 
 func (response ListDnsProviders500JSONResponse) VisitListDnsProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEntrypointsRequestObject struct {
+}
+
+type ListEntrypointsResponseObject interface {
+	VisitListEntrypointsResponse(w http.ResponseWriter) error
+}
+
+type ListEntrypoints200JSONResponse []Entrypoint
+
+func (response ListEntrypoints200JSONResponse) VisitListEntrypointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEntrypoints401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListEntrypoints401JSONResponse) VisitListEntrypointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEntrypoints403JSONResponse Error
+
+func (response ListEntrypoints403JSONResponse) VisitListEntrypointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEntrypoints500JSONResponse Error
+
+func (response ListEntrypoints500JSONResponse) VisitListEntrypointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEntrypointRequestObject struct {
+	Body *CreateEntrypointJSONRequestBody
+}
+
+type CreateEntrypointResponseObject interface {
+	VisitCreateEntrypointResponse(w http.ResponseWriter) error
+}
+
+type CreateEntrypoint201ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type CreateEntrypoint201JSONResponse struct {
+	Body    Entrypoint
+	Headers CreateEntrypoint201ResponseHeaders
+}
+
+func (response CreateEntrypoint201JSONResponse) VisitCreateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEntrypoint400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateEntrypoint400JSONResponse) VisitCreateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEntrypoint401JSONResponse Error
+
+func (response CreateEntrypoint401JSONResponse) VisitCreateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEntrypoint403JSONResponse Error
+
+func (response CreateEntrypoint403JSONResponse) VisitCreateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEntrypoint409JSONResponse Error
+
+func (response CreateEntrypoint409JSONResponse) VisitCreateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEntrypoint500JSONResponse Error
+
+func (response CreateEntrypoint500JSONResponse) VisitCreateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntrypointRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type DeleteEntrypointResponseObject interface {
+	VisitDeleteEntrypointResponse(w http.ResponseWriter) error
+}
+
+type DeleteEntrypoint204ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type DeleteEntrypoint204Response struct {
+	Headers DeleteEntrypoint204ResponseHeaders
+}
+
+func (response DeleteEntrypoint204Response) VisitDeleteEntrypointResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteEntrypoint401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteEntrypoint401JSONResponse) VisitDeleteEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntrypoint403JSONResponse Error
+
+func (response DeleteEntrypoint403JSONResponse) VisitDeleteEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntrypoint404JSONResponse Error
+
+func (response DeleteEntrypoint404JSONResponse) VisitDeleteEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntrypoint409JSONResponse EntrypointInUse
+
+func (response DeleteEntrypoint409JSONResponse) VisitDeleteEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntrypoint500JSONResponse Error
+
+func (response DeleteEntrypoint500JSONResponse) VisitDeleteEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEntrypointRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type GetEntrypointResponseObject interface {
+	VisitGetEntrypointResponse(w http.ResponseWriter) error
+}
+
+type GetEntrypoint200JSONResponse Entrypoint
+
+func (response GetEntrypoint200JSONResponse) VisitGetEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEntrypoint401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetEntrypoint401JSONResponse) VisitGetEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEntrypoint403JSONResponse Error
+
+func (response GetEntrypoint403JSONResponse) VisitGetEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEntrypoint404JSONResponse Error
+
+func (response GetEntrypoint404JSONResponse) VisitGetEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEntrypoint500JSONResponse Error
+
+func (response GetEntrypoint500JSONResponse) VisitGetEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntrypointRequestObject struct {
+	Id   int64 `json:"id"`
+	Body *UpdateEntrypointJSONRequestBody
+}
+
+type UpdateEntrypointResponseObject interface {
+	VisitUpdateEntrypointResponse(w http.ResponseWriter) error
+}
+
+type UpdateEntrypoint200ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type UpdateEntrypoint200JSONResponse struct {
+	Body    Entrypoint
+	Headers UpdateEntrypoint200ResponseHeaders
+}
+
+func (response UpdateEntrypoint200JSONResponse) VisitUpdateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntrypoint400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateEntrypoint400JSONResponse) VisitUpdateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntrypoint401JSONResponse Error
+
+func (response UpdateEntrypoint401JSONResponse) VisitUpdateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntrypoint403JSONResponse Error
+
+func (response UpdateEntrypoint403JSONResponse) VisitUpdateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntrypoint404JSONResponse Error
+
+func (response UpdateEntrypoint404JSONResponse) VisitUpdateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntrypoint409JSONResponse Error
+
+func (response UpdateEntrypoint409JSONResponse) VisitUpdateEntrypointResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntrypoint500JSONResponse Error
+
+func (response UpdateEntrypoint500JSONResponse) VisitUpdateEntrypointResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -6240,6 +6900,21 @@ type StrictServerInterface interface {
 	// ListDnsProviders The DNS challenge providers the Panel accepts
 	// (GET /dns-providers)
 	ListDnsProviders(ctx context.Context, request ListDnsProvidersRequestObject) (ListDnsProvidersResponseObject, error)
+	// ListEntrypoints List all extra Entrypoints, oldest first
+	// (GET /entrypoints)
+	ListEntrypoints(ctx context.Context, request ListEntrypointsRequestObject) (ListEntrypointsResponseObject, error)
+	// CreateEntrypoint Create an extra Entrypoint
+	// (POST /entrypoints)
+	CreateEntrypoint(ctx context.Context, request CreateEntrypointRequestObject) (CreateEntrypointResponseObject, error)
+	// DeleteEntrypoint Delete an entrypoint that no host uses
+	// (DELETE /entrypoints/{id})
+	DeleteEntrypoint(ctx context.Context, request DeleteEntrypointRequestObject) (DeleteEntrypointResponseObject, error)
+
+	// (GET /entrypoints/{id})
+	GetEntrypoint(ctx context.Context, request GetEntrypointRequestObject) (GetEntrypointResponseObject, error)
+	// UpdateEntrypoint Replace an entrypoint's fields
+	// (PUT /entrypoints/{id})
+	UpdateEntrypoint(ctx context.Context, request UpdateEntrypointRequestObject) (UpdateEntrypointResponseObject, error)
 	// ListHosts List all Proxy Hosts, oldest first
 	// (GET /hosts)
 	ListHosts(ctx context.Context, request ListHostsRequestObject) (ListHostsResponseObject, error)
@@ -6936,6 +7611,146 @@ func (sh *strictHandler) ListDnsProviders(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListDnsProvidersResponseObject); ok {
 		if err := validResponse.VisitListDnsProvidersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListEntrypoints operation middleware
+func (sh *strictHandler) ListEntrypoints(w http.ResponseWriter, r *http.Request) {
+	var request ListEntrypointsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEntrypoints(ctx, request.(ListEntrypointsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEntrypoints")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEntrypointsResponseObject); ok {
+		if err := validResponse.VisitListEntrypointsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEntrypoint operation middleware
+func (sh *strictHandler) CreateEntrypoint(w http.ResponseWriter, r *http.Request) {
+	var request CreateEntrypointRequestObject
+
+	var body CreateEntrypointJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEntrypoint(ctx, request.(CreateEntrypointRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEntrypoint")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEntrypointResponseObject); ok {
+		if err := validResponse.VisitCreateEntrypointResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteEntrypoint operation middleware
+func (sh *strictHandler) DeleteEntrypoint(w http.ResponseWriter, r *http.Request, id int64) {
+	var request DeleteEntrypointRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteEntrypoint(ctx, request.(DeleteEntrypointRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteEntrypoint")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteEntrypointResponseObject); ok {
+		if err := validResponse.VisitDeleteEntrypointResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEntrypoint operation middleware
+func (sh *strictHandler) GetEntrypoint(w http.ResponseWriter, r *http.Request, id int64) {
+	var request GetEntrypointRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEntrypoint(ctx, request.(GetEntrypointRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEntrypoint")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEntrypointResponseObject); ok {
+		if err := validResponse.VisitGetEntrypointResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateEntrypoint operation middleware
+func (sh *strictHandler) UpdateEntrypoint(w http.ResponseWriter, r *http.Request, id int64) {
+	var request UpdateEntrypointRequestObject
+
+	request.Id = id
+
+	var body UpdateEntrypointJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateEntrypoint(ctx, request.(UpdateEntrypointRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateEntrypoint")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateEntrypointResponseObject); ok {
+		if err := validResponse.VisitUpdateEntrypointResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7689,150 +8504,162 @@ func (sh *strictHandler) UpdateUser(w http.ResponseWriter, r *http.Request, id i
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"7H1tc9s40uBfQem5qthbtKwkntkZ58OdNsnO+DaTuGJn9+pGU0OIbFlYU4AWAK2opvLfn0IDIEEKlCXb",
+	"UuJn/GF3YpHES6Pfu9H9Ry8Ts7ngwLXqnf7RmwLNQeI/LyWFCbv+CEpTqSE3v+WgMsnmmgneO+39awp6",
+	"CpLoKVNEwn9KUJrMaA5ET4GcUw4FkfZz4kYjY8hoqewbSlPNshHPBJ+wq1JSMy45SLV9t7+cFekhyaaU",
+	"X0GekImQBD7T2bwAQicaJKHuIdGCUD7iw9e/vCUfQYniBmSfpBNaKEjxQ/uiInpK68XQ+bxgoMiC6ako",
+	"NaEj7tabEFVmU0IVmQql/dd9cgFcE8EJ3IBcmncyUGpSFmRWart8JczeRvzTGckoJ2oqFkRwIFxolgGu",
+	"hfIlmUtQOJYkk1KXEogqWAb9Ee8lPQNLJg3ItSwh6alsCjNqDkAv59A77Y2FKIDy3pcvX8zbai64Ajy1",
+	"t1IKaf6RCa6Ba/NP3GaGyzv+tzJH90cw5P+SMOmd9v7ruMaEY/tUHdvRcJbm0fsHfm049xCh8Y4pnHUu",
+	"xRykZnZdBoyvRWkX1BzrZ7EgMwMT844iHjsKM07id8y4hiuQvS9JjyEqToScUW2ffH8SfZHTGQRAU1oy",
+	"fmUeyLKwq2IaZir6ivuBSkmX5u9SObKoPmnuzzzvmO9LeKC/1m/+Vs0ixv+GTK9O2/qS5T23Kb8ev5Uk",
+	"gG9s2PpkzvgnBatncDkFAuZMyVjkSyImhBIJk1JBTuzHxHxNcigAP0la+8/FjDKu4iNPmDTf4itmbEs9",
+	"SFlIj6VCyqzOfPNjAY/u62FuX0uqVd4Go3mpO2CUM03HhdkSFLlCQPEQQn0yrFlhaViHmAGZSDFDDkXz",
+	"XJpXZ1RnU8avDJjLAsjBYgrcgEACoRLwR3VIhu/fkIxKuSSU3NCC5SPu0YdQnpM5VWohZL7yPaLHoVmM",
+	"ASkyOMKBmRcsj5Ms08owJbMKy3WaB+qRuQmDT5z9pwTCrrgwgCYZVQYbZ/TzO+BXeto7/f4k6c0Y938+",
+	"T9aQX3PsYVGIBeSEg14Iea0SAtTwYPL67M3Hih+nz3980X/+/Q/9QX9w/Pz71HBQSsZm02fnFYD75EIL",
+	"CTlh3LBhwVlGC8N8Z+QA8W7MtCJZAVRC/soP4D4e8TGYY1Pk+OULM/7x8xc/GGCaBR4JXixPKxEypQaK",
+	"JAe+PDKgtqDsRuAZ/XxmH74YDDZhM+vYc42ynxRIi7aNOZ6vztGijCg7WU8e9VwrXNDjI0qdovgw6Z3+",
+	"un4L72Fx7j/68ltbzHx0K7Vik3BYIGa/ImLGtJH61wBzQ4HwmSltENI8fqYqwvAwjWPzpWSzmTn/0qK1",
+	"IRPGK070ypxsJgrBE/svrqUojDIgaaZBKvw5/eOPdEsS2EYiDLMZeJVmFeDZlBYF8CvcHPByZsabaj03",
+	"ArEwJ5o32F2NiJkEqiEf6oYwzamGI80QJ1Y+gRllRRSr7y+Sy3m+7XJKBReaXpm/YppRt+y0+0gC4DUG",
+	"C2ETLuy209lebLTUVbO81EqNMXicPPC8dsQNsz3sEzNgmnOVkmoDhClCswzmGnJiGBRZTJlRk8mb9xdk",
+	"LsUNy0ESpkZcgSYOx80zBdrQjSIH6clgkCZ2hSSthk4PExQ1Rh+wK0WZPeJWW0PJsmBFnlGZOxFvdbiM",
+	"ci40KYDeAGEaJ/gxPYzJmrtjcYWSTZi/FlzTTHuGjuzD7BghTrPMKEpJi+vXEobmM8b/jzM1+pmYpTH0",
+	"86i8nexrIm0OE1oWuneKlkqb+31SQN6BfqbIW57J5dz8S9mPyethQhZTYeBs4Dgx+j0oMpZiYVg5yYUR",
+	"7kTLMtSiu6ijkzBiOP+6nvC14JOCZRGsHxI8bkLHaFiRrFRazMLFnuKJoCrDFNH0Gozth+h3ij8j5o24",
+	"VzkJGplWJfVWZG0xIII59Evt0C2tc8RRnTCfHCZWa5AwL2gGM2OIIZ6qCoPFxA3uFVTC9IiXPBM3YARS",
+	"tdJgR+cwSxPSWkX9ifs9SgGB+nx/5Tfp4do2VYujZywhB64ZLSKK2jtxxbjlQ5UCWiDOmzPKoWBjkFRD",
+	"sUQcLNiMaWPAK0Fo/YVhRCU3bIlyIgrzD1SFlWZFQRS74oow3l8BVahjxMhrWzMsqUeMQgIRN8D5iBBu",
+	"oEB0XXeQtmstKsO6zeoVObgYvleHBl8NtgVLSSq2bOCYFWUO+Va21f2FOhd6ONFWb1lxHfH2ggl8njOJ",
+	"1uyGCsC2OsMancBDO2mfZrCLbRSDFbR5jZ/GGGUIgmxqmJWRt8Y+mUt2Y369hmVCxkJPyfnbXyzh2cM3",
+	"LyLUliOOZiPQ3BqbLdi+sj8UzLA6J5kNAeopzKISeQWlV3FQgTTaQLj8iXA23HiJGzBIImeQMyOcErP6",
+	"dZI0ZmoajG0Ym6e8LIptLU4HyH/AMr6VkoOVsJA3gY7wfg9mnxJ0KTnk/ZUtJL2FZBo+8GJpPXYd4nUF",
+	"s4JlbYRDnxDl7sSA7qatrIPbEM2xAFotq8x6eNEIFxx2BsUY4N5wdeH02vh5M6405Rk8U8hJaz3aq8p9",
+	"8k8qmVHZlfWgWHqztj/6YkoYcaYIb+wqIakCnaI6XizoUhkFzDl9PTBu3MBRsqvF7iduiNm82EF9frSi",
+	"BOVJegwkB4/IB5UX3uiNkEnQ5pi8Q/2wT1K/FpXiZrThyjCb6yVyFvO9G98bJWAIGnJCryjjdgdt1RL3",
+	"hEBcXXgBV6I2RwxMX7n5ZkC5IlzwKKev1rnGA9sphRToDQxEh13m5a0ds9WGw5UmHad5C8J2eVbuAFPr",
+	"9RMVxjmHlyJM3xfIzSX8Ojz6/7//Zv5/cPTj77/9JUG973x4+XNC3r35/S9G2778OHz797N//P6X+NRF",
+	"GRn3Qwc/wdetysNUTVAPxGJiB1S71F6+uAsyxMZ8y7VczgXjkeMeM56fzVch8hYPFiNh6ENHATuhWZRq",
+	"7qB0GqP7XMiIQfe+LArivcyGD7i1ew/ovKCMH/18eXmODBM4QsAIa8vDbCRrVXk0Myo/5S6CPfNyXLDs",
+	"53Ca5s4GjvkggqFnXZF6VbG5HlLxdCcdgD6Eyeryt1FCawy7Q9gnOOIdR33qmb5W7CcE1JZOPPisJSX1",
+	"AEY98ARAxqBY7nbpfD0jvoAxitcFjBVkpTRWNKv9f0ytuP6I8/wNvXROLdakI34QDH3oJlZ1hLriD30y",
+	"JIYYSerxLCWNb0fcUoGh4AtUdPokbSEfLs58NBdSO2tCkUxwDhkyauQPdMSlKDVIw6cWaH9qYed1oxyE",
+	"oXxcIgdtBz05eWneRiwxP4z4DycnLw9fkYERIriDVWoNxu5jFM4A3yktRhJlBVXT0xHXC0Fm1Hol1BR9",
+	"f3ZWwYPxrDvQeT155R70GDziFVDtwC6BwEG8CkBd1sDFSVSlUw3Pz9ze0BFJtBBt92t9SEKG24s6j0Jh",
+	"4fyJvV7bmTjk5Oz85sSMd3Z+8324LZSiM5pNGQf0jME2UiYUGTP6mc3KWe/0++++e/kdmhf27+dbi4J1",
+	"Q3Vz/y3Nm5hocBAcJN1LGNy+m7h2We8wyoU8Q2se7wZuvuZR/11IGy22GSn4vUoQ9Xxo2qKZ+WUGSlEX",
+	"QUBfbYM4K2cm4mE5V1oCnVlUvFXMdbsXfxaxHBFaR+DjUv92FKJhPOaug9xBb8rapvqdJ3cI2FQOV22s",
+	"uzmMuZk7j49YS+GzvDnuBtpXe6aJkBkgYcUnmyqt3q5bjXnhzHotL8pxsNvVVzdWEa8Zz8MI01yKz8to",
+	"WOku0UhHGx61O1/o1nX9GxfZFGaxWBiyj44Fu0+v2fyyUP8EySbLTcOiCJcaO0JnaGtJrW22NtW1jBWy",
+	"jNNL0mQADSRqYkwXesSop43Y2+jPZpNbKoTk3CAVMV/2yRsXTDKaRiEWII+MIofeUcwRtB7Ufs1YG3BL",
+	"bSTXJylWOlRK/OtWpWBqxF0mC8psfCuNKQptBru6pTDXy6cJGQV0MbWak8QYGioMRkVDbSE1TA2zLEec",
+	"o6vvzOU+YVaGU22sjuSjZuFKUiL0FOSCGR0XV/0gjD+yude/vG1GsYkYazyhakfPVDOGUu2vrWprYR3g",
+	"1vBFtdlpzZ27H/F6++FqWwAYWu0X4UXbsXVykP6lH4amE8wuLYDm5pwKOobicMQ5QK7aMfva4mqnD0QX",
+	"WYv+anU2jBAsCTCHzKaz4TM6h8/JiC+mLMNoIFokOVEwpy4kiDbCgnIN+Z1Pu0PcrkRWVoLO9bExrjTQ",
+	"PEzFEDw8cHOQIx6cpKE1jOU6rbi2bM3GLTlUoEF/sTEVbOAtSgSRXTRQgQzNAgwumCMWE5K28cYsKY0O",
+	"Y4h1DESB7pOhTdbowijnOy4VROP0dz6kqCZT6df2q+aJXeDJeGh6q8wbUat2c83ZlbFvzUcj7r2eaYPv",
+	"hz55RIDcZksmNmGbKfMcBU5ORKdnu9PfcY6WhIcoHn7i02yEzEFiIjg36Iepdn3y1jDSVq4PzaRQZpmF",
+	"TT7or08lZNyn+a1V9Vog30Dzq774dSUjD+UeujwC4FvuQgvliatip+E+kYpGPEYJraNqy4OH00TXJ9x8",
+	"hJxJyLTl5s5WQsmLXpE+ee/YakgeUURp6bfrp70AzK8SHI6WQCVJL1DuHl1KytVcSH10YfCd6WVK7AUN",
+	"Qxp3WVJUo16/uGGek5RV373xQkHjPQfy88XlhVuUX0sabD6Nr6WtLLcZN5I/pgahu6JyVhxwQTBzFBLn",
+	"uJFkTvX0cJ1GfjePwi6U8Takb1HO76iGd2myF5rqMhLTMQrmskpIa+bHluAyCT1TfqaIc+4xK/oLQY18",
+	"W4Im41IHN39cmHHEXar0M0UmDOOp5iT1lHLy/DuiIBPcIPCV6JNUaarBexm5kXea3UA64ijonKsCn496",
+	"Q7dsfzln1LPayaczFH548YYSNWecG9zEFI4RD6f0O0HuxZTLPJoxpcywTJF0QplBYnIw6rl3udAjbvc8",
+	"6h12yQkDqbNNzVK3ra5gT5DZz6qMfdRj6LJP/m70Fb9MpslUGEukAvmIG6ljXfwWQZVVGOcgSYH+vpK7",
+	"k3pV810DuCl6KOHzvKAcHUl9co6qrobP2kb4fr785V0DBEHQVUezXfyJ1gn0Dn/QOWVBfOD9pA1FnE2s",
+	"zWRZAzIawY2SlC6o5IxfpafEXRsY24zDQOtzuMqUKg1GGmQVslqCpMxYZRU+uAH7FWDr1eZMIV8b8XrB",
+	"qDMy7VIB7H76JPWvpqdELZjOpkazmEwq48/oAcb049fmjOo5nil0EGMYAM2tOlnAcyALxF7Scys1+hmu",
+	"1FjAblrDFezQER7VYjQOXf2p1SiZ1MwhxlXOEJ5rc+MMB3vA3LBXNgRw4LZ26NCimUMlyiIndTqEsIlv",
+	"UTdOhxYb3FUJUu9XNSH/9JnCzArG0bLr/1vhPUb/9GhUDgYvM5bjf92FxDA5w7+oonLMP30fv8Pgk2id",
+	"HdJIKrdaluVveVJFUNgE8VWQQvArY88YzUxtAg5Ft/M5thCtgmZrV4nFEzd+gBwbYZ1amxG1+XWaVXSO",
+	"6JOqkqLxy7A1Alg8HNusvD4Z8qVl3YY9peI6DQJZmGLElAu8hHdkjchsYrQZLXF/2Pe8TFhQ5VhcP2AW",
+	"4tqA1wo1ZAqRTJQOvuD2mjTBGTuTd+LqHeOxkyj8z5u7qTl8jmiF59SYRspd/XW2oXnVK+oxK/WWsIxd",
+	"nJuxY19hJlnUnSauurHByw3MO1EYTrQetkJcRTUHd/fZwBNuoIjpZF5KFOKKFPhSfdhvP3788LGX9P41",
+	"/Pi+l/TO3v/9Qy/pvXn7t08/3X7c7bmTYIcx4LyHxdo88ToJAG9UJMR5Xo0IVKDL+frk7o2vjTXTvh/i",
+	"ItYtOeHh7KvWC94lUJo8fxFcFbPRZE3QnfPXF2S8NPiALsUxJuzZNPlXniXjZQczHxhiR81Cy5IbCswP",
+	"++S9sMoapsz3e81tvogwbr/e16jrRRhmKSVwfb4uuZ43t73x+bSg3J6qOXAM3t4uZ4J3RQ6fwn6PIex3",
+	"51CddBgQtbf9w3MJ6H46p4YMYvP7N60p/FrkoWH/cvA8eTl48VtsPf7DSyqvQD/MDcYtQ3GtJUQ30wGL",
+	"jQNwjYjbw8bSWjS8bVgt+HzL4NplbTqH4S2b38MFerCMTRybJBpDu2egCToCTM10LLQR1oeW+l87dtIK",
+	"lpBbYyV9MnQS8F4BjadwxG3hiDdBHMLin+cLT1GJRxeVwPBAPCJh1evEekudR16jfNgiMNAlPtfSxnA+",
+	"B+emc6vCqgt6ijTxn9IQfWtB6NfBHfpESp+NdiVsfkP9tjH0jM2koRP547K8WrSR5m3n48vBcyS8OcgZ",
+	"NQprQtKXgxcp0TCbC0nlsk8+ehgLV9uKcvLT20sUM5SrBV5/eTn4Aff5cvDXhNhYd3VHYQZ6KkILfDu9",
+	"YsWOlEBumGJaSCvrFGCSMSd0rERRanAJH3WmaEo+fXznor18xIcXr8/OLAs7mJd8mYncXkmymbfo26WF",
+	"ZRZ42Z+IufttLqQVlCPOBVFzmoFKkFdU0RlvKCXu0C0nIAfp/04PsbqVpFcz4Ehi/5Ue1oKCC01sejmt",
+	"5EEQZTB8yfE3lDMF0HzExzS79pjiMsmlKK+m7rTaArwua+Bo2uBcCHGfUBsYjS8GJz/cpqt1amVxzcfX",
+	"h9g6B7/SIXacgR/45b5K/n23j8XR8zCbwdvO8iPupXtagO0zbs8cm2fdZtaouFXVDcwvn9kkDF/MDgU0",
+	"U+QGpMKwS9peSoo5X3MJRxNWFLbKEYdF7UcmB+1bdYdWtVrZgb34Z4ZSUKC7AVmDGW3qCMhqp8FQRrZg",
+	"Kamqqh7lyxG/Ao7X/nN0WkarHDzCw+wImqL/6mM1Q8zYdOd3O4U0x6o/jK5nqTTMulblPHirD6pA0q1L",
+	"7fI2ulfqWolVztmodzPqNdPGX/b/2n/+42F1EdFI/jCadasxXK93PThcAGxzH7+F379c3Oy2eIWHZzBR",
+	"96H4QVd9a00/gx/19wAivcrz+7vfbmJgQ5e/Y9A86vcIAsfroZlZ34B/P7aFTypaXmp7l9jGLh4pigZU",
+	"kA+a42awaER+7lLdA50pgTsXJwvdFV0wqMs0PIhj+p6bXF+u7D5V+DbwfLvVd0GqqxjBQ9eAW7kE7PzH",
+	"jRpvW8O5zW/iO8Xb4zb1yqbeON6vPLdkZoWZENcM/JXO0950Pvvdv1MzmDn7ByxtLVXGJ2L1eP/vxYf3",
+	"GPp3ijBGh/vk0ugCGAZ0l+8U41cFECVKmVmtWZZ6aqsN/SS844uYeW3YYUp5XqBWkDqVvzimc2b+178C",
+	"3r8S6WF1Oe1yOYcLXNWIu3ohdqSDdAHjYyUz/NaeXT/va2U+lkAC8S/FjDDdHxnjoyiwzi8coa5gsLWy",
+	"YtEMUMaMTF/barVHZvZT0i5YmyYjDjfAq1yYJZnSGyBcoM7cJ8PSWMDafYO+FeJOgNjTMeZHcC7pIZY/",
+	"GS9JekxLPT0uxBXj1oY6RnnsEug10wWeqZhBQcdHeGfkaEY5vQJpTisQUKe9Qf95f2DwUcyB0znrnfZe",
+	"9gf9l0hWeorYc2yDalgtEn+IGn6eIPwJ4jVDA2a+csfdEB/u26hKvXdM6bpWozVRgvrALwaDraoDb1mH",
+	"MiJRvyTr7xko883J4HnXJNXyfTVi8/bLLd7+zm55o7cDgke2VZH6r78ZzqTK2YzKpQMzusTCnSRYxwqv",
+	"10mMR38+sozJ86EvSW8eTXl8i5aZNayd38azt35jCsSBfMnpjGWkUTj7FG30KqfJ1rG2SNzEECvigjOz",
+	"rBCU/pvIlw9WO7pdT/dLk+di+YUV5Hy+g+m7cNBHo13R4aD0+f87cmA8alQ/j03nvjpeqZaOk55sgXq7",
+	"JYKTwY9fm2Qs3rXqJYdEYoW2GbDBI4//YPkXSzIFWI2jidBv8PcWQjfQ6iTiIseP8p0d/C6P8mT7g39w",
+	"kv6kIEZY1utmM2nDSu6vGllKuQP+rlDNHm4L1azPi7viAqXCzJ828iVeHDdR7CfQ6/BrsEe2FRLPN4Vp",
+	"D3iSMblJJZ2BRkL91Snecxvcdmo32nzdrRNWTNJ1+f9mEVHv3dAKaVpIoPmSBNWi0UBBDZ3VXnGrsab+",
+	"T+u4EzOmtS077ita1xnN0ZtiGJ1LD/vkk3K5RCOOpbpJARNNRKm90YA+ZFsKcCZu/BW7JjJby+3bVAD2",
+	"SUkuYeHPogCcPC514aMtztti4s8URp5sEMoaR74FRlyPmMFR5RYPrK2Y0VSnIuzLbApKu29oONV7edxW",
+	"U5ilfg+7aViHyPACD9Usq2yghnmEmRWo8hslxDBaZyKp6oYSOVAAJI0Qvw8Txg2p4BR3xUnbVeb3bkyF",
+	"mLrenApiiU8m1f5MqpCgNmKGG5tVLfR+Mqwe3rBqpghsaFb5k/w6plUrv/EeZtU6/BrslYXJQBg/2VV7",
+	"tate++gAFoScUVbYgmV1jRJ3Z843wJgUtL76yxs9A61W6KS71wZeEQmczsynvmzJOtvoW5Xp+yUIbyH9",
+	"iWT6Y7WSwruoNnG+Swuowl0YrXVqdcsewse7QfzwytieUR6THCKofsGuOGZRNfH7AvTRaxvbjWZxNQKK",
+	"rXhjL9K1s4o97xznX/y4+xagl0LYtp326jl2bDli3DdbYtiXR/o0UVfB4xXRcmmrx7uLnDalvqDLJuw/",
+	"gpbLo44b4heugkPJNSv8xDaj3rafwAkaR7BWKH3Znjo/H9nioXUd8YqwhKvf3kVZ5vkmirTDSvv6hmj5",
+	"1l6Tt0W+Gui5IVpuy6QqRmRWa9b6CiP6ysfm8baz1Vuti9OsDDMdHHZidkGvG6A2EaZLe/wFel+BX2AK",
+	"J56OwbtS7V5j3KUOWIE6zNyJu1veV0fYTsLpkyFZSOFcK5iAserHHvHW3c+UHHCh7bvPU59Kb1NNRz0u",
+	"PFMd9Q775AP3DZcxG0QuXdK3Z7zOA47udLw+eyOuIbdFYcyiZvTaK5hOro240ngDx/P/qJcHdcwPCx5c",
+	"WN2FXGzd0N1INJ50J474+jv/41W23ThWXF/xFUJ3NxOCJLkoPYUFE45tTYbOVJ+/gdIEJhMhtbNcaO66",
+	"zNbVlGzajysjkFZFJtLEN4sacWuIGdSvs3bFgrsMMjuAkdWqKhzhKAbTtcnQVz4acZ9tltoCEKf+iSs2",
+	"iQZ/3XEGm07hTRCpwJYjrT6sq024lWIXqyt2g04rmx1cuLbJ4VVDbG044gXQSbO3jchxCl9X0nIXXy7k",
+	"lLiblL48jK3CXuANL6bsnTd7RdR2zUqIEoJXnueEuA9JQVXUPMRo1mr9kR3KoMhsHRLJolmjH+TjpL2w",
+	"oWXYZ9luMAm6nFV00EmHeJX0qF0OJkqHtnuMK3XXaL6m+kEhdLxH4TEuJStt10a8UXlKKygmXai00uFr",
+	"P4Gn1Z6GG0afHj1uVQGo1evN94hCXU595z6b0moEpS+9FOuTZ11bAYLhdyNuy+gyKwbGjbZ0CYlURasv",
+	"0o19haw8fpW11aUU81zr5m6pY5RupTlIdgPK1jhzXSYr/K8zhS0LjbYbtMNhSSxllCzs2lS32MOb9808",
+	"Vnddb86y65VdurLEsWvhte8bNT4OaP2VWsyoZhktimV34G6VCnbk8OhoBbnnGF6E6DssG3tcWQMwf4pQ",
+	"3sPAOdIeOQLpIbfWS4joRsh5mtsZC/w0LwTNWwUSIx1HO9yHEYm6YSQxTm9P4cSvhoKxoGKjZ+xXiSs2",
+	"Ko7cK7S4AcIN9s9es6ba9RRn3Guc0eK8v0vGjAYyAQk8gz7Bm2ahWhTrPYmNblHN57BYVcawEofX45xW",
+	"RWdGPYTs2tYv5KR0LHg+R/3kbBI0sm8rP17bas9W9V6wZXZoUYy4teeZrAsnBNqR8wdVA9piFmjmY6d+",
+	"r6+GXe4rra87VPrVtCh3/3DPIaSNydyHTv9catQ3LvGqYrlMEU2vgSc+raBNXgXQG1CekIjwJOrrZhgr",
+	"raKTPUR3w7VhgWxfo6WwndavYXlISp67iBryHJZ36HA5V0e+TW23PwRdZyvNhZX3GuIjXxWAce+pSarq",
+	"xtVnxqgDGb+q+Iar82ol96TbeMfk+9QrrseI3A1ewa7zBpwSooR0GtOj85OYs493RleBU5pmGcy16nK+",
+	"BbW41mZevw3e24f7KygBt6HfK9zJo3Z7tbvV3if1moctgr9W9nWjOuUu9I52a+A9e21CXF2fd93oovyU",
+	"eb23zOs2SXXI3ICFbOgvaaH2k6Pk4dXGdoP0DZ0k9Vl+rWutAee9n49kHZIN9sjFoCGTn5wiXyf5uolZ",
+	"7RTqbSW0tdC/TQm9T9z2roA/lYR+vLdN62O6LZUaXQKd9vNqMVIqwdno6bGsnx7hOGncQMYv92IWYWuF",
+	"DQ0iu/NHbQrVjZq3MoJiRojrwrcL5lbXyt+z4WGxYb3JMRVPlXP2aWwEOLuOIx3XPaqijOkDB0xgJBg5",
+	"aLadm4oFJmZgZr91eWKFdFeYHtsrZpSTuSiKEWfa1RSewML3VeyT1wJr0AYEhkGHFX6Y+IS8ER8vCcvJ",
+	"QUiGh65i+Lq2eG52V1beNQdkqu6q15V4VffDhP0xV1e1dQMWa07IHiI2apyK3dd62Zkb0e2jWX6acXQC",
+	"ZbQouryHFpU3M5UrBvxkJO/ObLnVloyfwmAvImkfJPJkOa6cujXxvh39Zz/I5g26P4n+82ivxLpWEq6P",
+	"lNFB6sYN3dqTETmrKlSU2134Bpk7RUOvN3RzvmfKidn/sSywS6cwWsRUdBpte+aSBokKcaWO/7DVmb90",
+	"ItBHoPk77AHaWmPkmjGHzzr1Yfe5hBsmSuXyd14RMWOaMF2F3QuqNPGNTXHH2Jil3jLeu+1ttstBXBbs",
+	"DN2rPrIdyI77qlKYxGSiAIuDz11z2JTaWxnYFxZL1D9iXroz8pGQAXdIYhvO1N3Yr6qUGPvYdWEiinHr",
+	"HrNAjwYZbic3SxZrSa7VJaHqQhsr4o4Et+JJW5ts0OpDuB/rr93AdEMv24rF/Lg9bjEHwB2TD1Z9q2pK",
+	"pY3O5UHzu7lRBDCzMfBGnBLqXhrx+nIh4/Zy4gGmQ1Ydo0h18QWzOevK80FRwv6IX2LepZNLeBeF+tuJ",
+	"P729JKuqRUoKdt306TxT3XkObQzajbYdbdK5Z8fjCq2s90G2MeHJH7lHf2QE+DG9eoVDb+jWiSH9k4dn",
+	"fx6eyB3j3OoLNdOyHll7axqbFRr+eZIe1hcW7T2nBV0SKUoeaVnxE+hbT3qwb/6ygtpPzqWv41z61iXf",
+	"3jHTe5/+hJLv0Xqi2me1jVdKBc0xu5xRVQPNHaJnNUfXveHq+SONVDGuNDVWbtWes051h89z0cqtC/hl",
+	"N/dqHMzDs61mr9E986tbEcLemFM1CJ4qEd2Zh+iQwtYziuOcr2UWb7jaB78Ip+nAkDfvLx4/24jfk6kv",
+	"bvpLU0wrckMlo+MCFDmwBTDsfc0bWpSgDtdylyb0/olfYEYZFoXCglF9MqxmqBq1pjh4WrcnsbM56hxx",
+	"f2mMans17uBkMCAMnc0SL8phz99XhDaHrsaVFkHViDNt3nJUX72MIzN7V9VVbUL/iG1PQoa+DFTqIZeO",
+	"OE7ARQCurADq7h41Lpb02x3PVNUkMOxIXNUHBn6TVm2LDzpzWV+b6Xy1uOpIcd22M7fvK45SPFj7IVlM",
+	"WRHWYx3xqs12mnOV1rjSnTPbptCHFxzBDF9FdmzAHBwiNXjEkwi5pwhZw6wa/Ok2EVOI9QrpO3G1DxkT",
+	"TtMVMhJXj1/GBPEZUsANFHhiiymgb8U/deUBKSc2ZGJe30KmXNgLfJa/YsIf9T3pV68CdLDODobWRoeH",
+	"Z2grmLA/XrYBEjpe1sDFJ152T14WJwqsbVGhP1ELprNpNzsr593Fmi/w8W7w9T0stq6E/nznlY2HBjZV",
+	"bMWAUz2C2ui7dPS0gx62YKpUmiAevSJG8a4Kj1vljwtbhRgzp1W8uPXtCUa7Ty7qTiz68I97weocd+vC",
+	"odirDYuuuvxxLUgOGcuBjEEvADhBOkR0K1zngRjElkrD7Lbk9k8c46qot9tV2ACsi7omtjS9b7LsEPOU",
+	"ME0k3AAtlDUdPG/xBS6suLWWjGv6mFNNiXXrCRmtM2gOERe9h6MM5+kSQvjOnjLFdqMKVbYeXgBgBdPL",
+	"pHFGbo8LKnnbUxIml2P3wLV5Ithpcy/JIZ/U5u3/7LofdRYIbqE786NOJlpz4QpBthu5bIb+OgU613Ub",
+	"8BK5VE+N9faa4eAAHlMeEZE3zGSoEPYpfeGbOeOq4qTt6GxNB1b1k1Cv6nRaatXioBA9nhI5OBn8eLhV",
+	"vYU4IuynZck+GpV8Q0ks30hxhTcwE9q7kgNs8j1Sfkz7ZIj156qm4bZ1CbYzcmnf6ESWz1SFnAmBzxnM",
+	"tfWI06KoWlN497f7lUCO3SH0FGYKihtQ3W7nHYvVr1OxcS1FuFSKP4lYfWQM2jVhob7xiiFw0qp9qEC7",
+	"NvqxlixeWuOU8sazglIWvdPeMZ2z3pffvvx3AAAA//8=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -4,6 +4,7 @@ package model
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -54,6 +55,12 @@ type Host struct {
 	// AccessListID is the Access List restricting who may reach the host, nil
 	// for none. A host has at most one.
 	AccessListID *int64
+	// DefaultEntrypoint serves the host on the default web/websecure pair.
+	// EntrypointIDs are the extra entrypoints that also serve it, sorted and
+	// without duplicates. Normalize turns DefaultEntrypoint on for a host with
+	// no extra entrypoint, so a host is always on at least one.
+	DefaultEntrypoint bool
+	EntrypointIDs     []int64
 	// ForceHTTPS redirects HTTP requests to HTTPS. HSTSEnabled makes browsers
 	// remember to use HTTPS, HSTSIncludeSubdomains extends that to subdomains.
 	// All three need a certificate (see Validate).
@@ -91,6 +98,11 @@ func (h *Host) Normalize() {
 	if h.UpstreamScheme != SchemeHTTPS {
 		h.UpstreamSkipTLSVerify = false
 	}
+	slices.Sort(h.EntrypointIDs)
+	h.EntrypointIDs = slices.Compact(h.EntrypointIDs)
+	if len(h.EntrypointIDs) == 0 {
+		h.DefaultEntrypoint = true
+	}
 }
 
 // HasCertificate reports whether the host has a certificate to serve HTTPS
@@ -124,6 +136,11 @@ func (h *Host) Validate() error {
 		}
 	} else if err := h.validateRedirect(); err != nil {
 		return err
+	}
+	for _, id := range h.EntrypointIDs {
+		if id < 1 {
+			return invalid("entrypointIds", "entrypoint id must be a positive number")
+		}
 	}
 	if h.ACMEResolverID != nil && *h.ACMEResolverID < 1 {
 		return invalid("acmeResolverId", "certificate resolver id must be a positive number")

@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -129,6 +130,8 @@ func TestValidateRejectsBadHosts(t *testing.T) {
 		"subdomains need hsts":            {func(h *Host) { h.ACMEResolverID = ptr(1); h.HSTSIncludeSubdomains = true }, "hstsIncludeSubdomains"},
 		"resolver id zero":                {func(h *Host) { h.ACMEResolverID = ptr(0) }, "acmeResolverId"},
 		"resolver id negative":            {func(h *Host) { h.ACMEResolverID = ptr(-3) }, "acmeResolverId"},
+		"entrypoint id zero":              {func(h *Host) { h.EntrypointIDs = []int64{0} }, "entrypointIds"},
+		"entrypoint id negative":          {func(h *Host) { h.EntrypointIDs = []int64{-2} }, "entrypointIds"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := proxy()
@@ -146,5 +149,24 @@ func TestValidateRejectsBadHosts(t *testing.T) {
 				t.Error("message must not be empty")
 			}
 		})
+	}
+}
+
+func TestNormalizeEntrypointIDs(t *testing.T) {
+	h := proxy()
+	h.EntrypointIDs = []int64{3, 1, 3, 2}
+	h.Normalize()
+	if got := fmt.Sprint(h.EntrypointIDs); got != "[1 2 3]" {
+		t.Errorf("entrypoint ids %s, want [1 2 3]", got)
+	}
+	if h.DefaultEntrypoint {
+		t.Error("a host with extra entrypoints is not on the default one unless it says so")
+	}
+
+	h = proxy()
+	h.EntrypointIDs = []int64{}
+	h.Normalize()
+	if !h.DefaultEntrypoint {
+		t.Error("a host with no extra entrypoints must be on the default one")
 	}
 }

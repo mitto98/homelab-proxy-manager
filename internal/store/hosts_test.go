@@ -14,6 +14,7 @@ func host(domains ...string) model.Host {
 	return model.Host{
 		Kind: model.KindProxy, Enabled: true, Domains: domains,
 		UpstreamScheme: "http", UpstreamHost: "192.168.1.20", UpstreamPort: 8080,
+		DefaultEntrypoint: true, EntrypointIDs: []int64{},
 	}
 }
 

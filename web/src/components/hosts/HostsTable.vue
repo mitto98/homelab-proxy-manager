@@ -10,8 +10,9 @@ import {
 } from '@tanstack/vue-table'
 import { CircleAlert, LockIcon, TriangleAlert } from '@lucide/vue'
 import { computed, h, ref } from 'vue'
-import type { Host, HostStatus } from '@/api/client'
+import type { Entrypoint, Host, HostStatus } from '@/api/client'
 import EmptyState from '@/components/feedback/EmptyState.vue'
+import { extraEntrypointNames } from '@/entrypoints/schema'
 import StatusBadge from '@/components/hosts/StatusBadge.vue'
 import { statusView } from '@/hosts/status'
 import { useCanWrite } from '@/composables/useCanWrite'
@@ -28,7 +29,12 @@ import {
 } from '@/components/ui/table'
 
 // `statuses` is keyed by host id; a host without an entry (not answered yet) shows as unknown.
-const props = defineProps<{ hosts: Host[]; statuses?: Record<number, HostStatus> }>()
+// `entrypoints` names the extra entrypoints a host is served on (its badge).
+const props = defineProps<{
+  hosts: Host[]
+  statuses?: Record<number, HostStatus>
+  entrypoints?: Entrypoint[]
+}>()
 const emit = defineEmits<{ add: []; edit: [host: Host] }>()
 const canWrite = useCanWrite()
 
@@ -62,6 +68,20 @@ const columns = columnHelper.columns([
                   'border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-emerald-400',
               },
               () => [h(LockIcon, { class: 'size-3', 'aria-hidden': 'true' }), 'TLS'],
+            )
+          : null,
+        row.original.entrypointIds.length > 0
+          ? h(
+              Badge,
+              {
+                variant: 'outline',
+                'data-testid': 'entrypoint-badge',
+                title: 'Also served on these entrypoints',
+              },
+              () =>
+                extraEntrypointNames(row.original.entrypointIds, props.entrypoints ?? []).join(
+                  ', ',
+                ),
             )
           : null,
         more.length > 0

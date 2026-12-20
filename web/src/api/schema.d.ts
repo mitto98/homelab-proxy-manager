@@ -345,6 +345,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/entrypoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all extra Entrypoints, oldest first */
+        get: operations["listEntrypoints"];
+        put?: never;
+        /**
+         * Create an extra Entrypoint
+         * @description An entrypoint is static Traefik configuration, so creating one restarts
+         *     Traefik (see `X-Traefik-Restarted`).
+         */
+        post: operations["createEntrypoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/entrypoints/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getEntrypoint"];
+        /**
+         * Replace an entrypoint's fields
+         * @description Changing an entrypoint restarts Traefik (see `X-Traefik-Restarted`).
+         */
+        put: operations["updateEntrypoint"];
+        post?: never;
+        /** Delete an entrypoint that no host uses */
+        delete: operations["deleteEntrypoint"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/custom-certificates": {
         parameters: {
             query?: never;
@@ -686,6 +731,18 @@ export interface components {
              * @default false
              */
             hstsIncludeSubdomains: boolean;
+            /**
+             * @description The extra entrypoints that also serve this host. Each must exist
+             *     (`400` with `field: entrypointIds` otherwise).
+             * @default []
+             */
+            entrypointIds: number[];
+            /**
+             * @description Serve the host on the default web and websecure entrypoints. A host
+             *     with no `entrypointIds` is always served there, so this is forced on.
+             * @default true
+             */
+            defaultEntrypoint: boolean;
         };
         Host: {
             /** Format: int64 */
@@ -708,6 +765,8 @@ export interface components {
             forceHttps: boolean;
             hstsEnabled: boolean;
             hstsIncludeSubdomains: boolean;
+            defaultEntrypoint: boolean;
+            entrypointIds: number[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -758,6 +817,18 @@ export interface components {
              * @default false
              */
             forceHttps: boolean;
+            /**
+             * @description The extra entrypoints that also serve this host. Each must exist
+             *     (`400` with `field: entrypointIds` otherwise).
+             * @default []
+             */
+            entrypointIds: number[];
+            /**
+             * @description Serve the host on the default web and websecure entrypoints. A host
+             *     with no `entrypointIds` is always served there, so this is forced on.
+             * @default true
+             */
+            defaultEntrypoint: boolean;
         };
         RedirectionHost: {
             /** Format: int64 */
@@ -775,6 +846,8 @@ export interface components {
             /** Format: int64 */
             customCertificateId: number | null;
             forceHttps: boolean;
+            defaultEntrypoint: boolean;
+            entrypointIds: number[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -855,6 +928,52 @@ export interface components {
         ResolverInUse: {
             error: string;
             /** @description The first domain of every host that uses the resolver */
+            domains: string[];
+        };
+        /**
+         * @description The editable fields of an extra Entrypoint: a listener besides the default
+         *     web and websecure pair. `name` is unique (ignoring case). An empty `bindIp`
+         *     (the default) listens on every interface. A null `httpPort` (the default)
+         *     means HTTPS only. `publicHttpsPort` is the port clients connect to when a
+         *     router forwards to `httpsPort` (for example internet port 443 to host port
+         *     8443); 0 or null means the same as `httpsPort`. Listeners must not clash:
+         *     two may not share a port on the same address, and an address of every
+         *     interface clashes with every address. The default ports and the API port
+         *     count too (`400`, field `httpPort` or `httpsPort`).
+         */
+        EntrypointInput: {
+            name: string;
+            /**
+             * @description An IPv4 or IPv6 address of this machine, or empty for every interface
+             * @default
+             */
+            bindIp: string;
+            /** @default null */
+            httpPort: number | null;
+            httpsPort: number;
+            /** @default 0 */
+            publicHttpsPort: number | null;
+        };
+        Entrypoint: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Empty for every interface */
+            bindIp: string;
+            /** @description Null when the entrypoint has no plain-HTTP listener */
+            httpPort: number | null;
+            httpsPort: number;
+            /** @description 0 means the same as httpsPort */
+            publicHttpsPort: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description The error body of a refused entrypoint deletion */
+        EntrypointInUse: {
+            error: string;
+            /** @description The first domain of every host that uses the entrypoint */
             domains: string[];
         };
         /**
@@ -1843,6 +1962,152 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolverInUse"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    listEntrypoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entrypoints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entrypoint"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createEntrypoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntrypointInput"];
+            };
+        };
+        responses: {
+            /** @description The created entrypoint */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entrypoint"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getEntrypoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entrypoint */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entrypoint"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateEntrypoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntrypointInput"];
+            };
+        };
+        responses: {
+            /** @description The updated entrypoint */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entrypoint"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteEntrypoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Hosts still use the entrypoint; nothing was deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntrypointInUse"];
                 };
             };
             500: components["responses"]["Error"];

@@ -11,7 +11,7 @@ import (
 )
 
 func hostWith(domain, extra string) string {
-	return fmt.Sprintf(`{"domains":[%q],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080%s}`, domain, extra)
+	return fmt.Sprintf(`{"entrypointIds":[1],"domains":[%q],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080%s}`, domain, extra)
 }
 
 func TestHostTLSOptionsRoundTrip(t *testing.T) {
@@ -57,8 +57,8 @@ func TestHostTLSOptionsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{fmt.Sprintf("host-%d-https:", h.Id), fmt.Sprintf("certResolver: resolver-%d", r.Id),
-		fmt.Sprintf("host-%d-redirect-https:", h.Id), fmt.Sprintf("host-%d-hsts:", h.Id)} {
+	for _, want := range []string{fmt.Sprintf("host-%d-ep-1-https:", h.Id), fmt.Sprintf("certResolver: resolver-%d", r.Id),
+		"ep-1-redirect-https:", fmt.Sprintf("host-%d-hsts:", h.Id)} {
 		if !strings.Contains(string(dyn), want) {
 			t.Errorf("panel.yml lacks %q:\n%s", want, dyn)
 		}
@@ -116,7 +116,7 @@ func TestHostTLSValidationErrors(t *testing.T) {
 		}
 	}
 	// A wildcard stays refused on a resolver that does not use the DNS challenge.
-	res := do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(`{"domains":["*.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80,"acmeResolverId":%d}`, r.Id))
+	res := do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(`{"entrypointIds":[1],"domains":["*.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80,"acmeResolverId":%d}`, r.Id))
 	if res.StatusCode != 400 {
 		t.Errorf("wildcard: %d", res.StatusCode)
 	}

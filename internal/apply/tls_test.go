@@ -25,7 +25,7 @@ func TestHostTLSChangesDoNotRestartTraefik(t *testing.T) {
 	var h model.Host
 	res := e.applyResolver(t, func(tx *store.Tx) (err error) {
 		h, err = tx.CreateHost(ctx, model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{"a.example.com"},
-			UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80,
+			UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80, EntrypointIDs: []int64{1},
 			ACMEResolverID: &r.ID, ForceHTTPS: true, HSTSEnabled: true, HSTSIncludeSubdomains: true})
 		return err
 	})
@@ -33,7 +33,7 @@ func TestHostTLSChangesDoNotRestartTraefik(t *testing.T) {
 		t.Fatalf("creating a host with TLS options: %+v, restarts %d -> %d", res, base, e.ctrl.count())
 	}
 	dyn := e.read(t, e.dynamicPath())
-	for _, want := range []string{"host-1-https:", "certResolver: resolver-1", "host-1-redirect-https:", "host-1-hsts:", "stsIncludeSubdomains: true"} {
+	for _, want := range []string{"host-1-ep-1-https:", "certResolver: resolver-1", "ep-1-redirect-https:", "host-1-hsts:", "stsIncludeSubdomains: true"} {
 		if !strings.Contains(dyn, want) {
 			t.Errorf("panel.yml lacks %q:\n%s", want, dyn)
 		}
@@ -49,7 +49,7 @@ func TestHostTLSChangesDoNotRestartTraefik(t *testing.T) {
 	if res.Restarted || e.ctrl.count() != base || e.read(t, e.staticPath()) != static {
 		t.Errorf("removing the certificate changed the static config: %+v", res)
 	}
-	if strings.Contains(e.read(t, e.dynamicPath()), "host-1-https") {
+	if strings.Contains(e.read(t, e.dynamicPath()), "host-1-ep-1-https") {
 		t.Error("the https router is still rendered after the certificate was removed")
 	}
 }
@@ -64,7 +64,7 @@ func TestHostWithMissingResolverRollsBack(t *testing.T) {
 	missing := int64(77)
 	_, err := e.a.Apply(ctx, func(tx *store.Tx) error {
 		_, err := tx.CreateHost(ctx, model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{"b.example.com"},
-			UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80, ACMEResolverID: &missing})
+			UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80, EntrypointIDs: []int64{1}, ACMEResolverID: &missing})
 		return err
 	})
 	if err == nil {

@@ -33,7 +33,7 @@ func TestStaticResolversGolden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			m := Build(Input{Settings: model.DefaultSettings(), Resolvers: tc.resolvers,
+			m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Resolvers: tc.resolvers,
 				DynamicDir: testDir, ACMEStorage: testACME})
 			if err := m.Validate(); err != nil {
 				t.Fatalf("Validate: %v", err)
@@ -49,13 +49,13 @@ func TestStaticResolversGolden(t *testing.T) {
 
 // The golden files could be updated by mistake; these assertions cannot.
 func TestResolverEntries(t *testing.T) {
-	m := Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
 		Resolvers: []model.Resolver{
 			resolverOf(1, model.ChallengeHTTP, false),
 			resolverOf(2, model.ChallengeTLS, true),
 		}})
 	h := m.Static.CertificatesResolvers[ResolverName(1)].ACME
-	if h.HTTPChallenge == nil || h.HTTPChallenge.EntryPoint != EntryPointWeb || h.TLSChallenge != nil {
+	if h.HTTPChallenge == nil || h.HTTPChallenge.EntryPoint != "ep-1-web" || h.TLSChallenge != nil {
 		t.Errorf("http resolver: %+v", h)
 	}
 	if h.CAServer != "" {
@@ -85,7 +85,7 @@ func TestResolverEntries(t *testing.T) {
 func TestStaticIgnoresHosts(t *testing.T) {
 	rs := []model.Resolver{resolverOf(1, model.ChallengeHTTP, false)}
 	static := func(hosts []model.Host) string {
-		b, err := Build(Input{Settings: model.DefaultSettings(), Hosts: hosts, Resolvers: rs,
+		b, err := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: hosts, Resolvers: rs,
 			DynamicDir: testDir, ACMEStorage: testACME}).StaticYAML()
 		if err != nil {
 			t.Fatal(err)
@@ -108,7 +108,7 @@ func TestOutputIsIndependentOfResolverOrder(t *testing.T) {
 	a := []model.Resolver{resolverOf(1, model.ChallengeHTTP, false), resolverOf(2, model.ChallengeTLS, false), resolverOf(3, model.ChallengeHTTP, true)}
 	b := []model.Resolver{a[2], a[0], a[1]}
 	render := func(r []model.Resolver) string {
-		out, err := Build(Input{Settings: model.DefaultSettings(), Resolvers: r, DynamicDir: testDir, ACMEStorage: testACME}).StaticYAML()
+		out, err := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Resolvers: r, DynamicDir: testDir, ACMEStorage: testACME}).StaticYAML()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +121,7 @@ func TestOutputIsIndependentOfResolverOrder(t *testing.T) {
 
 func TestValidateResolvers(t *testing.T) {
 	good := func() Model {
-		return Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
+		return Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
 			Resolvers: []model.Resolver{resolverOf(1, model.ChallengeHTTP, false)}})
 	}
 	if err := good().Validate(); err != nil {

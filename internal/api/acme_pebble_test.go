@@ -81,14 +81,7 @@ func issueThroughPanel(t *testing.T, challenge, domain string) *traefiktest.Pebb
 	data := t.TempDir()
 	ts, st := newServerAt(t, data)
 	c := signedIn(t, ts)
-	settings, err := st.GetSettings(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings.HTTPPort, settings.HTTPSPort, settings.APIPort = httpPort, httpsPort, apiPort
-	if err := st.UpdateSettings(t.Context(), settings); err != nil {
-		t.Fatal(err)
-	}
+	usePorts(t, st, httpPort, httpsPort, apiPort)
 
 	res := do(t, c, "POST", ts.URL+"/api/acme-resolvers",
 		fmt.Sprintf(`{"name":"pebble","email":"admin@example.com","challenge":%q,"useStaging":false}`, challenge))
@@ -98,7 +91,7 @@ func issueThroughPanel(t *testing.T, challenge, domain string) *traefiktest.Pebb
 	resolver := decodeResolver(t, res)
 	_, upHost, upPort := upstream(t, "pebble-"+challenge)
 	res = do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(
-		`{"domains":[%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"enabled":true,"acmeResolverId":%d}`,
+		`{"entrypointIds":[1],"domains":[%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"enabled":true,"acmeResolverId":%d}`,
 		domain, upHost, upPort, resolver.Id))
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("create host: %d", res.StatusCode)

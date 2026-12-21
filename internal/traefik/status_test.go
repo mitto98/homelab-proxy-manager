@@ -39,6 +39,10 @@ func TestParseRouterName(t *testing.T) {
 		{"host-42-https@file", 42, "https", true},
 		{"websecure-conflicted-host-7-https@file", 7, "https", true},
 		{"web-conflicted-host-7-http@file", 7, "http", true},
+		{"host-7-ep-2-http@file", 7, "http", true},
+		{"host-7-ep-12-https@file", 7, "https", true},
+		{"ep-2-websecure-conflicted-host-7-ep-2-https@file", 7, "https", true},
+		{"host-7-ep-x-http@file", 0, "", false},
 		{"host-1-http@internal", 0, "", false},
 		{"host-1-http", 0, "", false}, // always listed with a provider
 		{"host-1@file", 0, "", false}, // the service name
@@ -91,6 +95,18 @@ func TestHostStatus(t *testing.T) {
 			name:      "healthy http and https",
 			in:        StatusInput{Host: host(1, true, "a.test"), HTTPS: true, Snapshot: healthy, Now: now},
 			wantState: StateActive,
+		},
+		{
+			name: "https only: no entrypoint of the host has an HTTP port",
+			in: StatusInput{Host: host(1, true, "a.test"), HTTPS: true, NoHTTP: true, Now: now,
+				Snapshot: snap(nil, router("host-1-ep-2-https@file", "enabled"))},
+			wantState: StateActive,
+		},
+		{
+			name: "https only, its router missing",
+			in: StatusInput{Host: host(1, true, "a.test"), HTTPS: true, NoHTTP: true, LastApply: old, Now: now,
+				Snapshot: snap(nil)},
+			wantState: StateFailed, wantMsg: MsgRouterNotLoaded,
 		},
 		{
 			name: "router disabled with Traefik's real error",

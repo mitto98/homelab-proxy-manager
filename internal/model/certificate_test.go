@@ -206,7 +206,8 @@ func TestCertificateNameValidation(t *testing.T) {
 }
 
 func TestHostCertificateChoice(t *testing.T) {
-	h := Host{Kind: KindProxy, Domains: []string{"a.example.com"}, UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80}
+	h := Host{Kind: KindProxy, Domains: []string{"a.example.com"}, UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80,
+		EntrypointIDs: []int64{1}}
 	one, two := int64(1), int64(2)
 
 	h.CustomCertificateID = &one

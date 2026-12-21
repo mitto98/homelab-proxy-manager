@@ -76,7 +76,7 @@ func waitHostState(t *testing.T, tr *traefiktest.Traefik, ts *httptest.Server, c
 
 func TestHostStatusAgainstRealTraefik(t *testing.T) {
 	t.Parallel()
-	tr := traefiktest.Start(t)
+	tr := traefiktest.Start(t, panelNames)
 	ts, c, storeHost := statusWithTraefik(t, tr)
 	_, up, upPort := upstream(t, "ok")
 
@@ -98,12 +98,12 @@ func TestHostStatusAgainstRealTraefik(t *testing.T) {
 	// A host whose router Traefik rejects (it names a middleware that does not
 	// exist) is failed, with Traefik's own error text.
 	bad := storeHost(model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{"bad.test"},
-		UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 1})
+		UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 1, EntrypointIDs: []int64{1}})
 	tr.WriteDynamic("zz-bad", fmt.Sprintf(`http:
   routers:
-    host-%d-http:
+    host-%d-ep-1-http:
       rule: Host(`+"`bad.test`"+`)
-      entryPoints: [web]
+      entryPoints: [ep-1-web]
       service: svc-bad
       middlewares: [nope]
   services:
@@ -121,7 +121,7 @@ func TestHostStatusAgainstRealTraefik(t *testing.T) {
 	// once the applying window is over. The test Panel's last apply was just
 	// now, so first it is "applying".
 	ghost := storeHost(model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{"ghost.test"},
-		UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 1})
+		UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 1, EntrypointIDs: []int64{1}})
 	got := do(t, c, "GET", fmt.Sprintf("%s/api/hosts/%d/status", ts.URL, ghost.ID), "")
 	var gs HostStatus
 	json.NewDecoder(got.Body).Decode(&gs)
@@ -146,7 +146,7 @@ func TestHostStatusAgainstRealTraefik(t *testing.T) {
 
 func TestSystemStatusAgainstRealTraefik(t *testing.T) {
 	t.Parallel()
-	tr := traefiktest.Start(t)
+	tr := traefiktest.Start(t, panelNames)
 	ts, c, _ := statusWithTraefik(t, tr)
 
 	get := func() SystemStatus {
@@ -178,7 +178,7 @@ func TestSystemStatusAgainstRealTraefik(t *testing.T) {
 // "unreachable", it does not report every host as failed.
 func TestStatusWithUnreachableTraefikAPI(t *testing.T) {
 	t.Parallel()
-	tr := traefiktest.Start(t)
+	tr := traefiktest.Start(t, panelNames)
 	ts, st := newServerAt(t, filepath.Dir(tr.DynamicDir()))
 	c := signedIn(t, ts)
 	cur, _ := st.GetSettings(t.Context())

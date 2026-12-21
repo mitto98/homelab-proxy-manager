@@ -164,8 +164,8 @@ func TestSettingsACMEDefaults(t *testing.T) {
 	if back.DefaultACMEEmail != "me@example.com" || back.DefaultResolverID == nil || *back.DefaultResolverID != r.ID {
 		t.Errorf("stored settings: %+v", back)
 	}
-	if back.HTTPPort != 80 || back.HTTPSPort != 443 || back.APIPort != 8899 {
-		t.Errorf("ports changed: %+v", back)
+	if back.APIPort != 8899 {
+		t.Errorf("API port changed: %+v", back)
 	}
 
 	bad := back

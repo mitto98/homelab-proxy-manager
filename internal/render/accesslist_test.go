@@ -48,7 +48,7 @@ func TestDynamicAccessListGolden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			m := Build(Input{Settings: model.DefaultSettings(), Hosts: tc.hosts, Resolvers: tlsResolvers(),
+			m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: tc.hosts, Resolvers: tlsResolvers(),
 				AccessLists: accessLists(), DynamicDir: testDir, ACMEStorage: testACME})
 			if err := m.Validate(); err != nil {
 				t.Fatal(err)
@@ -66,7 +66,7 @@ func TestDynamicAccessListGolden(t *testing.T) {
 // must never be written.
 func TestMissingAccessListIsRefused(t *testing.T) {
 	h := withList(proxy(1, true, "10.0.0.1", 80, "a.example.com"), 9)
-	m := Build(Input{Settings: model.DefaultSettings(), Hosts: []model.Host{h}, DynamicDir: testDir})
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: []model.Host{h}, DynamicDir: testDir})
 	if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "access list 9") {
 		t.Fatalf("Validate() = %v, want an error naming access list 9", err)
 	}

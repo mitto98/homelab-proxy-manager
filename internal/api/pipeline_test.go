@@ -43,7 +43,7 @@ func TestHostWritesGoThroughThePipeline(t *testing.T) {
 		"create": {"POST", ts.URL + "/api/hosts"},
 		"update": {"PUT", ts.URL + "/api/hosts/" + strconv.FormatInt(created.Id, 10)},
 	} {
-		body := `{"domains":["other.example.com"],"upstreamScheme":"http","upstreamHost":"10.1.1.1","upstreamPort":81}`
+		body := `{"entrypointIds":[1],"domains":["other.example.com"],"upstreamScheme":"http","upstreamHost":"10.1.1.1","upstreamPort":81}`
 		if got := do(t, c, req[0], req[1], body).StatusCode; got != http.StatusInternalServerError {
 			t.Errorf("%s with a failing pipeline: status %d, want 500", name, got)
 		}

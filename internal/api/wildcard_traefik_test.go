@@ -78,14 +78,7 @@ func TestWildcardHostLoadsInTraefik(t *testing.T) {
 	ts, st := newServerAt(t, data)
 	c := signedIn(t, ts)
 	ports := traefiktest.FreePorts(t, 3)
-	settings, err := st.GetSettings(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings.HTTPPort, settings.HTTPSPort, settings.APIPort = ports[0], ports[1], ports[2]
-	if err := st.UpdateSettings(t.Context(), settings); err != nil {
-		t.Fatal(err)
-	}
+	usePorts(t, st, ports[0], ports[1], ports[2])
 
 	if res, body := putDNS(t, c, ts.URL, `{"provider":"cloudflare","variables":[{"name":"CF_DNS_API_TOKEN","value":"not-a-real-token"}]}`); res.StatusCode != 200 {
 		t.Fatalf("dns settings: %d %s", res.StatusCode, body)
@@ -98,7 +91,7 @@ func TestWildcardHostLoadsInTraefik(t *testing.T) {
 	_, uh, up := upstream(t, "wild")
 	create := func(domains string) Host {
 		res := do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(
-			`{"domains":%s,"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"acmeResolverId":%d}`, domains, uh, up, resolver.Id))
+			`{"entrypointIds":[1],"domains":%s,"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"acmeResolverId":%d}`, domains, uh, up, resolver.Id))
 		if res.StatusCode != 201 {
 			t.Fatalf("create host %s: %d %s", domains, res.StatusCode, bodyOf(t, res))
 		}
@@ -134,12 +127,12 @@ func TestWildcardHostLoadsInTraefik(t *testing.T) {
 		traefiktest.WithStaticConfig(func(traefiktest.Config) string { return offlineCA(t, static) }))
 
 	for _, h := range []Host{both, alone} {
-		tr.WaitForRouter(fmt.Sprintf("host-%d-https@file", h.Id), reloadTimeout)
+		tr.WaitForRouter(fmt.Sprintf("host-%d-ep-1-https@file", h.Id), reloadTimeout)
 	}
 
 	// The shape is what the spec says: the domains list is inside the router's
 	// tls block, and the wildcard and its apex are one request.
-	r := routerJSON(t, tr, fmt.Sprintf("host-%d-https@file", both.Id))
+	r := routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-https@file", both.Id))
 	if r.Status != "enabled" || r.Rule != "Host(`*.wild.test`) || Host(`wild.test`)" {
 		t.Errorf("router: %+v", r)
 	}
@@ -147,12 +140,12 @@ func TestWildcardHostLoadsInTraefik(t *testing.T) {
 		r.TLS.Domains[0].Main != "*.wild.test" || !reflect.DeepEqual(r.TLS.Domains[0].SANs, []string{"wild.test"}) {
 		t.Errorf("tls block Traefik loaded: %+v", r.TLS)
 	}
-	r = routerJSON(t, tr, fmt.Sprintf("host-%d-https@file", alone.Id))
+	r = routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-https@file", alone.Id))
 	if r.TLS == nil || len(r.TLS.Domains) != 1 || r.TLS.Domains[0].Main != "*.alone.test" || len(r.TLS.Domains[0].SANs) != 0 {
 		t.Errorf("wildcard without apex: %+v", r.TLS)
 	}
 	// The plain-HTTP router of a wildcard host has no tls block.
-	if r := routerJSON(t, tr, fmt.Sprintf("host-%d-http@file", both.Id)); r.TLS != nil {
+	if r := routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-http@file", both.Id)); r.TLS != nil {
 		t.Errorf("the web router has a tls block: %+v", r.TLS)
 	}
 	// The DNS provider was constructed from the environment: with a missing
@@ -165,7 +158,7 @@ func TestWildcardHostLoadsInTraefik(t *testing.T) {
 	// the same router instead of a SAN. Traefik loads it (this does not show what
 	// it would issue, which needs 4.6): recorded in docs/architecture.md 7.5.
 	tr.WriteDynamic("zz-experiment", fmt.Sprintf("http:\n  routers:\n    two-items:\n      rule: Host(`*.two.test`) || Host(`two.test`)\n"+
-		"      entryPoints: [websecure]\n      service: noop@internal\n      tls:\n        certResolver: resolver-%d\n"+
+		"      entryPoints: [ep-1-websecure]\n      service: noop@internal\n      tls:\n        certResolver: resolver-%d\n"+
 		"        domains:\n          - main: '*.two.test'\n          - main: two.test\n", resolver.Id))
 	tr.WaitForRouter("two-items@file", reloadTimeout)
 	if r := routerJSON(t, tr, "two-items@file"); r.TLS == nil || len(r.TLS.Domains) != 2 {

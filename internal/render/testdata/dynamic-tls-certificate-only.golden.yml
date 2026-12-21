@@ -1,14 +1,14 @@
 http:
     routers:
-        host-1-http:
+        host-1-ep-1-http:
             rule: Host(`app.example.com`) || Host(`www.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-1
-        host-1-https:
+        host-1-ep-1-https:
             rule: Host(`app.example.com`) || Host(`www.example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-1
             tls:
                 certResolver: resolver-1

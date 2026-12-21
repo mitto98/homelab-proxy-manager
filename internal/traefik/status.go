@@ -109,10 +109,13 @@ type hostRouter struct {
 }
 
 // routerNameRE matches the names the renderer gives routers, as listed by the
-// file provider: host-<id>-http@file and host-<id>-https@file. Traefik renames
+// file provider: host-<id>-ep-<entrypoint id>-http@file and
+// host-<id>-ep-<entrypoint id>-https@file, one pair per entrypoint the host is
+// served on. Names without the -ep-<id> part, which older versions gave the
+// default pair's routers, are still accepted. Traefik renames
 // a router to <entrypoint>-conflicted-<name> when TLS options conflict
 // (docs/research/traefik-api-status.md, section 2), so that prefix is accepted.
-var routerNameRE = regexp.MustCompile(`^(?:[A-Za-z0-9_-]+-conflicted-)?host-([0-9]+)-(http|https)@file$`)
+var routerNameRE = regexp.MustCompile(`^(?:[A-Za-z0-9_-]+-conflicted-)?host-([0-9]+)(?:-ep-[0-9]+)?-(http|https)@file$`)
 
 // ParseRouterName returns the host id and kind ("http" or "https") of a router
 // the renderer generated, tolerating the conflicted prefix.
@@ -157,6 +160,9 @@ type StatusInput struct {
 	// HTTPS is true when the renderer generates a "-https" router for the host
 	// besides the "-http" one. Slice 3.2 sets it; until then no host has one.
 	HTTPS bool
+	// NoHTTP is true when none of the host's entrypoints has an HTTP port, so
+	// the renderer generates no "-http" router for it.
+	NoHTTP bool
 	// WantsCertificate is true when the host has a certificate resolver, so one
 	// must show up in /api/certificates. EXTENSION POINT: slice 3.2 adds the
 	// acme_resolver_id column and sets this to Host.ACMEResolverID != nil.
@@ -190,7 +196,10 @@ func HostStatus(in StatusInput) Status {
 	}
 
 	routers := in.Snapshot.index()[in.Host.ID]
-	expected := []string{"http"}
+	var expected []string
+	if !in.NoHTTP {
+		expected = append(expected, "http")
+	}
 	if in.HTTPS {
 		expected = append(expected, "https")
 	}

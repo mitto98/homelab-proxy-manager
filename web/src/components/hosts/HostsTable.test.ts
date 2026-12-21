@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import HostsTable from './HostsTable.vue'
 import type { Host, HostStatus } from '@/api/client'
 import { signedInPinia } from '@/test/helpers'
-import { host } from '@/test/hosts'
+import { defaultEntrypoint, host } from '@/test/hosts'
 
 const hosts = [
   host({ id: 1 }),
@@ -45,6 +45,18 @@ describe('HostsTable', () => {
     const badge = multi!.get('[data-slot=badge][title]')
     expect(badge.text()).toBe('+2')
     expect(badge.attributes('title')).toBe('nas.example.com\nfiles.example.com\ndav.example.com')
+  })
+
+  it('names the entrypoints a host is on only when there is more than one', () => {
+    const external = { ...defaultEntrypoint, id: 2, name: 'external' }
+    const list = [host({ id: 1, entrypointIds: [1, 2] })]
+    const badge = (entrypoints: (typeof defaultEntrypoint)[]) =>
+      mount(HostsTable, {
+        props: { hosts: list, entrypoints },
+        global: { plugins: [signedInPinia()] },
+      }).find('[data-testid=entrypoint-badge]')
+    expect(badge([defaultEntrypoint]).exists()).toBe(false)
+    expect(badge([defaultEntrypoint, external]).text()).toBe('default, external')
   })
 
   it('shows the upstream as scheme://host:port in monospace', () => {

@@ -21,8 +21,7 @@ const valid: HostFormValues = {
   hstsEnabled: false,
   hstsIncludeSubdomains: false,
   accessListId: null,
-  defaultEntrypoint: true,
-  entrypointIds: [],
+  entrypointIds: [1],
 }
 const messages = (v: unknown) => {
   const r = hostFormSchema.safeParse(v)
@@ -161,29 +160,29 @@ describe('Access List selection', () => {
 })
 
 describe('Served on (entrypoints)', () => {
-  it('starts a new host on the default entrypoint with no extras', () => {
-    expect(newHostValues).toMatchObject({ defaultEntrypoint: true, entrypointIds: [] })
+  it('assumes no entrypoint for a new host: the form picks one once they load', () => {
+    expect(newHostValues).toMatchObject({ entrypointIds: [] })
     expect(messages(valid)).toEqual([])
   })
 
-  it('needs at least one entrypoint when the default one is off', () => {
-    expect(messages({ ...valid, defaultEntrypoint: false, entrypointIds: [] })).toEqual([
+  it('needs at least one entrypoint', () => {
+    expect(messages({ ...valid, entrypointIds: [] })).toEqual([
       'entrypointIds: Choose at least one entrypoint',
     ])
-    expect(messages({ ...valid, defaultEntrypoint: false, entrypointIds: [3] })).toEqual([])
-    expect(messages({ ...valid, defaultEntrypoint: true, entrypointIds: [3] })).toEqual([])
+    expect(messages({ ...valid, entrypointIds: [3] })).toEqual([])
+    expect(messages({ ...valid, entrypointIds: [1, 3] })).toEqual([])
   })
 
-  it('sends the choice in the request', () => {
-    expect(
-      formValuesToInput({ ...valid, defaultEntrypoint: false, entrypointIds: [3, 5] }),
-    ).toMatchObject({ defaultEntrypoint: false, entrypointIds: [3, 5] })
-    expect(formValuesToInput(valid)).toMatchObject({ defaultEntrypoint: true, entrypointIds: [] })
+  it('sends the choice in the request, sorted', () => {
+    expect(formValuesToInput({ ...valid, entrypointIds: [5, 3] })).toMatchObject({
+      entrypointIds: [3, 5],
+    })
+    expect(formValuesToInput(valid)).not.toHaveProperty('defaultEntrypoint')
   })
 
   it('reads the choice of a stored host back into the form', () => {
-    expect(
-      hostToFormValues(host({ id: 1, defaultEntrypoint: false, entrypointIds: [2] })),
-    ).toMatchObject({ defaultEntrypoint: false, entrypointIds: [2] })
+    expect(hostToFormValues(host({ id: 1, entrypointIds: [2] }))).toMatchObject({
+      entrypointIds: [2],
+    })
   })
 })

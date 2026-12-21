@@ -3,7 +3,7 @@ import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
 import { useCanWrite } from '@/composables/useCanWrite'
 import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { challengeLabel } from '@/acme/schema'
 import { expiryOf } from '@/certificates/schema'
@@ -12,6 +12,7 @@ import { useCertificatesQuery } from '@/certificates/queries'
 import { useAccessListsQuery } from '@/accesslists/queries'
 import { useEntrypointsQuery } from '@/entrypoints/queries'
 import ServedOnField from '@/components/entrypoints/ServedOnField.vue'
+import { newHostEntrypointIds } from '@/entrypoints/schema'
 import { isUnrestricted, NO_RESTRICTION } from '@/accesslists/schema'
 import { ApiError, type Host } from '@/api/client'
 import { notifyNetworkError } from '@/toasts'
@@ -50,13 +51,14 @@ const emit = defineEmits<{ close: [] }>()
 // Viewers open the form to read it: fields disabled, no Save or Delete.
 const canWrite = useCanWrite()
 
-const { handleSubmit, isSubmitting, setFieldError, setFieldValue, meta, values } = useForm({
-  validationSchema: toTypedSchema(hostFormSchema),
-  initialValues: hostToFormValues(props.host),
-  // The skip-verify switch is only rendered for https. Without this, unmounting
-  // it would drop its value and the schema would reject the missing boolean.
-  keepValuesOnUnmount: true,
-})
+const { handleSubmit, isSubmitting, setFieldError, setFieldValue, resetField, meta, values } =
+  useForm({
+    validationSchema: toTypedSchema(hostFormSchema),
+    initialValues: hostToFormValues(props.host),
+    // The skip-verify switch is only rendered for https. Without this, unmounting
+    // it would drop its value and the schema would reject the missing boolean.
+    keepValuesOnUnmount: true,
+  })
 
 const create = useCreateHost()
 const update = useUpdateHost()
@@ -123,9 +125,24 @@ const unlistedCertificateId = computed(() => {
 // Access Lists page.
 const accessListsQuery = useAccessListsQuery()
 const accessLists = computed(() => accessListsQuery.data.value ?? [])
-// The extra entrypoints for "Served on". Hidden while there are none.
+// Every entrypoint, for "Served on".
 const entrypointsQuery = useEntrypointsQuery()
 const entrypoints = computed(() => entrypointsQuery.data.value ?? [])
+// A new host starts on the first entrypoint, ticked, once the list has loaded.
+// It is set as the field's initial value, so it is not an unsaved change; a
+// host being edited keeps its own.
+let preselected = false
+watch(
+  entrypoints,
+  (eps) => {
+    if (props.host || preselected || !entrypointsQuery.isSuccess.value) return
+    preselected = true
+    if ((values.entrypointIds ?? []).length === 0) {
+      resetField('entrypointIds', { value: newHostEntrypointIds(eps) })
+    }
+  },
+  { immediate: true },
+)
 const noAccessLists = computed(
   () => accessListsQuery.isSuccess.value && accessLists.value.length === 0,
 )

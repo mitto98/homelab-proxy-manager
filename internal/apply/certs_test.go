@@ -138,7 +138,7 @@ func TestCustomCertificateFileIsWrittenPrivately(t *testing.T) {
 	if strings.Contains(dyn, "PRIVATE KEY") {
 		t.Errorf("panel.yml has the key:\n%s", dyn)
 	}
-	if !strings.Contains(dyn, "host-"+itoa(h.ID)+"-https:") {
+	if !strings.Contains(dyn, "host-"+itoa(h.ID)+"-ep-1-https:") {
 		t.Errorf("no https router:\n%s", dyn)
 	}
 
@@ -436,7 +436,7 @@ func TestUnreadableKeyDoesNotBlockTheApplier(t *testing.T) {
 		t.Errorf("a certificate whose key cannot be read was kept on disk: %v", files)
 	}
 	dyn := e.read(t, e.dynamicPath())
-	if !strings.Contains(dyn, "host-"+itoa(h.ID)+"-https:") || strings.Contains(dyn, "certFile") {
+	if !strings.Contains(dyn, "host-"+itoa(h.ID)+"-ep-1-https:") || strings.Contains(dyn, "certFile") {
 		t.Errorf("the host must still render, with no certificate entry:\n%s", dyn)
 	}
 	// Other changes go through.

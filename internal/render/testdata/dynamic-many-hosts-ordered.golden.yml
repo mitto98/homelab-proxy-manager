@@ -1,64 +1,64 @@
 http:
     routers:
-        host-1-http:
+        host-1-ep-1-http:
             rule: Host(`h1.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-1
-        host-2-http:
+        host-2-ep-1-http:
             rule: Host(`h2.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-2
-        host-3-http:
+        host-3-ep-1-http:
             rule: Host(`h3.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-3
-        host-4-http:
+        host-4-ep-1-http:
             rule: Host(`h4.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-4
-        host-5-http:
+        host-5-ep-1-http:
             rule: Host(`h5.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-5
-        host-6-http:
+        host-6-ep-1-http:
             rule: Host(`h6.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-6
-        host-7-http:
+        host-7-ep-1-http:
             rule: Host(`h7.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-7
-        host-8-http:
+        host-8-ep-1-http:
             rule: Host(`h8.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-8
-        host-9-http:
+        host-9-ep-1-http:
             rule: Host(`h9.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-9
-        host-10-http:
+        host-10-ep-1-http:
             rule: Host(`h10.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-10
-        host-11-http:
+        host-11-ep-1-http:
             rule: Host(`h11.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-11
-        host-12-http:
+        host-12-ep-1-http:
             rule: Host(`h12.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-12
     services:
         host-1:

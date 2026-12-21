@@ -1,66 +1,62 @@
 http:
     routers:
-        host-1-http:
+        host-1-ep-1-http:
             rule: Host(`a.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-1
-        host-1-https:
+        host-1-ep-1-https:
             rule: Host(`a.example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-1
             tls:
                 certResolver: resolver-1
-        host-2-http:
+        host-2-ep-1-http:
             rule: Host(`b.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-2
-        host-3-http:
+        host-3-ep-1-http:
             rule: Host(`c.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: noop@internal
             middlewares:
-                - host-3-redirect-https
-        host-3-https:
+                - ep-1-redirect-https
+        host-3-ep-1-https:
             rule: Host(`c.example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-3
             middlewares:
                 - host-3-hsts
             tls:
                 certResolver: resolver-1
-        host-4-http:
+        host-4-ep-1-http:
             rule: Host(`d.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: noop@internal
             middlewares:
-                - host-4-redirect-https
-        host-4-https:
+                - ep-1-redirect-https
+        host-4-ep-1-https:
             rule: Host(`d.example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-4
             tls:
                 certResolver: resolver-2
     middlewares:
+        ep-1-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
         host-3-hsts:
             headers:
                 stsSeconds: 31536000
                 stsIncludeSubdomains: true
                 forceSTSHeader: true
-        host-3-redirect-https:
-            redirectScheme:
-                scheme: https
-                permanent: true
-        host-4-redirect-https:
-            redirectScheme:
-                scheme: https
-                permanent: true
     services:
         host-1:
             loadBalancer:

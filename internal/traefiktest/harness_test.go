@@ -188,7 +188,7 @@ func TestWithStaticConfig(t *testing.T) {
 	var got Config
 	tr := Start(t, WithStaticConfig(func(c Config) string {
 		got = c
-		return defaultStaticConfig(c)
+		return defaultStaticConfig(c, "web", "websecure")
 	}))
 	if got.DynamicDir != tr.DynamicDir() || got.APIPort != tr.APIPort() {
 		t.Errorf("generator saw %+v, harness uses dir %s port %d", got, tr.DynamicDir(), tr.APIPort())

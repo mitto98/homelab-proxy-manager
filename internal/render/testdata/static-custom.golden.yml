@@ -2,12 +2,12 @@ global:
     checkNewVersion: false
     sendAnonymousUsage: false
 entryPoints:
+    ep-1-web:
+        address: :8080
+    ep-1-websecure:
+        address: :8443
     traefik:
         address: 127.0.0.1:9100
-    web:
-        address: :8080
-    websecure:
-        address: :8443
 providers:
     file:
         directory: /data/dynamic

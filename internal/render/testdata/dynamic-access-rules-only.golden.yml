@@ -1,9 +1,9 @@
 http:
     routers:
-        host-1-http:
+        host-1-ep-1-http:
             rule: Host(`app.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-1
             middlewares:
                 - access-list-1-ip

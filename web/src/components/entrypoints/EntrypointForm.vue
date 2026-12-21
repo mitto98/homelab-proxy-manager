@@ -77,7 +77,9 @@ const onSubmit = handleSubmit((v) => {
   else create.mutate(input, done)
 })
 
-// A refused deletion (409) keeps the form open and names the hosts to fix first.
+// A refused deletion (409) keeps the form open and names the hosts to fix
+// first. With no hosts named, the reason is the server's own (an HTTP-challenge
+// resolver needs this entrypoint's HTTP port).
 function deleteEntrypoint() {
   if (!props.entrypoint) return
   formError.value = ''
@@ -86,8 +88,11 @@ function deleteEntrypoint() {
     onSuccess: () => emit('close'),
     onError(e) {
       if (e instanceof ApiError && e.status === 409) {
-        formError.value = 'This entrypoint is still used and cannot be deleted.'
         blockedBy.value = e.domains ?? []
+        formError.value =
+          blockedBy.value.length > 0
+            ? 'This entrypoint is still used and cannot be deleted.'
+            : e.message
       } else {
         showError(e)
       }
@@ -186,7 +191,8 @@ defineExpose({ dirty })
         </div>
         <p class="text-muted-foreground text-sm">
           Leave the HTTP port empty for HTTPS only. Set the public HTTPS port to the port visitors
-          use, so redirects point to it. Empty or 0 means the HTTPS port.
+          use, so redirects point to it: for example 443 when your router forwards internet port 443
+          to an HTTPS port of 8443. Empty or 0 means the HTTPS port.
         </p>
       </FormSection>
 

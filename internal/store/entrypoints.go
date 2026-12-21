@@ -21,6 +21,48 @@ func (e *EntrypointInUseError) Error() string {
 
 func (e *EntrypointInUseError) Is(target error) bool { return target == ErrConflict }
 
+// HTTPChallengeListenerError reports that a change would leave no entrypoint
+// with an HTTP port while resolvers use the http challenge, which Traefik
+// answers on one. Resolvers lists their names. It matches ErrConflict with
+// errors.Is.
+type HTTPChallengeListenerError struct{ Resolvers []string }
+
+func (e *HTTPChallengeListenerError) Error() string {
+	return "no entrypoint would have an HTTP port, which the HTTP challenge of these resolvers needs: " +
+		strings.Join(e.Resolvers, ", ")
+}
+
+func (e *HTTPChallengeListenerError) Is(target error) bool { return target == ErrConflict }
+
+// checkHTTPChallengeListener returns an *HTTPChallengeListenerError when, as
+// the transaction stands, resolvers use the http challenge and no entrypoint
+// has an HTTP port. Called after a change, so returning it rolls that back.
+func (t *Tx) checkHTTPChallengeListener(ctx context.Context) error {
+	if ok, err := t.hasHTTPListener(ctx); err != nil || ok {
+		return err
+	}
+	rows, err := t.q.QueryContext(ctx, `SELECT name FROM acme_resolvers WHERE challenge = ? ORDER BY id`, model.ChallengeHTTP)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return err
+		}
+		names = append(names, n)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(names) > 0 {
+		return &HTTPChallengeListenerError{Resolvers: names}
+	}
+	return nil
+}
+
 const entrypointColumns = `id, name, bind_ip, http_port, https_port, public_https_port, created_at, updated_at`
 
 // CreateEntrypoint stores a new entrypoint and returns it as stored. A name
@@ -61,11 +103,17 @@ func (t *Tx) UpdateEntrypoint(ctx context.Context, e model.Entrypoint) (model.En
 	} else if n == 0 {
 		return model.Entrypoint{}, ErrNotFound
 	}
+	if err := t.checkHTTPChallengeListener(ctx); err != nil {
+		return model.Entrypoint{}, &model.ValidationError{Field: "httpPort", Message: err.Error()}
+	}
 	return t.GetEntrypoint(ctx, e.ID)
 }
 
 // DeleteEntrypoint removes an entrypoint. It returns ErrNotFound if it does not
-// exist and an *EntrypointInUseError, deleting nothing, if any host uses it.
+// exist and an *EntrypointInUseError, deleting nothing, if any host uses it. Any
+// entrypoint can go, the one the migration made from the old default pair
+// included; deleting the last one with an HTTP port while a resolver uses the
+// http challenge is an *HTTPChallengeListenerError.
 func (t *Tx) DeleteEntrypoint(ctx context.Context, id int64) error {
 	if _, err := t.GetEntrypoint(ctx, id); err != nil {
 		return err
@@ -77,13 +125,15 @@ func (t *Tx) DeleteEntrypoint(ctx context.Context, id int64) error {
 	if len(domains) > 0 {
 		return &EntrypointInUseError{Domains: domains}
 	}
-	_, err = t.q.ExecContext(ctx, `DELETE FROM entrypoints WHERE id = ?`, id)
-	return err
+	if _, err = t.q.ExecContext(ctx, `DELETE FROM entrypoints WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return t.checkHTTPChallengeListener(ctx)
 }
 
-// HostsUsingEntrypoint returns the first domain of every host served on the
-// entrypoint, in host order. The foreign key host_entrypoints.entrypoint_id
-// backs this check up.
+// HostsUsingEntrypoint returns the first domain of every host (Proxy or
+// Redirection) served on the entrypoint, in host order. The foreign key
+// host_entrypoints.entrypoint_id backs this check up.
 func (t *Tx) HostsUsingEntrypoint(ctx context.Context, id int64) ([]string, error) {
 	rows, err := t.q.QueryContext(ctx,
 		`SELECT COALESCE((SELECT d.domain FROM host_domains d WHERE d.host_id = h.id ORDER BY d.id LIMIT 1), '')
@@ -122,8 +172,7 @@ func (t *Tx) ListEntrypoints(ctx context.Context) ([]model.Entrypoint, error) {
 }
 
 // checkListeners returns a *model.ValidationError when e's ports clash with a
-// listener another entrypoint has, with the default web and websecure pair, or
-// with the API. The clash is named on the field of the port that clashes.
+// listener another entrypoint has, or with the API. The clash is named on the field of the port that clashes.
 func (t *Tx) checkListeners(ctx context.Context, e model.Entrypoint) error {
 	s, err := t.GetSettings(ctx)
 	if err != nil {
@@ -137,11 +186,9 @@ func (t *Tx) checkListeners(ctx context.Context, e model.Entrypoint) error {
 		name string
 		b    model.Bind
 	}
-	// The default listeners and the API, then every other entrypoint: the
-	// candidate's own stored version is skipped.
+	// The API, then every other entrypoint: the candidate's own stored
+	// version is skipped.
 	taken := []owner{
-		{"the default HTTP entrypoint", model.Bind{Port: s.HTTPPort}},
-		{"the default HTTPS entrypoint", model.Bind{Port: s.HTTPSPort}},
 		{"the API", model.Bind{IP: netip.MustParseAddr("127.0.0.1"), Port: s.APIPort}},
 	}
 	for _, o := range all {

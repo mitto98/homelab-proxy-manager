@@ -2,12 +2,12 @@ global:
     checkNewVersion: false
     sendAnonymousUsage: false
 entryPoints:
+    ep-1-web:
+        address: :80
+    ep-1-websecure:
+        address: :443
     traefik:
         address: 127.0.0.1:8899
-    web:
-        address: :80
-    websecure:
-        address: :443
 providers:
     file:
         directory: /data/dynamic
@@ -23,7 +23,7 @@ certificatesResolvers:
             email: r1@example.com
             storage: /data/acme.json
             httpChallenge:
-                entryPoint: web
+                entryPoint: ep-1-web
     resolver-2:
         acme:
             email: r2@example.com

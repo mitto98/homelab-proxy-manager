@@ -1,9 +1,9 @@
 http:
     routers:
-        host-3-http:
+        host-3-ep-1-http:
             rule: Host(`unifi.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-3
     services:
         host-3:

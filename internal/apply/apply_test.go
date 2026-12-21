@@ -76,7 +76,7 @@ func (e *env) read(t *testing.T, path string) string {
 
 func newHost(domain string) model.Host {
 	return model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{domain},
-		UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 8080}
+		UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 8080, EntrypointIDs: []int64{1}}
 }
 
 func (e *env) create(t *testing.T, domain string) model.Host {
@@ -97,7 +97,7 @@ func TestChangeAppearsInFiles(t *testing.T) {
 	h := e.create(t, "app.example.com")
 
 	dyn := e.read(t, e.dynamicPath())
-	for _, want := range []string{fmt.Sprintf("host-%d-http:", h.ID), "Host(`app.example.com`)", "http://10.0.0.1:8080"} {
+	for _, want := range []string{fmt.Sprintf("host-%d-ep-1-http:", h.ID), "Host(`app.example.com`)", "http://10.0.0.1:8080"} {
 		if !strings.Contains(dyn, want) {
 			t.Errorf("panel.yml lacks %q:\n%s", want, dyn)
 		}
@@ -223,9 +223,12 @@ func TestRestartOnlyWhenStaticContentChanges(t *testing.T) {
 	if got := e.ctrl.count(); got != 1 || res.StaticChanged || res.Restarted {
 		t.Fatalf("restarts = %d, result %+v after host-only changes, want no new restart", got, res)
 	}
-	// A port change alters the static file.
+	// A port change on an entrypoint alters the static file.
+	port := 8080
+	moved := model.Entrypoint{ID: 1, Name: "default", HTTPPort: &port, HTTPSPort: 443}
 	res, err = e.a.Apply(ctx, func(tx *store.Tx) error {
-		return tx.UpdateSettings(ctx, model.Settings{HTTPPort: 8080, HTTPSPort: 443, APIPort: 8899, TraefikLogLevel: model.LogLevelError})
+		_, err := tx.UpdateEntrypoint(ctx, moved)
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -233,14 +236,15 @@ func TestRestartOnlyWhenStaticContentChanges(t *testing.T) {
 	if got := e.ctrl.count(); got != 2 || !res.StaticChanged || !res.Restarted {
 		t.Fatalf("restarts = %d, result %+v after a port change, want a second restart", got, res)
 	}
-	// Writing the same settings again changes nothing.
+	// Writing the same entrypoint again changes nothing.
 	if _, err := e.a.Apply(ctx, func(tx *store.Tx) error {
-		return tx.UpdateSettings(ctx, model.Settings{HTTPPort: 8080, HTTPSPort: 443, APIPort: 8899, TraefikLogLevel: model.LogLevelError})
+		_, err := tx.UpdateEntrypoint(ctx, moved)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.ctrl.count(); got != 2 {
-		t.Errorf("restarts = %d after identical settings, want 2", got)
+		t.Errorf("restarts = %d after an identical entrypoint, want 2", got)
 	}
 }
 

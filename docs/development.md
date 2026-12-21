@@ -469,8 +469,8 @@ through Traefik to an upstream and waits for the Panel to call the host `active`
   every hash in one pull request.
 - The only edit the test makes to the generated `traefik.yml` is `caServer` and
   `caCertificates` on each resolver. Pebble dials the Panel's `web` and
-  `websecure` ports (not 80 and 443), so the test sets the `http_port` and
-  `https_port` settings to Pebble's validation ports.
+  `websecure` ports (not 80 and 443), so the test sets the ports of the `default`
+  entrypoint row to Pebble's validation ports.
 - If Pebble cannot be obtained the tests skip; `HPM_REQUIRE_PEBBLE=1` makes that a
   failure (CI sets it). Run just these with `go test -run Pebble ./internal/api/`.
 - Not tested: renewal. It needs a Pebble profile with a short lifetime and a

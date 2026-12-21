@@ -47,7 +47,7 @@ func liveResolvers() []model.Resolver {
 
 func liveHost(id int64, domain string, port int, rid int64, force, hsts, sub bool) model.Host {
 	h := model.Host{ID: id, Kind: model.KindProxy, Enabled: true, Domains: []string{domain},
-		UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: port}
+		UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: port, EntrypointIDs: []int64{1}}
 	if rid != 0 {
 		h.ACMEResolverID = &rid
 		h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains = force, hsts, sub
@@ -57,14 +57,16 @@ func liveHost(id int64, domain string, port int, rid int64, force, hsts, sub boo
 
 // startPanelTraefik starts Traefik on the Panel-generated static config (the
 // only edit: every resolver's caServer is replaced by unreachableCA) and returns
-// the settings it was generated for.
-func startPanelTraefik(t *testing.T) (*traefiktest.Traefik, model.Settings, string) {
+// the entrypoint it listens on: entrypoint 1, on the harness's ports.
+func startPanelTraefik(t *testing.T) (*traefiktest.Traefik, model.Entrypoint, string) {
 	t.Helper()
-	var settings model.Settings
+	var ep model.Entrypoint
 	acme := filepath.Join(t.TempDir(), "acme.json")
 	tr := traefiktest.Start(t, traefiktest.WithStaticConfig(func(c traefiktest.Config) string {
-		settings = model.Settings{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, APIPort: c.APIPort}
-		m := render.Build(render.Input{Settings: settings, Resolvers: liveResolvers(),
+		httpPort := c.HTTPPort
+		ep = model.Entrypoint{ID: 1, Name: "default", HTTPPort: &httpPort, HTTPSPort: c.HTTPSPort}
+		m := render.Build(render.Input{Settings: model.Settings{APIPort: c.APIPort}, Entrypoints: []model.Entrypoint{ep},
+			Resolvers:  liveResolvers(),
 			DynamicDir: c.DynamicDir, ACMEStorage: acme})
 		if err := m.Validate(); err != nil {
 			t.Fatal(err)
@@ -87,7 +89,7 @@ func startPanelTraefik(t *testing.T) (*traefiktest.Traefik, model.Settings, stri
 		}
 		return string(out)
 	}))
-	return tr, settings, acme
+	return tr, ep, acme
 }
 
 func upstreamServer(t *testing.T) int {
@@ -190,7 +192,7 @@ func mustEnabled(t *testing.T, items map[string]apiItem, names ...string) {
 }
 
 func TestPanelTLSConfigLoadsInTraefik(t *testing.T) {
-	tr, settings, _ := startPanelTraefik(t)
+	tr, ep, _ := startPanelTraefik(t)
 	port := upstreamServer(t)
 	hosts := []model.Host{
 		liveHost(1, "force.test", port, 1, true, true, true),   // force + HSTS with subdomains, HTTP-01 resolver
@@ -199,7 +201,7 @@ func TestPanelTLSConfigLoadsInTraefik(t *testing.T) {
 		liveHost(4, "plain.test", port, 0, false, false, false),
 		liveHost(5, "alpn-force.test", port, 2, true, false, false),
 	}
-	m := render.Build(render.Input{Settings: settings, Hosts: hosts, Resolvers: liveResolvers(),
+	m := render.Build(render.Input{Settings: model.DefaultSettings(), Entrypoints: []model.Entrypoint{ep}, Hosts: hosts, Resolvers: liveResolvers(),
 		DynamicDir: tr.DynamicDir(), ACMEStorage: "/unused/acme.json"})
 	if err := m.Validate(); err != nil {
 		t.Fatal(err)
@@ -211,20 +213,21 @@ func TestPanelTLSConfigLoadsInTraefik(t *testing.T) {
 	tr.WriteDynamic("panel", string(b))
 
 	// Everything the Panel rendered is loaded and enabled, without errors.
-	tr.WaitForRouter("host-1-https@file", liveTimeout)
-	tr.WaitForRouter("host-5-http@file", liveTimeout)
+	tr.WaitForRouter("host-1-ep-1-https@file", liveTimeout)
+	tr.WaitForRouter("host-5-ep-1-http@file", liveTimeout)
 	routers := apiList(t, tr, "/api/http/routers")
-	mustEnabled(t, routers, "host-1-http@file", "host-1-https@file", "host-2-http@file", "host-2-https@file",
-		"host-3-http@file", "host-3-https@file", "host-4-http@file", "host-5-http@file", "host-5-https@file")
-	if _, ok := routers["host-4-https@file"]; ok {
+	mustEnabled(t, routers, "host-1-ep-1-http@file", "host-1-ep-1-https@file", "host-2-ep-1-http@file", "host-2-ep-1-https@file",
+		"host-3-ep-1-http@file", "host-3-ep-1-https@file", "host-4-ep-1-http@file", "host-5-ep-1-http@file", "host-5-ep-1-https@file")
+	if _, ok := routers["host-4-ep-1-https@file"]; ok {
 		t.Error("a host without a certificate got a websecure router")
 	}
 	mws := apiList(t, tr, "/api/http/middlewares")
-	mustEnabled(t, mws, "host-1-redirect-https@file", "host-1-hsts@file", "host-3-hsts@file", "host-5-redirect-https@file")
-	if mws["host-1-redirect-https@file"].Type != "redirectscheme" || mws["host-1-hsts@file"].Type != "headers" {
+	// The redirect to HTTPS is the entrypoint's, shared by hosts 1 and 5.
+	mustEnabled(t, mws, "ep-1-redirect-https@file", "host-1-hsts@file", "host-3-hsts@file")
+	if mws["ep-1-redirect-https@file"].Type != "redirectscheme" || mws["host-1-hsts@file"].Type != "headers" {
 		t.Errorf("middleware types: %+v", mws)
 	}
-	for _, name := range []string{"host-2-redirect-https@file", "host-2-hsts@file", "host-4-hsts@file"} {
+	for _, name := range []string{"host-2-hsts@file", "host-4-hsts@file"} {
 		if _, ok := mws[name]; ok {
 			t.Errorf("%s must not exist", name)
 		}
@@ -232,8 +235,8 @@ func TestPanelTLSConfigLoadsInTraefik(t *testing.T) {
 
 	// Force HTTPS: permanent, to the real HTTPS port (not the default 443),
 	// path and query kept, whatever port the client put in the Host header.
-	httpsPort := strconv.Itoa(settings.HTTPSPort)
-	for _, host := range []string{"force.test", "force.test:" + strconv.Itoa(settings.HTTPPort)} {
+	httpsPort := strconv.Itoa(ep.HTTPSPort)
+	for _, host := range []string{"force.test", "force.test:" + strconv.Itoa(*ep.HTTPPort)} {
 		resp, _ := waitFor(t, tr, false, host, "/a/b?x=1&y=2", func(r *http.Response, _ string) bool { return r.StatusCode != 404 })
 		if resp.StatusCode != http.StatusMovedPermanently {
 			t.Errorf("Host %q: status %d, want 301", host, resp.StatusCode)
@@ -319,31 +322,31 @@ func TestPanelTLSConfigLoadsInTraefik(t *testing.T) {
 // hand-written file, so a change in Traefik's behaviour shows up here and not
 // as a wrong Location in production.
 func TestRedirectSchemePortBehaviour(t *testing.T) {
-	tr, settings, _ := startPanelTraefik(t)
+	tr, ep, _ := startPanelTraefik(t)
 	port := upstreamServer(t)
 	_ = port
-	httpsPort := strconv.Itoa(settings.HTTPSPort)
+	httpsPort := strconv.Itoa(ep.HTTPSPort)
 	rule := func(h string) string { return "Host(`" + h + "`)" }
 	cfg := fmt.Sprintf(`http:
   routers:
     noport:
       rule: %s
-      entryPoints: [web]
+      entryPoints: [ep-1-web]
       service: noop@internal
       middlewares: [r-noport]
     port443:
       rule: %s
-      entryPoints: [web]
+      entryPoints: [ep-1-web]
       service: noop@internal
       middlewares: [r-443]
     explicit:
       rule: %s
-      entryPoints: [web]
+      entryPoints: [ep-1-web]
       service: noop@internal
       middlewares: [r-explicit]
     withservice:
       rule: %s
-      entryPoints: [web]
+      entryPoints: [ep-1-web]
       service: svc
       middlewares: [r-explicit]
   middlewares:

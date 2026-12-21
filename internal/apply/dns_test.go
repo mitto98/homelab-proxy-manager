@@ -83,7 +83,7 @@ func TestEnvChangeRestartsTraefikAndNothingElseDoes(t *testing.T) {
 	// An ordinary host change leaves the env file alone.
 	res, err := e.a.Apply(context.Background(), func(tx *store.Tx) error {
 		_, err := tx.CreateHost(context.Background(), model.Host{Kind: model.KindProxy, Enabled: true,
-			Domains: []string{"a.example.com"}, UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80})
+			Domains: []string{"a.example.com"}, UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80, EntrypointIDs: []int64{1}})
 		return err
 	})
 	if err != nil || res.EnvChanged || res.Restarted {

@@ -55,12 +55,12 @@ func waitRedirect(t *testing.T, tr *traefiktest.Traefik, method, host, uri strin
 // with the status and Location the configuration promises.
 func TestRedirectionHostThroughTraefik(t *testing.T) {
 	t.Parallel()
-	tr := traefiktest.Start(t)
+	tr := traefiktest.Start(t, panelNames)
 	ts, _ := newServerAt(t, filepath.Dir(tr.DynamicDir()))
 	c := signedIn(t, ts)
 
 	res := do(t, c, "POST", ts.URL+"/api/redirection-hosts",
-		`{"domains":["old.test","www.old.test"],"redirectTarget":"https://new.example:8443/base/"}`)
+		`{"entrypointIds":[1],"domains":["old.test","www.old.test"],"redirectTarget":"https://new.example:8443/base/"}`)
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("create: %d %+v", res.StatusCode, decodeError(t, res))
 	}
@@ -76,7 +76,7 @@ func TestRedirectionHostThroughTraefik(t *testing.T) {
 
 	// 302 without path preservation: the target as written, nothing appended.
 	if got := do(t, c, "PUT", url,
-		`{"domains":["old.test"],"redirectTarget":"http://other.example/landing","redirectStatusCode":302,"redirectPreservePath":false}`).StatusCode; got != http.StatusOK {
+		`{"entrypointIds":[1],"domains":["old.test"],"redirectTarget":"http://other.example/landing","redirectStatusCode":302,"redirectPreservePath":false}`).StatusCode; got != http.StatusOK {
 		t.Fatalf("update: %d", got)
 	}
 	waitRedirect(t, tr, "GET", "old.test", "/a/b?x=1", 302, "http://other.example/landing")
@@ -84,7 +84,7 @@ func TestRedirectionHostThroughTraefik(t *testing.T) {
 
 	// A "$" in the target survives (it is doubled in the replacement).
 	if got := do(t, c, "PUT", url,
-		`{"domains":["old.test"],"redirectTarget":"https://new.example/p$1x"}`).StatusCode; got != http.StatusOK {
+		`{"entrypointIds":[1],"domains":["old.test"],"redirectTarget":"https://new.example/p$1x"}`).StatusCode; got != http.StatusOK {
 		t.Fatalf("update with a dollar: %d", got)
 	}
 	waitRedirect(t, tr, "GET", "old.test", "/q", 301, "https://new.example/p$1x/q")
@@ -96,7 +96,7 @@ func TestRedirectionHostThroughTraefik(t *testing.T) {
 	}
 	found := false
 	for _, r := range routers {
-		if r.Name == fmt.Sprintf("host-%d-http@file", h.Id) {
+		if r.Name == fmt.Sprintf("host-%d-ep-1-http@file", h.Id) {
 			found = true
 		}
 	}
@@ -106,7 +106,7 @@ func TestRedirectionHostThroughTraefik(t *testing.T) {
 
 	// Disabled: not routed any more.
 	if got := do(t, c, "PUT", url,
-		`{"domains":["old.test"],"redirectTarget":"https://new.example","enabled":false}`).StatusCode; got != http.StatusOK {
+		`{"entrypointIds":[1],"domains":["old.test"],"redirectTarget":"https://new.example","enabled":false}`).StatusCode; got != http.StatusOK {
 		t.Fatalf("disable: %d", got)
 	}
 	tr.WaitForStatus("old.test", "/", http.StatusNotFound, reloadTimeout)

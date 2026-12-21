@@ -12,10 +12,6 @@ entryPoints:
         address: :9443
     traefik:
         address: 127.0.0.1:8899
-    web:
-        address: :80
-    websecure:
-        address: :443
 providers:
     file:
         directory: /data/dynamic

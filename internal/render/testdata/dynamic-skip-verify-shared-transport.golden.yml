@@ -1,19 +1,19 @@
 http:
     routers:
-        host-3-http:
+        host-3-ep-1-http:
             rule: Host(`a.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-3
-        host-4-http:
+        host-4-ep-1-http:
             rule: Host(`b.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-4
-        host-5-http:
+        host-5-ep-1-http:
             rule: Host(`c.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-5
     services:
         host-3:

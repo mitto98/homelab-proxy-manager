@@ -1,4 +1,16 @@
-import type { Host, RedirectionHost } from '@/api/client'
+import type { Entrypoint, Host, RedirectionHost } from '@/api/client'
+
+/** The entrypoint a new Panel starts with: id 1, "default", HTTP 80 and HTTPS 443. */
+export const defaultEntrypoint: Entrypoint = {
+  id: 1,
+  name: 'default',
+  bindIp: '',
+  httpPort: 80,
+  httpsPort: 443,
+  publicHttpsPort: 0,
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+}
 
 /** A RedirectionHost as the API returns it; override what a test cares about. */
 export function redirectionHost(over: Partial<RedirectionHost> & { id: number }): RedirectionHost {
@@ -12,8 +24,7 @@ export function redirectionHost(over: Partial<RedirectionHost> & { id: number })
     acmeResolverId: null,
     customCertificateId: null,
     forceHttps: false,
-    defaultEntrypoint: true,
-    entrypointIds: [],
+    entrypointIds: [1],
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     ...over,
@@ -36,8 +47,7 @@ export function host(over: Partial<Host> & { id: number }): Host {
     forceHttps: false,
     hstsEnabled: false,
     hstsIncludeSubdomains: false,
-    defaultEntrypoint: true,
-    entrypointIds: [],
+    entrypointIds: [1],
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     ...over,

@@ -20,7 +20,6 @@ func toRedirectionHost(h model.Host) RedirectionHost {
 		AcmeResolverId:       h.ACMEResolverID,
 		CustomCertificateId:  h.CustomCertificateID,
 		ForceHttps:           h.ForceHTTPS,
-		DefaultEntrypoint:    h.DefaultEntrypoint,
 		EntrypointIds:        h.EntrypointIDs,
 		CreatedAt:            h.CreatedAt,
 		UpdatedAt:            h.UpdatedAt,
@@ -42,7 +41,6 @@ func redirectionHostFromInput(id int64, in RedirectionHostInput) (model.Host, er
 		ACMEResolverID:       in.AcmeResolverId,
 		CustomCertificateID:  in.CustomCertificateId,
 		ForceHTTPS:           in.ForceHttps != nil && *in.ForceHttps,
-		DefaultEntrypoint:    in.DefaultEntrypoint == nil || *in.DefaultEntrypoint,
 		EntrypointIDs:        entrypointIDs(in.EntrypointIds),
 	}
 	if in.Enabled != nil {

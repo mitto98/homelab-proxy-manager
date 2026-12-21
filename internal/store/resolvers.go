@@ -58,6 +58,28 @@ func (t *Tx) checkDNSChallenge(ctx context.Context, r model.Resolver) error {
 	return nil
 }
 
+// checkHTTPChallenge refuses the http challenge while no entrypoint listens on
+// plain HTTP: Traefik answers HTTP-01 on one (see
+// [model.HTTPChallengeEntrypoint]), and naming none would stop it starting. The
+// error is a *model.ValidationError on challenge.
+func (t *Tx) checkHTTPChallenge(ctx context.Context, r model.Resolver) error {
+	if r.Challenge != model.ChallengeHTTP {
+		return nil
+	}
+	ok, err := t.hasHTTPListener(ctx)
+	if err != nil || ok {
+		return err
+	}
+	return &model.ValidationError{Field: "challenge", Message: "the HTTP challenge needs an entrypoint with an HTTP port: add one first"}
+}
+
+// hasHTTPListener reports whether any entrypoint has a plain-HTTP port.
+func (t *Tx) hasHTTPListener(ctx context.Context) (bool, error) {
+	var ok bool
+	err := t.q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM entrypoints WHERE http_port IS NOT NULL)`).Scan(&ok)
+	return ok, err
+}
+
 // wildcardHostsUsingResolver returns the wildcard domains of the hosts that
 // reference the resolver, in host order.
 func (t *Tx) wildcardHostsUsingResolver(ctx context.Context, id int64) ([]string, error) {
@@ -87,6 +109,9 @@ func (t *Tx) CreateResolver(ctx context.Context, r model.Resolver) (model.Resolv
 	if err := t.checkDNSChallenge(ctx, r); err != nil {
 		return model.Resolver{}, err
 	}
+	if err := t.checkHTTPChallenge(ctx, r); err != nil {
+		return model.Resolver{}, err
+	}
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO acme_resolvers (name, email, challenge, use_staging) VALUES (?, ?, ?, ?)`,
 		r.Name, r.Email, r.Challenge, r.UseStaging)
@@ -104,6 +129,9 @@ func (t *Tx) CreateResolver(ctx context.Context, r model.Resolver) (model.Resolv
 // does not exist and a *ResolverNameTakenError if another one has the name.
 func (t *Tx) UpdateResolver(ctx context.Context, r model.Resolver) (model.Resolver, error) {
 	if err := t.checkDNSChallenge(ctx, r); err != nil {
+		return model.Resolver{}, err
+	}
+	if err := t.checkHTTPChallenge(ctx, r); err != nil {
 		return model.Resolver{}, err
 	}
 	if r.Challenge != model.ChallengeDNS {

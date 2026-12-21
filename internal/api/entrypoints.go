@@ -38,7 +38,8 @@ func entrypointFromInput(id int64, in EntrypointInput) (model.Entrypoint, error)
 
 var entrypointNotFound = Error{Error: "entrypoint not found"}
 
-// entrypointIDs is the extra entrypoints a host request names; absent means none.
+// entrypointIDs is the entrypoints a host request names; absent means none,
+// which the host's validation refuses.
 func entrypointIDs(in *[]int64) []int64 {
 	if in == nil {
 		return nil
@@ -116,11 +117,14 @@ func (s *Server) UpdateEntrypoint(ctx context.Context, req UpdateEntrypointReque
 func (s *Server) DeleteEntrypoint(ctx context.Context, req DeleteEntrypointRequestObject) (DeleteEntrypointResponseObject, error) {
 	res, err := s.applier.Apply(ctx, func(tx *store.Tx) error { return tx.DeleteEntrypoint(ctx, req.Id) })
 	var inUse *store.EntrypointInUseError
+	var challenge *store.HTTPChallengeListenerError
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return DeleteEntrypoint404JSONResponse(entrypointNotFound), nil
 	case errors.As(err, &inUse):
 		return DeleteEntrypoint409JSONResponse{Error: inUse.Error(), Domains: inUse.Domains}, nil
+	case errors.As(err, &challenge):
+		return DeleteEntrypoint409JSONResponse{Error: challenge.Error(), Domains: []string{}}, nil
 	case err != nil:
 		return nil, err
 	}

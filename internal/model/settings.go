@@ -2,19 +2,13 @@ package model
 
 import "strings"
 
-// Default entrypoint ports, matching the settings migration. The Traefik API
-// port avoids 8080, which upstreams commonly use.
-const (
-	DefaultHTTPPort  = 80
-	DefaultHTTPSPort = 443
-	DefaultAPIPort   = 8899
-)
+// DefaultAPIPort is the Traefik API port the settings migration seeds. It
+// avoids 8080, which upstreams commonly use. The web listeners are
+// [Entrypoint] rows, not settings.
+const DefaultAPIPort = 8899
 
 // Settings are the instance-wide options. Later stages add fields.
 type Settings struct {
-	// HTTPPort and HTTPSPort are the Traefik entrypoints "web" and "websecure".
-	HTTPPort  int
-	HTTPSPort int
 	// APIPort is the loopback-only port of Traefik's API.
 	APIPort int
 	// DefaultACMEEmail pre-fills the contact email of new resolvers; empty means
@@ -39,7 +33,7 @@ const (
 
 // DefaultSettings returns the values the migration seeds.
 func DefaultSettings() Settings {
-	return Settings{HTTPPort: DefaultHTTPPort, HTTPSPort: DefaultHTTPSPort, APIPort: DefaultAPIPort, TraefikLogLevel: LogLevelError}
+	return Settings{APIPort: DefaultAPIPort, TraefikLogLevel: LogLevelError}
 }
 
 // ValidateLogLevel accepts the four Traefik log levels.

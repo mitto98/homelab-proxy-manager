@@ -33,9 +33,7 @@ import (
 
 // Names fixed by the design (docs/architecture.md section 7.3).
 const (
-	EntryPointWeb       = "web"
-	EntryPointWebsecure = "websecure"
-	EntryPointAPI       = "traefik"
+	EntryPointAPI = "traefik"
 	// SkipTLSVerifyTransport is the serversTransport for upstreams whose
 	// certificate is not verified.
 	SkipTLSVerifyTransport = "skip-tls-verify"
@@ -117,8 +115,9 @@ type Model struct {
 	// CertFiles are the certificate files Dynamic.TLS refers to, by name.
 	CertFiles []CertFile
 
-	// duplicateRouters records router names produced twice. The maps cannot hold
-	// both, so Build notes it here and Validate reports it.
+	// duplicateRouters records the router stems ("host-<id>") of host ids given
+	// twice. The maps cannot hold both, so Build notes it here and Validate
+	// reports it.
 	duplicateRouters []string
 	// missingLists records hosts that name an Access List the input lacks. The
 	// host would load without its restriction, so Validate refuses it.
@@ -377,15 +376,13 @@ type AccessLog struct {
 }
 
 // Names derived from IDs only, never from user input.
-func routerName(id int64) string     { return "host-" + strconv.FormatInt(id, 10) + "-http" }
 func serviceName(id int64) string    { return "host-" + strconv.FormatInt(id, 10) }
-func redirectName(id int64) string   { return "host-" + strconv.FormatInt(id, 10) + "-redirect-https" }
 func accessIPName(id int64) string   { return "access-list-" + strconv.FormatInt(id, 10) + "-ip" }
 func accessAuthName(id int64) string { return "access-list-" + strconv.FormatInt(id, 10) + "-auth" }
 func hstsName(id int64) string       { return "host-" + strconv.FormatInt(id, 10) + "-hsts" }
 
 // targetRedirectName is a Redirection Host's redirect to its target, not to be
-// confused with redirectName, the redirect from HTTP to HTTPS.
+// confused with an entrypoint's redirect from HTTP to HTTPS.
 func targetRedirectName(id int64) string { return "host-" + strconv.FormatInt(id, 10) + "-redirect" }
 
 // ResolverName is the name a resolver has in traefik.yml, and the one hosts
@@ -406,7 +403,13 @@ func certificatesResolvers(in Input) map[string]CertificatesResolver {
 		}
 		switch r.Challenge {
 		case model.ChallengeHTTP:
-			a.HTTPChallenge = &HTTPChallenge{EntryPoint: EntryPointWeb}
+			// No entrypoint with an HTTP port leaves the challenge without an
+			// entrypoint, which Validate reports; the store refuses that state.
+			ch := &HTTPChallenge{}
+			if e, ok := model.HTTPChallengeEntrypoint(in.Entrypoints); ok {
+				ch.EntryPoint = entryPointName(e.ID, "web")
+			}
+			a.HTTPChallenge = ch
 		case model.ChallengeTLS:
 			a.TLSChallenge = &struct{}{}
 		case model.ChallengeDNS:
@@ -446,6 +449,7 @@ func Build(in Input) Model {
 		eps[e.ID] = e
 	}
 	var missingEntrypoints []string
+	seen := map[int64]bool{}
 	for _, h := range hosts {
 		// Disabled hosts are left out entirely, and so are kinds the renderer
 		// does not know.
@@ -456,17 +460,18 @@ func Build(in Input) Model {
 			http.Routers = map[string]Router{}
 			http.Services = map[string]Service{}
 		}
-		ls := hostListeners(h, in.Settings, eps, &missingEntrypoints)
+		// Two hosts with one id would share router names, and the maps can hold
+		// only one of each.
+		if seen[h.ID] {
+			dups = append(dups, serviceName(h.ID))
+		}
+		seen[h.ID] = true
+		ls := hostListeners(h, eps, &missingEntrypoints)
 		if h.Kind == model.KindRedirect {
-			if dup := buildRedirect(&http, ls, h, usedCerts, &badTargets); dup {
-				dups = append(dups, routerName(h.ID))
-			}
+			buildRedirect(&http, ls, h, usedCerts, &badTargets)
 			continue
 		}
 		rule := hostRule(h.Domains)
-		if _, dup := http.Routers[routerName(h.ID)]; dup {
-			dups = append(dups, routerName(h.ID))
-		}
 		// The Access List middlewares come first, so a request is refused
 		// before anything else (HSTS headers, the upstream) happens.
 		var access []string
@@ -505,9 +510,9 @@ func Build(in Input) Model {
 
 	tlsSection, certFiles, missing := customCertificates(in, usedCerts)
 
+	// Every web listener is an entrypoint row; with none, Traefik has only
+	// the API.
 	entryPoints := map[string]EntryPoint{
-		EntryPointWeb:       {Address: ":" + strconv.Itoa(in.Settings.HTTPPort)},
-		EntryPointWebsecure: {Address: ":" + strconv.Itoa(in.Settings.HTTPSPort)},
 		// Loopback only. Without an explicit 127.0.0.1 here Traefik would
 		// serve its unauthenticated API on every interface.
 		EntryPointAPI: {Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))},
@@ -541,27 +546,22 @@ func Build(in Input) Model {
 	}
 }
 
-// listener is one pair of entrypoints a host is served on: the default
-// web/websecure pair, or an extra entrypoint. Router names, entrypoints and the
-// HTTP-to-HTTPS redirect come from it, so both kinds go through [addRouters].
+// listener is one entrypoint a host is served on: its plain-HTTP and HTTPS
+// Traefik entrypoints. Router names, entrypoints and the HTTP-to-HTTPS redirect
+// come from it, and every one goes through [addRouters].
 type listener struct {
-	stem            string // router name stem: "host-7", or "host-7-ep-2" on entrypoint 2
+	stem            string // router name stem: "host-7-ep-2" for host 7 on entrypoint 2
 	web             string // plain-HTTP entrypoint, "" when there is none
 	websecure       string // HTTPS entrypoint
 	redirect        string // middleware sending HTTP to HTTPS
 	publicHTTPSPort int    // the port the redirect sends the client to
 }
 
-// hostListeners returns where a host is served. A host with no extra entrypoint
-// is always on the default pair, so an empty EntrypointIDs counts as default
-// too. An unknown entrypoint id is recorded in missing and skipped.
-func hostListeners(h model.Host, s model.Settings, eps map[int64]model.Entrypoint, missing *[]string) []listener {
+// hostListeners returns where a host is served: its entrypoints, and nothing
+// else. An unknown entrypoint id is recorded in missing and skipped.
+func hostListeners(h model.Host, eps map[int64]model.Entrypoint, missing *[]string) []listener {
 	stem := "host-" + strconv.FormatInt(h.ID, 10)
 	var ls []listener
-	if h.DefaultEntrypoint || len(h.EntrypointIDs) == 0 {
-		ls = append(ls, listener{stem: stem, web: EntryPointWeb, websecure: EntryPointWebsecure,
-			redirect: redirectName(h.ID), publicHTTPSPort: s.HTTPSPort})
-	}
 	for _, id := range h.EntrypointIDs {
 		e, ok := eps[id]
 		if !ok {
@@ -793,7 +793,7 @@ func upstreamURL(h model.Host) string {
 func (m Model) Validate() error {
 	h := m.Dynamic.HTTP
 	if len(m.duplicateRouters) > 0 {
-		return fmt.Errorf("router %q is defined more than once", m.duplicateRouters[0])
+		return fmt.Errorf("routers %q are defined more than once (two hosts share an id)", m.duplicateRouters[0])
 	}
 	if len(m.badRedirects) > 0 {
 		return fmt.Errorf("redirection host %s has a redirect target that is not valid", m.badRedirects[0])
@@ -878,6 +878,9 @@ func (m Model) Validate() error {
 		n := 0
 		if a.HTTPChallenge != nil {
 			n++
+			if _, ok := m.Static.EntryPoints[a.HTTPChallenge.EntryPoint]; !ok || a.HTTPChallenge.EntryPoint == "" {
+				return fmt.Errorf("certificate resolver %q uses the HTTP challenge but no entrypoint has an HTTP port", name)
+			}
 		}
 		if a.TLSChallenge != nil {
 			n++

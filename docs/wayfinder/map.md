@@ -38,7 +38,7 @@ A locked tech stack and an architecture spec, ready to hand off for building. No
 - Data model (round 2):
   - Sessions are rows in a `sessions` table (hashed random token, user id, expiry); the cookie holds only the token, so sessions can be revoked.
   - Access Lists have child tables `access_list_users` (username, password hash) and `access_list_rules` (CIDR, allow-only; see config generation below). Hosts link through a nullable `access_list_id`; a list in use cannot be deleted.
-  - A single-row typed `settings` table holds instance options: default ACME email, default resolver, Traefik version warning, Panel listen port, and Traefik entrypoint ports.
+  - A single-row typed `settings` table holds instance options: default ACME email, default resolver, Traefik version warning, and Panel listen port. Traefik entrypoints are rows of their own (a deletable `default` row is seeded).
 - Data model is resolved.
 - Config generation (verified against Traefik v3.7.19 docs; Traefik has no deny-list middleware, so IP rules are allow-only and map to `ipAllowList`):
   - All dynamic config goes into a single file, written atomically (temp file then rename) into Traefik's watched directory.

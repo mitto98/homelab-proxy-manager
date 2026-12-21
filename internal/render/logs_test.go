@@ -17,7 +17,7 @@ func TestStaticLogsGolden(t *testing.T) {
 		"logs-debug-access": debug,
 	} {
 		t.Run(name, func(t *testing.T) {
-			b, err := Build(Input{Settings: s, DynamicDir: testDir, LogsDir: "/data/logs"}).StaticYAML()
+			b, err := Build(Input{Entrypoints: defaultEPs(), Settings: s, DynamicDir: testDir, LogsDir: "/data/logs"}).StaticYAML()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -29,7 +29,7 @@ func TestStaticLogsGolden(t *testing.T) {
 // Settings built by hand (older callers and tests) have no level: Traefik's
 // own default, ERROR, is written rather than an empty value.
 func TestStaticLogLevelDefaultsToError(t *testing.T) {
-	m := Build(Input{Settings: model.Settings{HTTPPort: 80, HTTPSPort: 443, APIPort: 8899}, DynamicDir: testDir})
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.Settings{APIPort: 8899}, DynamicDir: testDir})
 	if m.Static.Log.Level != model.LogLevelError {
 		t.Errorf("log level = %q, want %q", m.Static.Log.Level, model.LogLevelError)
 	}

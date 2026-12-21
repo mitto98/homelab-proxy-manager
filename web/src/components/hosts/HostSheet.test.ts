@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import type { AccessList, AcmeResolver, CustomCertificate, Host } from '@/api/client'
 import { createQueryClient } from '@/query'
 import { json, mockApi as baseMockApi, settle, signedInPinia } from '@/test/helpers'
-import { host } from '@/test/hosts'
+import { defaultEntrypoint, host } from '@/test/hosts'
 import { clearToasts, NETWORK_ERROR_MESSAGE, toasts } from '@/toasts'
 
 const resolvers: AcmeResolver[] = [
@@ -41,7 +41,7 @@ const mockApi = (routes: Parameters<typeof baseMockApi>[0]) =>
       'GET /api/acme-resolvers': () => json(200, resolverList),
       'GET /api/custom-certificates': () => json(200, certificateList),
       'GET /api/access-lists': () => json(200, accessLists),
-      'GET /api/entrypoints': () => json(200, []),
+      'GET /api/entrypoints': () => json(200, [defaultEntrypoint]),
       ...routes,
     },
     {
@@ -346,8 +346,7 @@ describe('requests', () => {
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
       accessListId: null,
-      defaultEntrypoint: true,
-      entrypointIds: [],
+      entrypointIds: [1],
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -374,8 +373,7 @@ describe('requests', () => {
       hstsEnabled: false,
       hstsIncludeSubdomains: false,
       accessListId: null,
-      defaultEntrypoint: true,
-      entrypointIds: [],
+      entrypointIds: [1],
     })
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
@@ -745,8 +743,7 @@ describe('SSL section', () => {
       hstsEnabled: true,
       hstsIncludeSubdomains: false,
       accessListId: null,
-      defaultEntrypoint: true,
-      entrypointIds: [],
+      entrypointIds: [1],
     })
   })
 

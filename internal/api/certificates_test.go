@@ -298,7 +298,7 @@ func reissue(t *testing.T, c testcert.Cert) string {
 }
 
 func hostBodyWithCert(domain string, certID int64, extra string) string {
-	return fmt.Sprintf(`{"domains":[%q],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"customCertificateId":%d%s}`,
+	return fmt.Sprintf(`{"entrypointIds":[1],"domains":[%q],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"customCertificateId":%d%s}`,
 		domain, certID, extra)
 }
 
@@ -354,7 +354,7 @@ func TestHostsUseCustomCertificates(t *testing.T) {
 			}
 		}
 	}
-	res = do(t, c, "PUT", hostURL, fmt.Sprintf(`{"domains":["app.example.com","uncovered.org"],"upstreamScheme":"http","upstreamHost":"h","upstreamPort":80,"customCertificateId":%d}`, wild.Id))
+	res = do(t, c, "PUT", hostURL, fmt.Sprintf(`{"entrypointIds":[1],"domains":["app.example.com","uncovered.org"],"upstreamScheme":"http","upstreamHost":"h","upstreamPort":80,"customCertificateId":%d}`, wild.Id))
 	if e := decodeError(t, res); res.StatusCode != 400 || e.Field == nil || *e.Field != "customCertificateId" {
 		t.Errorf("update with an uncovered domain: %d %+v", res.StatusCode, e)
 	}
@@ -377,7 +377,7 @@ func TestHostsUseCustomCertificates(t *testing.T) {
 		}
 	}
 	// null clears it.
-	res = do(t, c, "PUT", hostURL, `{"domains":["app.example.com"],"upstreamScheme":"http","upstreamHost":"h","upstreamPort":80,"customCertificateId":null}`)
+	res = do(t, c, "PUT", hostURL, `{"entrypointIds":[1],"domains":["app.example.com"],"upstreamScheme":"http","upstreamHost":"h","upstreamPort":80,"customCertificateId":null}`)
 	if res.StatusCode != 200 || decodeHost(t, res).CustomCertificateId != nil {
 		t.Errorf("clear: %d", res.StatusCode)
 	}

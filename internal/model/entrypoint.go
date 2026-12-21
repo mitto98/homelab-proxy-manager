@@ -84,3 +84,26 @@ func (e Entrypoint) Binds() []Bind {
 	}
 	return append(out, Bind{IP: ip, Port: e.HTTPSPort})
 }
+
+// ACMEHTTPPort is the port a CA connects to for the HTTP-01 challenge. RFC 8555
+// fixes it; it is not configurable on the CA side.
+const ACMEHTTPPort = 80
+
+// HTTPChallengeEntrypoint picks the entrypoint Traefik answers HTTP-01 on:
+// the first one listening on plain HTTP port 80, which is where the CA
+// connects, otherwise the first one with any HTTP port (a router forwarding
+// port 80 to it). ok is false when no entrypoint has an HTTP port. es is in
+// id order.
+func HTTPChallengeEntrypoint(es []Entrypoint) (e Entrypoint, ok bool) {
+	for _, c := range es {
+		if c.HTTPPort != nil && *c.HTTPPort == ACMEHTTPPort {
+			return c, true
+		}
+	}
+	for _, c := range es {
+		if c.HTTPPort != nil {
+			return c, true
+		}
+	}
+	return Entrypoint{}, false
+}

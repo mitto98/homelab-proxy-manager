@@ -142,7 +142,7 @@ func TestDeleteAccessListInUse(t *testing.T) {
 	res := do(t, c, "POST", ts.URL+"/api/access-lists", `{"name":"lan","users":[],"rules":["10.0.0.0/8"]}`)
 	l := decodeList(t, res)
 
-	body := fmt.Sprintf(`{"domains":["a.example.com","b.example.com"],"upstreamScheme":"http","upstreamHost":"10.0.0.1","upstreamPort":80,"accessListId":%d}`, l.Id)
+	body := fmt.Sprintf(`{"entrypointIds":[1],"domains":["a.example.com","b.example.com"],"upstreamScheme":"http","upstreamHost":"10.0.0.1","upstreamPort":80,"accessListId":%d}`, l.Id)
 	res = do(t, c, "POST", ts.URL+"/api/hosts", body)
 	if res.StatusCode != 201 {
 		t.Fatalf("create host: %d", res.StatusCode)
@@ -166,7 +166,7 @@ func TestDeleteAccessListInUse(t *testing.T) {
 	}
 
 	// A host naming a list that does not exist is a field error.
-	res = do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(`{"domains":["c.example.com"],"upstreamScheme":"http","upstreamHost":"10.0.0.1","upstreamPort":80,"accessListId":99}`))
+	res = do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(`{"entrypointIds":[1],"domains":["c.example.com"],"upstreamScheme":"http","upstreamHost":"10.0.0.1","upstreamPort":80,"accessListId":99}`))
 	if e := decodeError(t, res); res.StatusCode != 400 || e.Field == nil || *e.Field != "accessListId" {
 		t.Errorf("missing list: %d %+v", res.StatusCode, e)
 	}
@@ -220,7 +220,7 @@ func waitStatus(t *testing.T, tr *traefiktest.Traefik, host, user, pass string, 
 // reaches the upstream. Traefik sees the test client as 127.0.0.1.
 func TestAccessListEnforcedByTraefik(t *testing.T) {
 	t.Parallel()
-	tr := traefiktest.Start(t)
+	tr := traefiktest.Start(t, panelNames)
 	ts, _ := newServerAt(t, filepath.Dir(tr.DynamicDir()))
 	c := signedIn(t, ts)
 	_, uh, up := upstream(t, "secret")
@@ -233,7 +233,7 @@ func TestAccessListEnforcedByTraefik(t *testing.T) {
 		return decodeList(t, res)
 	}
 	host := func(domain string, listID int64) Host {
-		body := fmt.Sprintf(`{"domains":[%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"accessListId":%d}`, domain, uh, up, listID)
+		body := fmt.Sprintf(`{"entrypointIds":[1],"domains":[%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"accessListId":%d}`, domain, uh, up, listID)
 		res := do(t, c, "POST", ts.URL+"/api/hosts", body)
 		if res.StatusCode != 201 {
 			t.Fatalf("create host: %d", res.StatusCode)
@@ -245,7 +245,7 @@ func TestAccessListEnforcedByTraefik(t *testing.T) {
 	empty := mk(`{"name":"empty","users":[],"rules":[]}`)
 
 	h := host("both.test", both.Id)
-	tr.WaitForRouter(fmt.Sprintf("host-%d-http@file", h.Id), reloadTimeout)
+	tr.WaitForRouter(fmt.Sprintf("host-%d-ep-1-http@file", h.Id), reloadTimeout)
 	host("wrongnet.test", wrongNet.Id)
 	host("empty.test", empty.Id)
 

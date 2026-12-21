@@ -57,14 +57,7 @@ func TestPebbleDNS01Wildcard(t *testing.T) {
 	data := t.TempDir()
 	ts, st := newServerAt(t, data)
 	c := signedIn(t, ts)
-	settings, err := st.GetSettings(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings.HTTPPort, settings.HTTPSPort, settings.APIPort = httpPort, httpsPort, apiPort
-	if err := st.UpdateSettings(t.Context(), settings); err != nil {
-		t.Fatal(err)
-	}
+	usePorts(t, st, httpPort, httpsPort, apiPort)
 
 	// The credentials go through the Panel like a user's: provider and variable
 	// in the settings, written to traefik.env.
@@ -79,7 +72,7 @@ func TestPebbleDNS01Wildcard(t *testing.T) {
 	resolver := decodeResolver(t, res)
 	_, upHost, upPort := upstream(t, "pebble-dns")
 	res = do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(
-		`{"domains":[%q,%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"enabled":true,"acmeResolverId":%d}`,
+		`{"entrypointIds":[1],"domains":[%q,%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"enabled":true,"acmeResolverId":%d}`,
 		wildcard, apex, upHost, upPort, resolver.Id))
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("create host: %d %s", res.StatusCode, bodyOf(t, res))

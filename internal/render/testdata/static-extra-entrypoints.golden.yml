@@ -7,36 +7,43 @@ entryPoints:
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     ep-2-web:
         address: 10.0.0.1:8080
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     ep-2-websecure:
         address: 10.0.0.1:8444
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     ep-3-websecure:
         address: :9443
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     traefik:
         address: 127.0.0.1:8899
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     web:
         address: :80
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     websecure:
         address: :443
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
 providers:
     file:
         directory: /data/dynamic

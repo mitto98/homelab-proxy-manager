@@ -1,11 +1,14 @@
 package render_test
 
-// A real Traefik refuses a path with an encoded NUL byte, still passes the other
-// encoded characters through, and no longer logs its startup warning about
-// encodedCharacters. Skips without the Traefik binary, fails with
+// A real Traefik applies the generated entrypoint HTTP options: it refuses a path
+// with an encoded NUL byte but passes the other encoded characters through, drops
+// request headers with aliasing names, and logs neither startup warning about
+// these options. Skips without the Traefik binary, fails with
 // HPM_REQUIRE_TRAEFIK=1 (see internal/traefiktest).
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -17,9 +20,9 @@ import (
 	"github.com/mitto98/homelab-proxy-manager/internal/traefiktest"
 )
 
-func TestTraefikDeniesOnlyEncodedNul(t *testing.T) {
+func TestTraefikEntrypointHTTPOptions(t *testing.T) {
 	tr := traefiktest.Start(t, traefiktest.WithStaticConfig(func(c traefiktest.Config) string {
-		// WARN, so the encodedCharacters warning would show if it were logged.
+		// WARN, so the warnings would show if they were logged.
 		s := model.Settings{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, APIPort: c.APIPort,
 			TraefikLogLevel: model.LogLevelWarn}
 		b, err := render.Build(render.Input{Settings: s, DynamicDir: c.DynamicDir}).StaticYAML()
@@ -29,7 +32,14 @@ func TestTraefikDeniesOnlyEncodedNul(t *testing.T) {
 		return string(b)
 	}))
 
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	// The upstream echoes the auth header names it received.
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for name := range r.Header {
+			if strings.Contains(strings.ToLower(name), "auth") {
+				fmt.Fprintln(w, name)
+			}
+		}
+	}))
 	t.Cleanup(up.Close)
 	port, _ := strconv.Atoi(up.URL[strings.LastIndex(up.URL, ":")+1:])
 	b, err := render.Build(render.Input{Settings: model.DefaultSettings(), DynamicDir: tr.DynamicDir(),
@@ -61,7 +71,25 @@ func TestTraefikDeniesOnlyEncodedNul(t *testing.T) {
 		}
 	}
 
-	if out := tr.Output(); strings.Contains(out, "encoded characters") {
-		t.Errorf("Traefik still warns about encoded characters:\n%s", out)
+	req, _ := http.NewRequest(http.MethodGet, "http://"+tr.HTTPAddr()+"/", nil)
+	req.Host = "enc.test"
+	req.Header["X_Auth_User"] = []string{"spoofed"}
+	req.Header["X.Auth.User"] = []string{"spoofed"}
+	req.Header.Set("X-Auth-User", "kept")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != "X-Auth-User" {
+		t.Errorf("aliasing headers: status %d, upstream got headers %q, want 200 and only X-Auth-User", res.StatusCode, body)
+	}
+
+	out := tr.Output()
+	for _, warning := range []string{"encoded characters", "aliasHeadersStrategy"} {
+		if strings.Contains(out, warning) {
+			t.Errorf("Traefik still warns about %s:\n%s", warning, out)
+		}
 	}
 }

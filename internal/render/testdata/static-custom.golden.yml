@@ -7,16 +7,19 @@ entryPoints:
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     web:
         address: :8080
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     websecure:
         address: :8443
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
 providers:
     file:
         directory: /data/dynamic

@@ -333,7 +333,17 @@ type EntryPoint struct {
 // EntryPointHTTP is an entrypoint's HTTP options.
 type EntryPointHTTP struct {
 	EncodedCharacters EncodedCharacters `yaml:"encodedCharacters"`
+	// AliasHeadersStrategy is AliasHeadersDelete on every entrypoint.
+	AliasHeadersStrategy string `yaml:"aliasHeadersStrategy"`
 }
+
+// AliasHeadersDelete makes Traefik drop every request header whose name holds
+// a character other than a letter, digit or dash (X_Auth_User, X.Auth.User).
+// PHP, CGI, WSGI and NGINX backends read such a name as the dashed header it
+// aliases, so a client could spoof a header Traefik sets. No registered header
+// uses those characters. Traefik 3.7.19 defaults to "keep" and logs a warning
+// for each entrypoint left unset (docs/content/security/header-aliases.md).
+const AliasHeadersDelete = "delete"
 
 // EncodedCharacters says which percent-encoded characters Traefik accepts in a
 // request path. Since Traefik 3.6.7 all of them default to allowed, and Traefik
@@ -348,7 +358,7 @@ type EncodedCharacters struct {
 
 // newEntryPoint is a listener at address. Its zero EncodedCharacters denies %00.
 func newEntryPoint(address string) EntryPoint {
-	return EntryPoint{Address: address}
+	return EntryPoint{Address: address, HTTP: EntryPointHTTP{AliasHeadersStrategy: AliasHeadersDelete}}
 }
 
 // Providers holds the file provider.

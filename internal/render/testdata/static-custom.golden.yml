@@ -4,10 +4,22 @@ global:
 entryPoints:
     traefik:
         address: 127.0.0.1:9100
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     web:
         address: :8080
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     websecure:
         address: :8443
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
 providers:
     file:
         directory: /data/dynamic

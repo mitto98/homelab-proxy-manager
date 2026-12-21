@@ -3,7 +3,8 @@ import {
   entrypointFormSchema,
   entrypointToFormValues,
   entrypointValuesToInput,
-  extraEntrypointNames,
+  entrypointNames,
+  newHostEntrypointIds,
   toggleEntrypointId,
 } from './schema'
 import type { Entrypoint } from '@/api/client'
@@ -179,10 +180,15 @@ describe('host entrypoint helpers', () => {
     },
   ]
 
-  it('names the extra entrypoints of a host, in the order the host lists them', () => {
-    expect(extraEntrypointNames([2, 1], list)).toEqual(['wan', 'lan'])
-    expect(extraEntrypointNames([], list)).toEqual([])
-    expect(extraEntrypointNames([7], list)).toEqual(['Entrypoint 7'])
+  it('names the entrypoints of a host, in the order the host lists them', () => {
+    expect(entrypointNames([2, 1], list)).toEqual(['wan', 'lan'])
+    expect(entrypointNames([], list)).toEqual([])
+    expect(entrypointNames([7], list)).toEqual(['Entrypoint 7'])
+  })
+
+  it('starts a new host on the first entrypoint, and on none when there is none', () => {
+    expect(newHostEntrypointIds(list)).toEqual([list[0].id])
+    expect(newHostEntrypointIds([])).toEqual([])
   })
 
   it('adds or removes one entrypoint id, keeping the list sorted without duplicates', () => {

@@ -58,15 +58,14 @@ func redirectMiddleware(t model.RedirectTarget, preservePath, permanent bool) Mi
 
 // buildRedirect adds the routers and middlewares of one enabled Redirection
 // Host on each of its listeners. Redirecting routers point at Traefik's internal
-// noop service, so the redirect does not depend on any upstream. It returns true
-// when the router name was already taken. A target that does not parse (it was
+// noop service, so the redirect does not depend on any upstream. A target that does not parse (it was
 // validated when stored, so only a damaged database gets here) is noted in bad
 // and the host is left out; Validate then refuses the whole model.
-func buildRedirect(http *HTTP, ls []listener, h model.Host, usedCerts map[int64]bool, bad *[]string) (dup bool) {
+func buildRedirect(http *HTTP, ls []listener, h model.Host, usedCerts map[int64]bool, bad *[]string) {
 	target, err := model.ParseRedirectTarget(h.RedirectTarget)
 	if err != nil {
 		*bad = append(*bad, strconv.FormatInt(h.ID, 10))
-		return false
+		return
 	}
 	if http.Middlewares == nil {
 		http.Middlewares = map[string]Middleware{}
@@ -74,12 +73,10 @@ func buildRedirect(http *HTTP, ls []listener, h model.Host, usedCerts map[int64]
 	mw := targetRedirectName(h.ID)
 	http.Middlewares[mw] = redirectMiddleware(target, h.RedirectPreservePath, h.RedirectStatusCode == model.RedirectPermanent)
 
-	_, dup = http.Routers[routerName(h.ID)]
 	rule := hostRule(h.Domains)
 	for _, l := range ls {
 		addRouters(http, l, rule, NoopService, []string{mw}, []string{mw}, hostTLS(h, usedCerts), h.ForceHTTPS)
 	}
-	return dup
 }
 
 // hostRule is the router rule matching any of the domains. Domains are

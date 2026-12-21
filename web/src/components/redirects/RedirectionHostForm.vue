@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useResolversQuery } from '@/acme/queries'
 import { challengeLabel } from '@/acme/schema'
@@ -9,6 +9,7 @@ import { ApiError, type AcmeResolver, type RedirectionHost } from '@/api/client'
 import { useCertificatesQuery } from '@/certificates/queries'
 import { useEntrypointsQuery } from '@/entrypoints/queries'
 import ServedOnField from '@/components/entrypoints/ServedOnField.vue'
+import { newHostEntrypointIds } from '@/entrypoints/schema'
 import { expiryOf } from '@/certificates/schema'
 import FormSection from '@/components/FormSection.vue'
 import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
@@ -48,10 +49,11 @@ const props = defineProps<{ host: RedirectionHost | null; status?: StatusView | 
 // with unsaved input (Esc, overlay) is the sheet's business; it asks first.
 const emit = defineEmits<{ close: [] }>()
 
-const { handleSubmit, isSubmitting, setFieldError, setFieldValue, meta, values } = useForm({
-  validationSchema: toTypedSchema(redirectFormSchema),
-  initialValues: redirectToFormValues(props.host),
-})
+const { handleSubmit, isSubmitting, setFieldError, setFieldValue, resetField, meta, values } =
+  useForm({
+    validationSchema: toTypedSchema(redirectFormSchema),
+    initialValues: redirectToFormValues(props.host),
+  })
 
 // Viewers open the form to read it: fields disabled, no Save or Delete.
 const canWrite = useCanWrite()
@@ -66,9 +68,24 @@ const dirty = computed(() => meta.value.dirty)
 
 const resolversQuery = useResolversQuery()
 const resolvers = computed(() => resolversQuery.data.value ?? [])
-// The extra entrypoints for "Served on". Hidden while there are none.
+// Every entrypoint, for "Served on".
 const entrypointsQuery = useEntrypointsQuery()
 const entrypoints = computed(() => entrypointsQuery.data.value ?? [])
+// A new host starts on the first entrypoint, ticked, once the list has loaded.
+// It is set as the field's initial value, so it is not an unsaved change; a
+// host being edited keeps its own.
+let preselected = false
+watch(
+  entrypoints,
+  (eps) => {
+    if (props.host || preselected || !entrypointsQuery.isSuccess.value) return
+    preselected = true
+    if ((values.entrypointIds ?? []).length === 0) {
+      resetField('entrypointIds', { value: newHostEntrypointIds(eps) })
+    }
+  },
+  { immediate: true },
+)
 const certificatesQuery = useCertificatesQuery()
 const certificates = computed(() => certificatesQuery.data.value ?? [])
 const noCertificateSources = computed(

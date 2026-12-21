@@ -186,10 +186,20 @@ try {
     ],
     rules: ['192.168.1.0/24'],
   })
+  // The `default` entrypoint (id 1, ports 80 and 443) exists from the start; a second one
+  // takes internet traffic that the router forwards from port 443 to 8443.
+  const external = await post('/entrypoints', {
+    name: 'internet',
+    bindIp: '',
+    httpPort: null,
+    httpsPort: 8443,
+    publicHttpsPort: 443,
+  })
   await post('/access-lists', { name: 'lan-only', users: [], rules: ['192.168.0.0/16', '10.0.0.0/8'] })
   const host = (domains, upstreamPort, extra = {}) =>
     post('/hosts', {
       domains,
+      entrypointIds: [1],
       upstreamScheme: 'http',
       upstreamHost: '127.0.0.1',
       upstreamPort,
@@ -201,6 +211,7 @@ try {
       ...extra,
     })
   await host(['jellyfin.home.example.org'], 8096, {
+    entrypointIds: [1, external],
     customCertificateId: custom,
     forceHttps: true,
     hstsEnabled: true,
@@ -215,6 +226,7 @@ try {
   await host(['wiki.home.example.org'], 8080, { enabled: false })
   await post('/redirection-hosts', {
     domains: ['old.example.org', 'www.old.example.org'],
+    entrypointIds: [1],
     redirectTarget: 'https://new.example.org',
     redirectStatusCode: 301,
     redirectPreservePath: true,
@@ -222,6 +234,7 @@ try {
   })
   await post('/redirection-hosts', {
     domains: ['go.home.example.org'],
+    entrypointIds: [1],
     redirectTarget: 'https://docs.example.org/start',
     redirectStatusCode: 302,
     redirectPreservePath: false,

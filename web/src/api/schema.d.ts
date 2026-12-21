@@ -352,11 +352,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all extra Entrypoints, oldest first */
+        /** List all Entrypoints, oldest first */
         get: operations["listEntrypoints"];
         put?: never;
         /**
-         * Create an extra Entrypoint
+         * Create an Entrypoint
          * @description An entrypoint is static Traefik configuration, so creating one restarts
          *     Traefik (see `X-Traefik-Restarted`).
          */
@@ -383,7 +383,14 @@ export interface paths {
          */
         put: operations["updateEntrypoint"];
         post?: never;
-        /** Delete an entrypoint that no host uses */
+        /**
+         * Delete an entrypoint that no host uses
+         * @description Any entrypoint can be deleted, the `default` one the Panel starts with
+         *     included, as long as no Proxy or Redirection Host is served on it.
+         *     Deleting the last entrypoint with an HTTP port while a resolver uses the
+         *     `http` challenge is refused too (`409`, with an empty `domains`).
+         *     Deleting an entrypoint restarts Traefik (see `X-Traefik-Restarted`).
+         */
         delete: operations["deleteEntrypoint"];
         options?: never;
         head?: never;
@@ -874,17 +881,11 @@ export interface components {
              */
             hstsIncludeSubdomains: boolean;
             /**
-             * @description The extra entrypoints that also serve this host. Each must exist
-             *     (`400` with `field: entrypointIds` otherwise).
-             * @default []
+             * @description The entrypoints that serve this host: at least one, and each must
+             *     exist (`400` with `field: entrypointIds` otherwise). No entrypoint
+             *     is assumed when this is empty.
              */
-            entrypointIds: number[];
-            /**
-             * @description Serve the host on the default web and websecure entrypoints. A host
-             *     with no `entrypointIds` is always served there, so this is forced on.
-             * @default true
-             */
-            defaultEntrypoint: boolean;
+            entrypointIds?: number[];
         };
         Host: {
             /** Format: int64 */
@@ -907,7 +908,6 @@ export interface components {
             forceHttps: boolean;
             hstsEnabled: boolean;
             hstsIncludeSubdomains: boolean;
-            defaultEntrypoint: boolean;
             entrypointIds: number[];
             /** Format: date-time */
             createdAt: string;
@@ -960,17 +960,11 @@ export interface components {
              */
             forceHttps: boolean;
             /**
-             * @description The extra entrypoints that also serve this host. Each must exist
-             *     (`400` with `field: entrypointIds` otherwise).
-             * @default []
+             * @description The entrypoints that serve this host: at least one, and each must
+             *     exist (`400` with `field: entrypointIds` otherwise). No entrypoint
+             *     is assumed when this is empty.
              */
-            entrypointIds: number[];
-            /**
-             * @description Serve the host on the default web and websecure entrypoints. A host
-             *     with no `entrypointIds` is always served there, so this is forced on.
-             * @default true
-             */
-            defaultEntrypoint: boolean;
+            entrypointIds?: number[];
         };
         RedirectionHost: {
             /** Format: int64 */
@@ -988,7 +982,6 @@ export interface components {
             /** Format: int64 */
             customCertificateId: number | null;
             forceHttps: boolean;
-            defaultEntrypoint: boolean;
             entrypointIds: number[];
             /** Format: date-time */
             createdAt: string;
@@ -1073,15 +1066,18 @@ export interface components {
             domains: string[];
         };
         /**
-         * @description The editable fields of an extra Entrypoint: a listener besides the default
-         *     web and websecure pair. `name` is unique (ignoring case). An empty `bindIp`
+         * @description The editable fields of an Entrypoint: a listener Traefik accepts traffic
+         *     on. There is no built-in listener: every one, including the `default`
+         *     (ports 80 and 443) the Panel starts with, is an Entrypoint that can be
+         *     edited or deleted. `name` is unique (ignoring case). An empty `bindIp`
          *     (the default) listens on every interface. A null `httpPort` (the default)
          *     means HTTPS only. `publicHttpsPort` is the port clients connect to when a
          *     router forwards to `httpsPort` (for example internet port 443 to host port
          *     8443); 0 or null means the same as `httpsPort`. Listeners must not clash:
          *     two may not share a port on the same address, and an address of every
-         *     interface clashes with every address. The default ports and the API port
-         *     count too (`400`, field `httpPort` or `httpsPort`).
+         *     interface clashes with every address. The API port counts too (`400`,
+         *     field `httpPort` or `httpsPort`). Removing the last HTTP port while a
+         *     resolver uses the `http` challenge is refused (`400`, field `httpPort`).
          */
         EntrypointInput: {
             name: string;
@@ -1115,7 +1111,7 @@ export interface components {
         /** @description The error body of a refused entrypoint deletion */
         EntrypointInUse: {
             error: string;
-            /** @description The first domain of every host that uses the entrypoint */
+            /** @description The first domain of every host that uses the entrypoint; empty when the HTTP challenge is the reason */
             domains: string[];
         };
         /**
@@ -2298,7 +2294,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Hosts still use the entrypoint; nothing was deleted */
+            /** @description Hosts still use the entrypoint, or HTTP-challenge resolvers need its HTTP port; nothing was deleted */
             409: {
                 headers: {
                     [name: string]: unknown;

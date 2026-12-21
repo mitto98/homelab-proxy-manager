@@ -15,6 +15,7 @@ import (
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
 	"github.com/mitto98/homelab-proxy-manager/internal/render"
+	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefiktest"
 )
 
@@ -38,7 +39,7 @@ func upstream(t *testing.T, name string) (scheme, host string, port int) {
 }
 
 func hostBody(domain, host string, port int, enabled bool) string {
-	return fmt.Sprintf(`{"domains":[%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"enabled":%t}`, domain, host, port, enabled)
+	return fmt.Sprintf(`{"entrypointIds":[1],"domains":[%q],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"enabled":%t}`, domain, host, port, enabled)
 }
 
 // waitBody polls Traefik until the response for host contains want.
@@ -75,7 +76,7 @@ func routerListed(t *testing.T, tr *traefiktest.Traefik, name string) bool {
 
 func TestHostLifecycleThroughTraefik(t *testing.T) {
 	t.Parallel()
-	tr := traefiktest.Start(t)
+	tr := traefiktest.Start(t, panelNames)
 
 	// The Panel writes into the harness's watched directory. Its traefik.yml
 	// lands next to it and replaces the harness's; the running Traefik has
@@ -92,7 +93,7 @@ func TestHostLifecycleThroughTraefik(t *testing.T) {
 		t.Fatalf("create: %d", res.StatusCode)
 	}
 	host := decodeHost(t, res)
-	router := fmt.Sprintf("host-%d-http@file", host.Id)
+	router := fmt.Sprintf("host-%d-ep-1-http@file", host.Id)
 	tr.WaitForRouter(router, reloadTimeout)
 	waitBody(t, tr, "app.test", "upstream=one host=app.test")
 
@@ -139,9 +140,10 @@ func TestPanelStaticConfigStartsTraefik(t *testing.T) {
 	tr := traefiktest.Start(t, traefiktest.WithStaticConfig(func(c traefiktest.Config) string {
 		cfg = c
 		m := render.Build(render.Input{
-			Settings:   panelSettings(c),
-			DynamicDir: c.DynamicDir,
-			LogsDir:    filepath.Join(filepath.Dir(c.DynamicDir), apply.LogsDir),
+			Settings:    panelSettings(c),
+			Entrypoints: []model.Entrypoint{panelEntrypoint(c.HTTPPort, c.HTTPSPort)},
+			DynamicDir:  c.DynamicDir,
+			LogsDir:     filepath.Join(filepath.Dir(c.DynamicDir), apply.LogsDir),
 		})
 		b, err := m.StaticYAML()
 		if err != nil {
@@ -153,9 +155,7 @@ func TestPanelStaticConfigStartsTraefik(t *testing.T) {
 	// The Panel runs on the same data directory with the same ports, so its own
 	// traefik.yml is byte-identical to the one Traefik started with.
 	ts, st := newServerAt(t, filepath.Dir(tr.DynamicDir()))
-	if err := st.UpdateSettings(t.Context(), panelSettings(cfg)); err != nil {
-		t.Fatal(err)
-	}
+	usePorts(t, st, cfg.HTTPPort, cfg.HTTPSPort, cfg.APIPort)
 	c := signedIn(t, ts)
 	_, h, p := upstream(t, "generated")
 	res := do(t, c, "POST", ts.URL+"/api/hosts", hostBody("gen.test", h, p, true))
@@ -191,11 +191,38 @@ func TestPanelStaticConfigStartsTraefik(t *testing.T) {
 	}
 }
 
-// panelSettings are the default settings on the harness's ports.
+// panelNames makes the harness's default config name its entry points as the
+// Panel names those of entrypoint 1, the "default" row every test host is on.
+var panelNames = traefiktest.WithEntryPointNames("ep-1-web", "ep-1-websecure")
+
+// panelSettings are the default settings on the harness's API port.
 func panelSettings(c traefiktest.Config) model.Settings {
 	s := model.DefaultSettings()
-	s.HTTPPort, s.HTTPSPort, s.APIPort = c.HTTPPort, c.HTTPSPort, c.APIPort
+	s.APIPort = c.APIPort
 	return s
+}
+
+// panelEntrypoint is entrypoint 1, the "default" row a new database has, on
+// the harness's HTTP and HTTPS ports.
+func panelEntrypoint(httpPort, httpsPort int) model.Entrypoint {
+	return model.Entrypoint{ID: 1, Name: "default", HTTPPort: &httpPort, HTTPSPort: httpsPort}
+}
+
+// usePorts points a Panel at a test Traefik's ports: the API port in the
+// settings, and the "default" entrypoint on httpPort and httpsPort.
+func usePorts(t *testing.T, st *store.Store, httpPort, httpsPort, apiPort int) {
+	t.Helper()
+	s, err := st.GetSettings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.APIPort = apiPort
+	if err := st.UpdateSettings(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateEntrypoint(t.Context(), panelEntrypoint(httpPort, httpsPort)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func nonLoopbackIPv4(t *testing.T) string {

@@ -1,14 +1,14 @@
 http:
     routers:
-        host-2-http:
+        host-2-ep-1-http:
             rule: Host(`on.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-2
-        host-2-https:
+        host-2-ep-1-https:
             rule: Host(`on.example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-2
             tls: {}
     services:

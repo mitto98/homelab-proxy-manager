@@ -12,7 +12,7 @@ import { CircleAlert, LockIcon, TriangleAlert } from '@lucide/vue'
 import { computed, h, ref } from 'vue'
 import type { Entrypoint, Host, HostStatus } from '@/api/client'
 import EmptyState from '@/components/feedback/EmptyState.vue'
-import { extraEntrypointNames } from '@/entrypoints/schema'
+import { entrypointNames } from '@/entrypoints/schema'
 import StatusBadge from '@/components/hosts/StatusBadge.vue'
 import { statusView } from '@/hosts/status'
 import { useCanWrite } from '@/composables/useCanWrite'
@@ -29,7 +29,8 @@ import {
 } from '@/components/ui/table'
 
 // `statuses` is keyed by host id; a host without an entry (not answered yet) shows as unknown.
-// `entrypoints` names the extra entrypoints a host is served on (its badge).
+// `entrypoints` names the entrypoints a host is served on (its badge, shown
+// when there is more than one to choose from).
 const props = defineProps<{
   hosts: Host[]
   statuses?: Record<number, HostStatus>
@@ -70,18 +71,16 @@ const columns = columnHelper.columns([
               () => [h(LockIcon, { class: 'size-3', 'aria-hidden': 'true' }), 'TLS'],
             )
           : null,
-        row.original.entrypointIds.length > 0
+        // With one entrypoint every host is on it, and the badge would say nothing.
+        (props.entrypoints ?? []).length > 1 && row.original.entrypointIds.length > 0
           ? h(
               Badge,
               {
                 variant: 'outline',
                 'data-testid': 'entrypoint-badge',
-                title: 'Also served on these entrypoints',
+                title: 'Served on these entrypoints',
               },
-              () =>
-                extraEntrypointNames(row.original.entrypointIds, props.entrypoints ?? []).join(
-                  ', ',
-                ),
+              () => entrypointNames(row.original.entrypointIds, props.entrypoints ?? []).join(', '),
             )
           : null,
         more.length > 0

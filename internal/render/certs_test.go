@@ -24,7 +24,7 @@ func fixtureCert(id int64, text string) Certificate {
 }
 
 func buildCustom(hosts []model.Host, certs ...Certificate) Model {
-	return Build(Input{Settings: model.DefaultSettings(), Hosts: hosts, Resolvers: tlsResolvers(),
+	return Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: hosts, Resolvers: tlsResolvers(),
 		DynamicDir: testDir, ACMEStorage: testACME, Certificates: certs, CertsDir: testCertsDir})
 }
 
@@ -75,7 +75,7 @@ func TestCustomCertificateShapes(t *testing.T) {
 	}
 
 	// The HTTPS router has "tls: {}": no resolver, so Traefik picks by SNI.
-	https := m.Dynamic.HTTP.Routers["host-1-https"]
+	https := m.Dynamic.HTTP.Routers["host-1-ep-1-https"]
 	if https.TLS == nil || https.TLS.CertResolver != "" {
 		t.Fatalf("https router tls: %+v", https.TLS)
 	}
@@ -84,7 +84,7 @@ func TestCustomCertificateShapes(t *testing.T) {
 		t.Errorf("the router must render \"tls: {}\" without a resolver:\n%s", yml)
 	}
 	// The redirect and HSTS work as for a resolver.
-	if _, ok := m.Dynamic.HTTP.Middlewares["host-1-redirect-https"]; !ok {
+	if _, ok := m.Dynamic.HTTP.Middlewares["ep-1-redirect-https"]; !ok {
 		t.Error("no redirect middleware")
 	}
 	if _, ok := m.Dynamic.HTTP.Middlewares["host-1-hsts"]; !ok {
@@ -162,7 +162,7 @@ func TestCustomCertificateValidation(t *testing.T) {
 		t.Errorf("an unreadable certificate was rendered: %+v", m.Dynamic.TLS)
 	}
 	// Paths must be absolute: Traefik resolves them against its own cwd.
-	rel := Build(Input{Settings: model.DefaultSettings(), Hosts: []model.Host{host}, DynamicDir: testDir,
+	rel := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: []model.Host{host}, DynamicDir: testDir,
 		Certificates: []Certificate{fixtureCert(4, "one")}, CertsDir: "certs"})
 	if err := rel.Validate(); err == nil || !strings.Contains(err.Error(), "absolute") {
 		t.Errorf("relative certs dir: %v", err)

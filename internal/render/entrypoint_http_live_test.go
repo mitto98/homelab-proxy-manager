@@ -23,9 +23,10 @@ import (
 func TestTraefikEntrypointHTTPOptions(t *testing.T) {
 	tr := traefiktest.Start(t, traefiktest.WithStaticConfig(func(c traefiktest.Config) string {
 		// WARN, so the warnings would show if they were logged.
-		s := model.Settings{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, APIPort: c.APIPort,
-			TraefikLogLevel: model.LogLevelWarn}
-		b, err := render.Build(render.Input{Settings: s, DynamicDir: c.DynamicDir}).StaticYAML()
+		s := model.Settings{APIPort: c.APIPort, TraefikLogLevel: model.LogLevelWarn}
+		httpPort := c.HTTPPort
+		eps := []model.Entrypoint{{ID: 1, Name: "default", HTTPPort: &httpPort, HTTPSPort: c.HTTPSPort}}
+		b, err := render.Build(render.Input{Settings: s, Entrypoints: eps, DynamicDir: c.DynamicDir}).StaticYAML()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,14 +43,16 @@ func TestTraefikEntrypointHTTPOptions(t *testing.T) {
 	}))
 	t.Cleanup(up.Close)
 	port, _ := strconv.Atoi(up.URL[strings.LastIndex(up.URL, ":")+1:])
+	httpPort := 80
 	b, err := render.Build(render.Input{Settings: model.DefaultSettings(), DynamicDir: tr.DynamicDir(),
+		Entrypoints: []model.Entrypoint{{ID: 1, Name: "default", HTTPPort: &httpPort, HTTPSPort: 443}},
 		Hosts: []model.Host{{ID: 1, Kind: model.KindProxy, Enabled: true, Domains: []string{"enc.test"},
-			UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: port}}}).DynamicYAML()
+			UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: port, EntrypointIDs: []int64{1}}}}).DynamicYAML()
 	if err != nil {
 		t.Fatal(err)
 	}
 	tr.WriteDynamic("panel", string(b))
-	tr.WaitForRouter("host-1-http@file", liveTimeout)
+	tr.WaitForRouter("host-1-ep-1-http@file", liveTimeout)
 	tr.WaitForStatus("enc.test", "/", http.StatusOK, liveTimeout)
 
 	for path, want := range map[string]int{

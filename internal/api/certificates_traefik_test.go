@@ -17,7 +17,7 @@ import (
 // lets go of it. Skips without the Traefik binary, fails under HPM_REQUIRE_TRAEFIK=1.
 func TestCustomCertificateIsServedByTraefik(t *testing.T) {
 	t.Parallel()
-	tr := traefiktest.Start(t)
+	tr := traefiktest.Start(t, panelNames)
 	data := filepath.Dir(tr.DynamicDir())
 	ts, _ := newServerAt(t, data)
 	c := signedIn(t, ts)
@@ -36,14 +36,14 @@ func TestCustomCertificateIsServedByTraefik(t *testing.T) {
 		t.Error("certs/ exists before a host uses a certificate")
 	}
 
-	body := fmt.Sprintf(`{"domains":["app.cert.test","exact.other.test"],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"customCertificateId":%d,"forceHttps":true,"hstsEnabled":true}`,
+	body := fmt.Sprintf(`{"entrypointIds":[1],"domains":["app.cert.test","exact.other.test"],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"customCertificateId":%d,"forceHttps":true,"hstsEnabled":true}`,
 		uh, up, cert.Id)
 	res := do(t, c, "POST", ts.URL+"/api/hosts", body)
 	if res.StatusCode != 201 {
 		t.Fatalf("create host: %d %s", res.StatusCode, bodyOf(t, res))
 	}
 	host := decodeHost(t, res)
-	tr.WaitForRouter(fmt.Sprintf("host-%d-https@file", host.Id), reloadTimeout)
+	tr.WaitForRouter(fmt.Sprintf("host-%d-ep-1-https@file", host.Id), reloadTimeout)
 
 	serial := func(n int64) func([]*x509.Certificate) error { return traefiktest.SerialIs(n) }
 	for _, sni := range []string{"app.cert.test", "exact.other.test"} {
@@ -88,7 +88,7 @@ func TestCustomCertificateIsServedByTraefik(t *testing.T) {
 
 	// Disabling the host stops serving it (and removes the key file).
 	url := fmt.Sprintf("%s/api/hosts/%d", ts.URL, host.Id)
-	off := fmt.Sprintf(`{"domains":["app.cert.test","exact.other.test"],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"customCertificateId":%d,"enabled":false}`, uh, up, cert.Id)
+	off := fmt.Sprintf(`{"entrypointIds":[1],"domains":["app.cert.test","exact.other.test"],"upstreamScheme":"http","upstreamHost":%q,"upstreamPort":%d,"customCertificateId":%d,"enabled":false}`, uh, up, cert.Id)
 	if res := do(t, c, "PUT", url, off); res.StatusCode != 200 {
 		t.Fatalf("disable: %d", res.StatusCode)
 	}

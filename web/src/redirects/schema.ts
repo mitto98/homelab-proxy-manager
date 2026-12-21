@@ -4,37 +4,26 @@ import type { RedirectionHost, RedirectionHostInput } from '@/api/client'
 // Mirrors only the simple rules of RedirectionHostInput in api/openapi.yaml.
 // The server stays the final validator (URL parts, loops, duplicate domains)
 // and its errors are shown on the matching field.
-export const redirectFormSchema = z
-  .object({
-    domains: z
-      .array(z.string().trim().min(1, 'A domain must not be empty'))
-      .min(1, 'Add at least one domain'),
-    redirectTarget: z
-      .string()
-      .trim()
-      .min(1, 'Enter the URL to redirect to')
-      .max(2048, 'The target must be at most 2048 characters')
-      .regex(/^https?:\/\//i, 'The target must start with http:// or https://'),
-    redirectStatusCode: z.union([z.literal(301), z.literal(302)]),
-    redirectPreservePath: z.boolean(),
-    enabled: z.boolean(),
-    acmeResolverId: z.number().int().nullable(),
-    customCertificateId: z.number().int().nullable(),
-    forceHttps: z.boolean(),
-    // Served on the default web and websecure entrypoints, and on the extra ones
-    // listed in entrypointIds. A host is never on none.
-    defaultEntrypoint: z.boolean().default(true),
-    entrypointIds: z.array(z.number().int()).default([]),
-  })
-  .superRefine((v, ctx) => {
-    if (!v.defaultEntrypoint && v.entrypointIds.length === 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['entrypointIds'],
-        message: 'Choose at least one entrypoint',
-      })
-    }
-  })
+export const redirectFormSchema = z.object({
+  domains: z
+    .array(z.string().trim().min(1, 'A domain must not be empty'))
+    .min(1, 'Add at least one domain'),
+  redirectTarget: z
+    .string()
+    .trim()
+    .min(1, 'Enter the URL to redirect to')
+    .max(2048, 'The target must be at most 2048 characters')
+    .regex(/^https?:\/\//i, 'The target must start with http:// or https://'),
+  redirectStatusCode: z.union([z.literal(301), z.literal(302)]),
+  redirectPreservePath: z.boolean(),
+  enabled: z.boolean(),
+  acmeResolverId: z.number().int().nullable(),
+  customCertificateId: z.number().int().nullable(),
+  forceHttps: z.boolean(),
+  // The entrypoints (ids) the host is served on: at least one. None is
+  // assumed, not even the "default" one a new Panel starts with.
+  entrypointIds: z.array(z.number().int()).min(1, 'Choose at least one entrypoint'),
+})
 
 export type RedirectFormValues = z.output<typeof redirectFormSchema>
 
@@ -48,7 +37,6 @@ export const redirectFormFields = [
   'acmeResolverId',
   'customCertificateId',
   'forceHttps',
-  'defaultEntrypoint',
   'entrypointIds',
 ] as const
 export type RedirectFormField = (typeof redirectFormFields)[number]
@@ -63,7 +51,6 @@ export const newRedirectValues: RedirectFormValues = {
   acmeResolverId: null,
   customCertificateId: null,
   forceHttps: false,
-  defaultEntrypoint: true,
   entrypointIds: [],
 }
 
@@ -78,7 +65,6 @@ export function redirectToFormValues(host: RedirectionHost | null): RedirectForm
     acmeResolverId: host.acmeResolverId,
     customCertificateId: host.customCertificateId,
     forceHttps: host.forceHttps,
-    defaultEntrypoint: host.defaultEntrypoint,
     entrypointIds: [...host.entrypointIds],
   }
 }
@@ -96,7 +82,6 @@ export function redirectValuesToInput(v: RedirectFormValues): RedirectionHostInp
     // Never send an option the certificate does not allow: the server would
     // answer 400 for something the user cannot see.
     forceHttps: hasCertificate && v.forceHttps,
-    defaultEntrypoint: v.defaultEntrypoint,
     entrypointIds: [...v.entrypointIds].sort((a, b) => a - b),
   }
 }

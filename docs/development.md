@@ -268,7 +268,7 @@ Traefik. The upstream probe skips Redirection Hosts (there is nothing to dial).
 - **e2e** runs without Traefik, so `e2e/run.mjs` starts `e2e/fake-traefik.mjs`, a stand-in for
   Traefik's API on a free port picked per run (so parallel runs on one machine do not collide);
   the runner seeds the Panel's `api_port` setting with it through `node:sqlite` before the specs
-  start, and specs read the URL from `HPM_E2E_TRAEFIK`, never a number. Its routers are the `host-<id>-http` keys of `dynamic/panel.yml`; a
+  start, and specs read the URL from `HPM_E2E_TRAEFIK`, never a number. Its routers are the `host-<id>-ep-<n>-http` and `-https` keys of `dynamic/panel.yml`; a
   spec makes a router fail or the API go away through `/__e2e/*` (see the file). The upstream probe
   is the Panel's real one. `06-status.spec.ts` covers a refused upstream (warning), a router Traefik
   disables (failed, real strings) and the banner. Real Traefik behaviour is tested in Go.
@@ -367,7 +367,7 @@ add their own sections below it.
 serves the Panel against a fake Traefik API (`api.WithTraefikClient` replaces how the client is
 built), and `internal/api/status_traefik_test.go` uses a real Traefik through `internal/traefiktest`.
 To make Traefik reject a host's router, store the host without the pipeline and write a router named
-`host-<id>-http` with a missing middleware into a second dynamic file.
+`host-<id>-ep-<n>-http` with a missing middleware into a second dynamic file.
 
 ### The upstream probe
 
@@ -469,8 +469,8 @@ through Traefik to an upstream and waits for the Panel to call the host `active`
   every hash in one pull request.
 - The only edit the test makes to the generated `traefik.yml` is `caServer` and
   `caCertificates` on each resolver. Pebble dials the Panel's `web` and
-  `websecure` ports (not 80 and 443), so the test sets the `http_port` and
-  `https_port` settings to Pebble's validation ports.
+  `websecure` ports (not 80 and 443), so the test sets the ports of the `default`
+  entrypoint row to Pebble's validation ports.
 - If Pebble cannot be obtained the tests skip; `HPM_REQUIRE_PEBBLE=1` makes that a
   failure (CI sets it). Run just these with `go test -run Pebble ./internal/api/`.
 - Not tested: renewal. It needs a Pebble profile with a short lifetime and a
@@ -557,8 +557,8 @@ section 7) with the pure functions in `internal/render`.
   with the hosts' domains (`409` in the API). The foreign key has no `ON DELETE`
   action, so the database refuses too if a caller forgets to ask:
   `TestForeignKeyRefusesDeletingUsedResolver` deletes straight in SQL.
-- A host with a certificate renders a `host-<id>-https` router, and with force
-  HTTPS a redirect on the `web` router (see architecture section 7.3). The
+- A host with a certificate renders a `host-<id>-ep-<n>-https` router per entrypoint, and with force
+  HTTPS a redirect on the `host-<id>-ep-<n>-http` router (see architecture section 7.3). The
   goldens are `internal/render/testdata/dynamic-tls-*.golden.yml`. The live test
   `internal/render/tls_live_test.go` loads the generated static and dynamic
   config into a real Traefik (so it needs the binary, like the other harness

@@ -13,7 +13,8 @@ func redirectHost(target string, domains ...string) model.Host {
 	return model.Host{
 		Kind: model.KindRedirect, Enabled: true, Domains: domains,
 		RedirectTarget: target, RedirectStatusCode: model.RedirectPermanent, RedirectPreservePath: true,
-		DefaultEntrypoint: true, EntrypointIDs: []int64{},
+		// Entrypoint 1 is the "default" row migration 0014 seeds.
+		EntrypointIDs: []int64{1},
 	}
 }
 

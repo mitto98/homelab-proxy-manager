@@ -96,7 +96,7 @@ test('host status: warning, failed, and the system banner', async ({ page }) => 
     '',
   )
   const errors = ['middleware "nope@file" does not exist', 'second error from Traefik']
-  await control('PUT', '/failed', { [`host-${id}-http`]: errors })
+  await control('PUT', '/failed', { [`host-${id}-ep-1-http`]: errors })
   await hasText(page, badge('up.status.example.com'), 'failed') // found by the next poll
   await expect(row('up.status.example.com').getByTestId('status-icon')).toBeVisible()
   await row('up.status.example.com').getByRole('button', { name: 'Edit' }).click()

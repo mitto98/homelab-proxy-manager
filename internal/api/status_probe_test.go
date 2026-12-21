@@ -64,7 +64,7 @@ func TestDeadUpstreamWarnsAndHostChangesRefreshProbes(t *testing.T) {
 	go func() { prober.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	body := `{"domains":["dead.test"],"upstreamScheme":"http","upstreamHost":"127.0.0.1","upstreamPort":` + strconv.Itoa(deadPort) + `}`
+	body := `{"entrypointIds":[1],"domains":["dead.test"],"upstreamScheme":"http","upstreamHost":"127.0.0.1","upstreamPort":` + strconv.Itoa(deadPort) + `}`
 	res := do(t, e.client, "POST", e.ts.URL+"/api/hosts", body)
 	if res.StatusCode != 201 {
 		t.Fatalf("create: %d", res.StatusCode)

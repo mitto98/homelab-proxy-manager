@@ -42,7 +42,7 @@ func TestResolverChangesRestartTraefik(t *testing.T) {
 	}
 	static := e.read(t, e.staticPath())
 	acme := filepath.Join(e.data, ACMEFile)
-	for _, want := range []string{"certificatesResolvers:", "resolver-1:", "email: admin@example.com", "storage: " + acme, "entryPoint: web"} {
+	for _, want := range []string{"certificatesResolvers:", "resolver-1:", "email: admin@example.com", "storage: " + acme, "entryPoint: ep-1-web"} {
 		if !strings.Contains(static, want) {
 			t.Errorf("traefik.yml lacks %q:\n%s", want, static)
 		}

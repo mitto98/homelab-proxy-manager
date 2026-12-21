@@ -1,16 +1,16 @@
 http:
     routers:
-        host-1-http:
+        host-1-ep-1-http:
             rule: Host(`*.example.com`) || Host(`example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: noop@internal
             middlewares:
-                - host-1-redirect-https
-        host-1-https:
+                - ep-1-redirect-https
+        host-1-ep-1-https:
             rule: Host(`*.example.com`) || Host(`example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-1
             middlewares:
                 - host-1-hsts
@@ -21,15 +21,15 @@ http:
                       sans:
                         - example.com
     middlewares:
+        ep-1-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
         host-1-hsts:
             headers:
                 stsSeconds: 31536000
                 stsIncludeSubdomains: false
                 forceSTSHeader: true
-        host-1-redirect-https:
-            redirectScheme:
-                scheme: https
-                permanent: true
     services:
         host-1:
             loadBalancer:

@@ -63,14 +63,37 @@ func (s *Server) lastApply() time.Time {
 	return time.Time{}
 }
 
+// httpEntrypoints returns the ids of the entrypoints with an HTTP port.
+func (s *Server) httpEntrypoints(ctx context.Context) (map[int64]bool, error) {
+	es, err := s.store.ListEntrypoints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]bool, len(es))
+	for _, e := range es {
+		if e.HTTPPort != nil {
+			out[e.ID] = true
+		}
+	}
+	return out, nil
+}
+
 // hostStatus computes one host's status from a snapshot (nil: unreachable).
-func (s *Server) hostStatus(h model.Host, snap *traefik.Snapshot, lastApply, now time.Time) HostStatus {
+// httpEPs is the set from httpEntrypoints.
+func (s *Server) hostStatus(h model.Host, httpEPs map[int64]bool, snap *traefik.Snapshot, lastApply, now time.Time) HostStatus {
+	noHTTP := true
+	for _, id := range h.EntrypointIDs {
+		if httpEPs[id] {
+			noHTTP = false
+		}
+	}
 	st := traefik.HostStatus(traefik.StatusInput{
 		Host: h,
 		// A host with an ACME resolver is also served by a "-https" router and
 		// needs a certificate (internal/render). Upstream comes from the probe
 		// cache; reading it never dials.
 		HTTPS:            h.ACMEResolverID != nil,
+		NoHTTP:           noHTTP,
 		WantsCertificate: h.ACMEResolverID != nil,
 		Snapshot:         snap,
 		LastApply:        lastApply,
@@ -85,6 +108,10 @@ func (s *Server) ListHostStatuses(ctx context.Context, _ ListHostStatusesRequest
 	if err != nil {
 		return nil, err
 	}
+	httpEPs, err := s.httpEntrypoints(ctx)
+	if err != nil {
+		return nil, err
+	}
 	snap, err := s.snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -92,7 +119,7 @@ func (s *Server) ListHostStatuses(ctx context.Context, _ ListHostStatusesRequest
 	last, now := s.lastApply(), s.now()
 	out := make(ListHostStatuses200JSONResponse, 0, len(hosts))
 	for _, h := range hosts {
-		out = append(out, s.hostStatus(h, snap, last, now))
+		out = append(out, s.hostStatus(h, httpEPs, snap, last, now))
 	}
 	return out, nil
 }
@@ -105,11 +132,15 @@ func (s *Server) GetHostStatus(ctx context.Context, req GetHostStatusRequestObje
 	if err != nil {
 		return nil, err
 	}
+	httpEPs, err := s.httpEntrypoints(ctx)
+	if err != nil {
+		return nil, err
+	}
 	snap, err := s.snapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return GetHostStatus200JSONResponse(s.hostStatus(h, snap, s.lastApply(), s.now())), nil
+	return GetHostStatus200JSONResponse(s.hostStatus(h, httpEPs, snap, s.lastApply(), s.now())), nil
 }
 
 func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error) {

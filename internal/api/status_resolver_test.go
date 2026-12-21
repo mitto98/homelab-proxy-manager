@@ -16,7 +16,7 @@ func TestHostWithResolverNeedsACertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, err := e.st.CreateHost(t.Context(), model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{"tls.test"},
-		UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80, ACMEResolverID: &r.ID})
+		UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 80, EntrypointIDs: []int64{1}, ACMEResolverID: &r.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

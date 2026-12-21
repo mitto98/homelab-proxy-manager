@@ -2,20 +2,20 @@ global:
     checkNewVersion: false
     sendAnonymousUsage: false
 entryPoints:
-    traefik:
-        address: 127.0.0.1:9100
-        http:
-            encodedCharacters:
-                allowEncodedNullCharacter: false
-            aliasHeadersStrategy: delete
-    web:
+    ep-1-web:
         address: :8080
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false
             aliasHeadersStrategy: delete
-    websecure:
+    ep-1-websecure:
         address: :8443
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
+    traefik:
+        address: 127.0.0.1:9100
         http:
             encodedCharacters:
                 allowEncodedNullCharacter: false

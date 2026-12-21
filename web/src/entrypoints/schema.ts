@@ -104,9 +104,17 @@ export function entrypointValuesToInput(v: EntrypointFormValues): EntrypointInpu
   }
 }
 
-/** The names of a host's extra entrypoints, in the order the host lists them. */
-export function extraEntrypointNames(ids: number[], entrypoints: Entrypoint[]): string[] {
+/** The names of a host's entrypoints, in the order the host lists them. */
+export function entrypointNames(ids: number[], entrypoints: Entrypoint[]): string[] {
   return ids.map((id) => entrypoints.find((e) => e.id === id)?.name ?? `Entrypoint ${id}`)
+}
+
+/**
+ * The entrypoints a new host starts on: the first one (the oldest), shown
+ * ticked so the user sees and can change it. None while there are none.
+ */
+export function newHostEntrypointIds(entrypoints: Entrypoint[]): number[] {
+  return entrypoints.length > 0 ? [entrypoints[0].id] : []
 }
 
 /** The ids with one entrypoint added or removed: sorted and without duplicates, as the server keeps them. */

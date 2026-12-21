@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const goodRedirect = `{"domains":["Old.Example.com","www.old.example.com"],"redirectTarget":"https://new.example.com/base/"}`
+const goodRedirect = `{"entrypointIds":[1],"domains":["Old.Example.com","www.old.example.com"],"redirectTarget":"https://new.example.com/base/"}`
 
 func decodeRedirect(t *testing.T, res *http.Response) RedirectionHost {
 	t.Helper()
@@ -57,7 +57,7 @@ func TestRedirectionHostsCRUD(t *testing.T) {
 	}
 
 	// Update: 302, no path preservation, disabled.
-	res = do(t, c, "PUT", url, `{"domains":["old.example.com"],"redirectTarget":"http://other.example:8080","redirectStatusCode":302,"redirectPreservePath":false,"enabled":false}`)
+	res = do(t, c, "PUT", url, `{"entrypointIds":[1],"domains":["old.example.com"],"redirectTarget":"http://other.example:8080","redirectStatusCode":302,"redirectPreservePath":false,"enabled":false}`)
 	if res.StatusCode != 200 {
 		t.Fatalf("update: %d %+v", res.StatusCode, decodeError(t, res))
 	}
@@ -99,19 +99,19 @@ func TestRedirectionHostValidationErrors(t *testing.T) {
 		body  string
 		field string
 	}{
-		"no target":        {`{"domains":["a.example.com"]}`, ""}, // required property: the contract validator answers
-		"empty target":     {`{"domains":["a.example.com"],"redirectTarget":""}`, "redirectTarget"},
-		"ftp target":       {`{"domains":["a.example.com"],"redirectTarget":"ftp://x.example"}`, "redirectTarget"},
-		"relative target":  {`{"domains":["a.example.com"],"redirectTarget":"/x"}`, "redirectTarget"},
-		"query in target":  {`{"domains":["a.example.com"],"redirectTarget":"https://x.example/?a=1"}`, "redirectTarget"},
-		"fragment":         {`{"domains":["a.example.com"],"redirectTarget":"https://x.example/#a"}`, "redirectTarget"},
-		"credentials":      {`{"domains":["a.example.com"],"redirectTarget":"https://u:p@x.example"}`, "redirectTarget"},
-		"own domain":       {`{"domains":["a.example.com"],"redirectTarget":"https://A.example.com/x"}`, "redirectTarget"},
-		"status 303":       {`{"domains":["a.example.com"],"redirectTarget":"https://x.example","redirectStatusCode":303}`, ""},
-		"no domains":       {`{"domains":[],"redirectTarget":"https://x.example"}`, ""},
-		"bad domain":       {`{"domains":["a b"],"redirectTarget":"https://x.example"}`, "domains"},
-		"force no cert":    {`{"domains":["a.example.com"],"redirectTarget":"https://x.example","forceHttps":true}`, "forceHttps"},
-		"unknown resolver": {`{"domains":["a.example.com"],"redirectTarget":"https://x.example","acmeResolverId":99}`, "acmeResolverId"},
+		"no target":        {`{"entrypointIds":[1],"domains":["a.example.com"]}`, ""}, // required property: the contract validator answers
+		"empty target":     {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":""}`, "redirectTarget"},
+		"ftp target":       {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"ftp://x.example"}`, "redirectTarget"},
+		"relative target":  {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"/x"}`, "redirectTarget"},
+		"query in target":  {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://x.example/?a=1"}`, "redirectTarget"},
+		"fragment":         {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://x.example/#a"}`, "redirectTarget"},
+		"credentials":      {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://u:p@x.example"}`, "redirectTarget"},
+		"own domain":       {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://A.example.com/x"}`, "redirectTarget"},
+		"status 303":       {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://x.example","redirectStatusCode":303}`, ""},
+		"no domains":       {`{"entrypointIds":[1],"domains":[],"redirectTarget":"https://x.example"}`, ""},
+		"bad domain":       {`{"entrypointIds":[1],"domains":["a b"],"redirectTarget":"https://x.example"}`, "domains"},
+		"force no cert":    {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://x.example","forceHttps":true}`, "forceHttps"},
+		"unknown resolver": {`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://x.example","acmeResolverId":99}`, "acmeResolverId"},
 	} {
 		res := do(t, c, "POST", ts.URL+"/api/redirection-hosts", tc.body)
 		if res.StatusCode != 400 {
@@ -134,10 +134,10 @@ func TestRedirectionAndProxyHostsAreSeparate(t *testing.T) {
 	c := signedIn(t, ts)
 	p := decodeHost(t, do(t, c, "POST", ts.URL+"/api/hosts", goodHost))
 	r := decodeRedirect(t, do(t, c, "POST", ts.URL+"/api/redirection-hosts",
-		`{"domains":["r.example.com"],"redirectTarget":"https://x.example"}`))
+		`{"entrypointIds":[1],"domains":["r.example.com"],"redirectTarget":"https://x.example"}`))
 
 	// A domain of a Proxy Host cannot be redirected, and the other way round.
-	res := do(t, c, "POST", ts.URL+"/api/redirection-hosts", `{"domains":["WWW.example.com"],"redirectTarget":"https://x.example"}`)
+	res := do(t, c, "POST", ts.URL+"/api/redirection-hosts", `{"entrypointIds":[1],"domains":["WWW.example.com"],"redirectTarget":"https://x.example"}`)
 	if res.StatusCode != 409 {
 		t.Fatalf("redirect over a proxied domain: %d", res.StatusCode)
 	}
@@ -145,12 +145,12 @@ func TestRedirectionAndProxyHostsAreSeparate(t *testing.T) {
 		t.Errorf("conflict must name the domain and field: %+v", e)
 	}
 	res = do(t, c, "POST", ts.URL+"/api/hosts",
-		`{"domains":["r.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`)
+		`{"entrypointIds":[1],"domains":["r.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`)
 	if res.StatusCode != 409 {
 		t.Fatalf("proxy over a redirected domain: %d", res.StatusCode)
 	}
 	if got := do(t, c, "PUT", fmt.Sprintf("%s/api/redirection-hosts/%d", ts.URL, r.Id),
-		`{"domains":["r.example.com","app.example.com"],"redirectTarget":"https://x.example"}`).StatusCode; got != 409 {
+		`{"entrypointIds":[1],"domains":["r.example.com","app.example.com"],"redirectTarget":"https://x.example"}`).StatusCode; got != 409 {
 		t.Errorf("update onto a proxied domain: %d", got)
 	}
 
@@ -196,11 +196,11 @@ func TestRedirectionHostLoopIsRefused(t *testing.T) {
 	ts := newServer(t)
 	c := signedIn(t, ts)
 	if got := do(t, c, "POST", ts.URL+"/api/redirection-hosts",
-		`{"domains":["a.example.com"],"redirectTarget":"https://b.example.com"}`).StatusCode; got != 201 {
+		`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://b.example.com"}`).StatusCode; got != 201 {
 		t.Fatalf("first: %d", got)
 	}
 	res := do(t, c, "POST", ts.URL+"/api/redirection-hosts",
-		`{"domains":["b.example.com"],"redirectTarget":"https://a.example.com/x"}`)
+		`{"entrypointIds":[1],"domains":["b.example.com"],"redirectTarget":"https://a.example.com/x"}`)
 	if res.StatusCode != 400 {
 		t.Fatalf("loop: %d", res.StatusCode)
 	}
@@ -216,14 +216,14 @@ func TestRedirectTargetTemplateIsNeutralised(t *testing.T) {
 	ts, _ := newServerAt(t, data)
 	c := signedIn(t, ts)
 	res := do(t, c, "POST", ts.URL+"/api/redirection-hosts",
-		`{"domains":["a.example.com"],"redirectTarget":"https://x.example/{{ env \"HOME\" }}"}`)
+		`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://x.example/{{ env \"HOME\" }}"}`)
 	// The space is refused outright ...
 	if res.StatusCode != 400 {
 		t.Fatalf("target with spaces: %d", res.StatusCode)
 	}
 	// ... and braces alone are encoded.
 	res = do(t, c, "POST", ts.URL+"/api/redirection-hosts",
-		`{"domains":["a.example.com"],"redirectTarget":"https://x.example/{{env}}"}`)
+		`{"entrypointIds":[1],"domains":["a.example.com"],"redirectTarget":"https://x.example/{{env}}"}`)
 	if res.StatusCode != 201 {
 		t.Fatalf("braces: %d", res.StatusCode)
 	}

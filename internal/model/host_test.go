@@ -12,6 +12,7 @@ func proxy() Host {
 		Kind: KindProxy, Enabled: true,
 		Domains:        []string{"app.example.com"},
 		UpstreamScheme: SchemeHTTP, UpstreamHost: "192.168.1.20", UpstreamPort: 8080,
+		EntrypointIDs: []int64{1},
 	}
 }
 
@@ -130,6 +131,7 @@ func TestValidateRejectsBadHosts(t *testing.T) {
 		"subdomains need hsts":            {func(h *Host) { h.ACMEResolverID = ptr(1); h.HSTSIncludeSubdomains = true }, "hstsIncludeSubdomains"},
 		"resolver id zero":                {func(h *Host) { h.ACMEResolverID = ptr(0) }, "acmeResolverId"},
 		"resolver id negative":            {func(h *Host) { h.ACMEResolverID = ptr(-3) }, "acmeResolverId"},
+		"no entrypoint":                   {func(h *Host) { h.EntrypointIDs = nil }, "entrypointIds"},
 		"entrypoint id zero":              {func(h *Host) { h.EntrypointIDs = []int64{0} }, "entrypointIds"},
 		"entrypoint id negative":          {func(h *Host) { h.EntrypointIDs = []int64{-2} }, "entrypointIds"},
 	} {
@@ -159,14 +161,12 @@ func TestNormalizeEntrypointIDs(t *testing.T) {
 	if got := fmt.Sprint(h.EntrypointIDs); got != "[1 2 3]" {
 		t.Errorf("entrypoint ids %s, want [1 2 3]", got)
 	}
-	if h.DefaultEntrypoint {
-		t.Error("a host with extra entrypoints is not on the default one unless it says so")
-	}
 
+	// Nothing is assumed for a host with none: Validate refuses it.
 	h = proxy()
 	h.EntrypointIDs = []int64{}
 	h.Normalize()
-	if !h.DefaultEntrypoint {
-		t.Error("a host with no extra entrypoints must be on the default one")
+	if len(h.EntrypointIDs) != 0 {
+		t.Errorf("entrypoint ids %v, want none", h.EntrypointIDs)
 	}
 }

@@ -9,7 +9,7 @@ import (
 )
 
 func wildcardHost(domains string, resolver int64) string {
-	return fmt.Sprintf(`{"domains":%s,"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80,"acmeResolverId":%d}`, domains, resolver)
+	return fmt.Sprintf(`{"entrypointIds":[1],"domains":%s,"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80,"acmeResolverId":%d}`, domains, resolver)
 }
 
 // The whole flow through the API: no DNS challenge without a provider, a
@@ -52,7 +52,7 @@ func TestWildcardThroughTheAPI(t *testing.T) {
 	http := decodeResolver(t, do(t, c, "POST", resolvers, goodResolver))
 	hosts := ts.URL + "/api/hosts"
 	for name, body := range map[string]string{
-		"no resolver":        `{"domains":["*.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`,
+		"no resolver":        `{"entrypointIds":[1],"domains":["*.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`,
 		"http resolver":      wildcardHost(`["*.example.com"]`, http.Id),
 		"two stars":          wildcardHost(`["*.*.example.com"]`, dns.Id),
 		"star in the middle": wildcardHost(`["a.*.example.com"]`, dns.Id),

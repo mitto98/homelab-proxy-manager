@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { admin, json, mockApi, mountApp, settle } from '@/test/helpers'
-import { host } from '@/test/hosts'
+import { defaultEntrypoint, host } from '@/test/hosts'
 
 const signedIn = {
   'GET /api/status': () => json(200, { setupRequired: false, version: 'test' }),
   'GET /api/auth/me': () => json(200, admin),
+  'GET /api/entrypoints': () => json(200, [defaultEntrypoint]),
 }
 
 // mountApp attaches to the body; do not let one test's app answer the next one's queries.

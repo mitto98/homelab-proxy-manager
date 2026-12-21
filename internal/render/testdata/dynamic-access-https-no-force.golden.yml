@@ -1,17 +1,17 @@
 http:
     routers:
-        host-1-http:
+        host-1-ep-1-http:
             rule: Host(`app.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-1
             middlewares:
                 - access-list-3-ip
                 - access-list-3-auth
-        host-1-https:
+        host-1-ep-1-https:
             rule: Host(`app.example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-1
             middlewares:
                 - access-list-3-ip

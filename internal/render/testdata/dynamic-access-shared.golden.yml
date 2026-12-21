@@ -1,25 +1,25 @@
 http:
     routers:
-        host-1-http:
+        host-1-ep-1-http:
             rule: Host(`app.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-1
             middlewares:
                 - access-list-3-ip
                 - access-list-3-auth
-        host-2-http:
+        host-2-ep-1-http:
             rule: Host(`b.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-2
             middlewares:
                 - access-list-3-ip
                 - access-list-3-auth
-        host-3-http:
+        host-3-ep-1-http:
             rule: Host(`c.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-3
     middlewares:
         access-list-3-auth:

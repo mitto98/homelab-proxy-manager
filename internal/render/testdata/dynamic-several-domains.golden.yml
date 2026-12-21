@@ -1,9 +1,9 @@
 http:
     routers:
-        host-7-http:
+        host-7-ep-1-http:
             rule: Host(`nas.example.com`) || Host(`www.nas.example.com`) || Host(`files.example.org`)
             entryPoints:
-                - web
+                - ep-1-web
             service: host-7
     services:
         host-7:

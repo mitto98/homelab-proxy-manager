@@ -1,9 +1,9 @@
 http:
     routers:
-        host-7-http:
+        host-7-ep-1-http:
             rule: Host(`old.example`) || Host(`www.old.example`)
             entryPoints:
-                - web
+                - ep-1-web
             service: noop@internal
             middlewares:
                 - host-7-redirect

@@ -73,10 +73,10 @@ reaches_upstream() {
 	[ "$(through_traefik)" = 200 ] && grep -q "Host: $DOMAIN" "$out"
 }
 
-# The access log names the router that served the request: host-<id>-http.
+# The access log names the router that served the request: host-<id>-ep-<n>-http.
 access_logged() {
 	through_traefik >/dev/null
-	[ "$(api GET /api/logs/access)" = 200 ] && grep -q "host-$(cat "$STATE_DIR/host_id")-http" "$out"
+	[ "$(api GET /api/logs/access)" = 200 ] && grep -q "host-$(cat "$STATE_DIR/host_id")-ep-1-http" "$out"
 }
 
 traefik_logged() {
@@ -97,7 +97,7 @@ create)
 	[ "$status" = 201 ] || fail "POST /api/setup returned $status: $(cat "$out")"
 	echo "ok: admin created"
 
-	body=$(printf '{"domains":["%s"],"upstreamScheme":"http","upstreamHost":"%s","upstreamPort":%s}' \
+	body=$(printf '{"domains":["%s"],"entrypointIds":[1],"upstreamScheme":"http","upstreamHost":"%s","upstreamPort":%s}' \
 		"$DOMAIN" "$UPSTREAM_HOST" "$UPSTREAM_PORT")
 	status=$(api POST /api/hosts "$body")
 	[ "$status" = 201 ] || fail "POST /api/hosts returned $status: $(cat "$out")"
@@ -119,7 +119,7 @@ logs)
 	;;
 disable)
 	id=$(cat "$STATE_DIR/host_id")
-	body=$(printf '{"domains":["%s"],"upstreamScheme":"http","upstreamHost":"%s","upstreamPort":%s,"enabled":false}' \
+	body=$(printf '{"domains":["%s"],"entrypointIds":[1],"upstreamScheme":"http","upstreamHost":"%s","upstreamPort":%s,"enabled":false}' \
 		"$DOMAIN" "$UPSTREAM_HOST" "$UPSTREAM_PORT")
 	status=$(api PUT "/api/hosts/$id" "$body")
 	[ "$status" = 200 ] || fail "PUT /api/hosts/$id returned $status: $(cat "$out")"

@@ -206,6 +206,7 @@ test.describe('accessibility', () => {
     }
     ids.redirect = await seed('/api/redirection-hosts', {
       domains: ['a11y-old.example.com'],
+      entrypointIds: [1],
       redirectTarget: 'https://a11y-new.example.com',
     })
     ids.resolver = await seed('/api/acme-resolvers', {
@@ -221,6 +222,7 @@ test.describe('accessibility', () => {
     })
     ids.host = await seed('/api/hosts', {
       domains: ['a11y.example.com'],
+      entrypointIds: [1],
       upstreamScheme: 'http',
       upstreamHost: 'a11y-app',
       upstreamPort: 8080,

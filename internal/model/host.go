@@ -55,12 +55,9 @@ type Host struct {
 	// AccessListID is the Access List restricting who may reach the host, nil
 	// for none. A host has at most one.
 	AccessListID *int64
-	// DefaultEntrypoint serves the host on the default web/websecure pair.
-	// EntrypointIDs are the extra entrypoints that also serve it, sorted and
-	// without duplicates. Normalize turns DefaultEntrypoint on for a host with
-	// no extra entrypoint, so a host is always on at least one.
-	DefaultEntrypoint bool
-	EntrypointIDs     []int64
+	// EntrypointIDs are the entrypoints that serve the host, sorted and
+	// without duplicates. Validate requires at least one.
+	EntrypointIDs []int64
 	// ForceHTTPS redirects HTTP requests to HTTPS. HSTSEnabled makes browsers
 	// remember to use HTTPS, HSTSIncludeSubdomains extends that to subdomains.
 	// All three need a certificate (see Validate).
@@ -100,9 +97,6 @@ func (h *Host) Normalize() {
 	}
 	slices.Sort(h.EntrypointIDs)
 	h.EntrypointIDs = slices.Compact(h.EntrypointIDs)
-	if len(h.EntrypointIDs) == 0 {
-		h.DefaultEntrypoint = true
-	}
 }
 
 // HasCertificate reports whether the host has a certificate to serve HTTPS
@@ -136,6 +130,10 @@ func (h *Host) Validate() error {
 		}
 	} else if err := h.validateRedirect(); err != nil {
 		return err
+	}
+	// No listener is assumed: a host names the entrypoints that serve it.
+	if len(h.EntrypointIDs) == 0 {
+		return invalid("entrypointIds", "choose at least one entrypoint")
 	}
 	for _, id := range h.EntrypointIDs {
 		if id < 1 {

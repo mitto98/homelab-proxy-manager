@@ -12,10 +12,10 @@ func (t *Tx) GetSettings(ctx context.Context) (model.Settings, error) {
 	var s model.Settings
 	var def sql.NullInt64
 	err := t.q.QueryRowContext(ctx,
-		`SELECT http_port, https_port, api_port, default_acme_email, default_resolver_id,
+		`SELECT api_port, default_acme_email, default_resolver_id,
 		        traefik_log_level, access_log
 		   FROM settings WHERE id = 1`).
-		Scan(&s.HTTPPort, &s.HTTPSPort, &s.APIPort, &s.DefaultACMEEmail, &def, &s.TraefikLogLevel, &s.AccessLog)
+		Scan(&s.APIPort, &s.DefaultACMEEmail, &def, &s.TraefikLogLevel, &s.AccessLog)
 	if def.Valid {
 		id := def.Int64
 		s.DefaultResolverID = &id
@@ -23,7 +23,7 @@ func (t *Tx) GetSettings(ctx context.Context) (model.Settings, error) {
 	return s, err
 }
 
-// UpdateSettings replaces the settings row. The database rejects ports outside
+// UpdateSettings replaces the settings row. The database rejects an API port outside
 // 1..65535. A default resolver that does not exist is a *model.ValidationError
 // on "defaultResolverId" (the foreign key would also refuse it, but could not
 // say which field was wrong).
@@ -36,11 +36,11 @@ func (t *Tx) UpdateSettings(ctx context.Context, s model.Settings) error {
 		}
 	}
 	_, err := t.q.ExecContext(ctx,
-		`UPDATE settings SET http_port = ?, https_port = ?, api_port = ?,
+		`UPDATE settings SET api_port = ?,
 		        default_acme_email = ?, default_resolver_id = ?,
 		        traefik_log_level = ?, access_log = ?,
 		        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = 1`,
-		s.HTTPPort, s.HTTPSPort, s.APIPort, s.DefaultACMEEmail, s.DefaultResolverID,
+		s.APIPort, s.DefaultACMEEmail, s.DefaultResolverID,
 		s.TraefikLogLevel, s.AccessLog)
 	return err
 }

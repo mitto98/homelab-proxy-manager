@@ -1,31 +1,31 @@
 http:
     routers:
-        host-3-http:
+        host-3-ep-1-http:
             rule: Host(`unifi.example.com`)
             entryPoints:
-                - web
+                - ep-1-web
             service: noop@internal
             middlewares:
-                - host-3-redirect-https
-        host-3-https:
+                - ep-1-redirect-https
+        host-3-ep-1-https:
             rule: Host(`unifi.example.com`)
             entryPoints:
-                - websecure
+                - ep-1-websecure
             service: host-3
             middlewares:
                 - host-3-hsts
             tls:
                 certResolver: resolver-1
     middlewares:
+        ep-1-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
         host-3-hsts:
             headers:
                 stsSeconds: 31536000
                 stsIncludeSubdomains: false
                 forceSTSHeader: true
-        host-3-redirect-https:
-            redirectScheme:
-                scheme: https
-                permanent: true
     services:
         host-3:
             loadBalancer:

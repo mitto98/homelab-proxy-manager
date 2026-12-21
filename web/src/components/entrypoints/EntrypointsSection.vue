@@ -53,7 +53,7 @@ const list = computed(() => entrypoints.data.value ?? [])
 <template>
   <FormSection
     title="Entrypoints"
-    description="Extra listeners besides the default ports 80/443, e.g. an external entrypoint on 8443 that your router forwards internet port 443 to. Set the public HTTPS port to the port visitors use, so redirects point to it."
+    description="The addresses and ports Traefik listens on. Add as many as you need; each host chooses the ones that serve it. An entrypoint no host uses can be deleted."
   >
     <ErrorState
       v-if="entrypoints.error.value && !entrypoints.data.value"
@@ -98,8 +98,8 @@ const list = computed(() => entrypoints.data.value ?? [])
             <TableRow v-if="list.length === 0">
               <TableCell :colspan="5">
                 <EmptyState
-                  title="No extra entrypoints yet"
-                  description="Hosts are served on the default ports 80 and 443 until you add one."
+                  title="No entrypoints"
+                  description="Traefik listens for no web traffic, and hosts have nowhere to be served. Add an entrypoint to serve them."
                 />
               </TableCell>
             </TableRow>

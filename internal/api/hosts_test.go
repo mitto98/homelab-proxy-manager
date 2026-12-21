@@ -39,7 +39,7 @@ func decodeError(t *testing.T, res *http.Response) Error {
 	return e
 }
 
-const goodHost = `{"domains":["App.Example.com","www.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080}`
+const goodHost = `{"entrypointIds":[1],"domains":["App.Example.com","www.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080}`
 
 func TestHostsCRUD(t *testing.T) {
 	ts := newServer(t)
@@ -63,7 +63,7 @@ func TestHostsCRUD(t *testing.T) {
 		Id: created.Id, Kind: "proxy", Enabled: true,
 		Domains:        []string{"app.example.com", "www.example.com"}, // lower-cased, order kept
 		UpstreamScheme: "http", UpstreamHost: "192.168.1.20", UpstreamPort: 8080,
-		UpstreamSkipTlsVerify: false, DefaultEntrypoint: true, EntrypointIds: []int64{},
+		UpstreamSkipTlsVerify: false, EntrypointIds: []int64{1},
 		CreatedAt: created.CreatedAt, UpdatedAt: created.UpdatedAt,
 	}
 	if created.Id == 0 || !reflect.DeepEqual(created, want) {
@@ -78,7 +78,7 @@ func TestHostsCRUD(t *testing.T) {
 		t.Errorf("get differs from create:\n got  %+v\n want %+v", got, created)
 	}
 
-	res = do(t, c, "PUT", url, `{"domains":["www.example.com","new.example.com"],"upstreamScheme":"https","upstreamHost":"nas.lan","upstreamPort":8443,"upstreamSkipTlsVerify":true,"enabled":false}`)
+	res = do(t, c, "PUT", url, `{"entrypointIds":[1],"domains":["www.example.com","new.example.com"],"upstreamScheme":"https","upstreamHost":"nas.lan","upstreamPort":8443,"upstreamSkipTlsVerify":true,"enabled":false}`)
 	if res.StatusCode != 200 {
 		t.Fatalf("update: %d", res.StatusCode)
 	}
@@ -113,13 +113,13 @@ func TestHostDefaultsAndNormalization(t *testing.T) {
 
 	// Optional fields default to enabled = true, skip verify = false.
 	h := decodeHost(t, do(t, c, "POST", ts.URL+"/api/hosts",
-		`{"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"NAS.LAN","upstreamPort":80}`))
+		`{"entrypointIds":[1],"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"NAS.LAN","upstreamPort":80}`))
 	if !h.Enabled || h.UpstreamSkipTlsVerify || h.UpstreamHost != "nas.lan" {
 		t.Errorf("defaults/normalization: %+v", h)
 	}
 	// Skip-verify has no meaning for an http upstream and is cleared.
 	h = decodeHost(t, do(t, c, "POST", ts.URL+"/api/hosts",
-		`{"domains":["b.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80,"upstreamSkipTlsVerify":true}`))
+		`{"entrypointIds":[1],"domains":["b.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80,"upstreamSkipTlsVerify":true}`))
 	if h.UpstreamSkipTlsVerify {
 		t.Error("skip TLS verification must be cleared for an http upstream")
 	}
@@ -129,17 +129,17 @@ func TestHostValidationErrors(t *testing.T) {
 	ts := newServer(t)
 	c := signedIn(t, ts)
 	for name, tc := range map[string]struct{ body, field string }{
-		"no domains":      {`{"domains":[],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
+		"no domains":      {`{"entrypointIds":[1],"domains":[],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
 		"missing domains": {`{"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
-		"bad domain":      {`{"domains":["not a domain"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
-		"wildcard":        {`{"domains":["*.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
-		"duplicate":       {`{"domains":["a.example.com","A.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
-		"missing host":    {`{"domains":["a.example.com"],"upstreamScheme":"http","upstreamPort":80}`, "upstreamHost"},
-		"url as host":     {`{"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"http://nas","upstreamPort":80}`, "upstreamHost"},
-		"missing port":    {`{"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"nas"}`, "upstreamPort"},
-		"port too high":   {`{"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":70000}`, "upstreamPort"},
-		"missing scheme":  {`{"domains":["a.example.com"],"upstreamHost":"nas","upstreamPort":80}`, "upstreamScheme"},
-		"bad scheme":      {`{"domains":["a.example.com"],"upstreamScheme":"ftp","upstreamHost":"nas","upstreamPort":80}`, "upstreamScheme"},
+		"bad domain":      {`{"entrypointIds":[1],"domains":["not a domain"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
+		"wildcard":        {`{"entrypointIds":[1],"domains":["*.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
+		"duplicate":       {`{"entrypointIds":[1],"domains":["a.example.com","A.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`, "domains"},
+		"missing host":    {`{"entrypointIds":[1],"domains":["a.example.com"],"upstreamScheme":"http","upstreamPort":80}`, "upstreamHost"},
+		"url as host":     {`{"entrypointIds":[1],"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"http://nas","upstreamPort":80}`, "upstreamHost"},
+		"missing port":    {`{"entrypointIds":[1],"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"nas"}`, "upstreamPort"},
+		"port too high":   {`{"entrypointIds":[1],"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":70000}`, "upstreamPort"},
+		"missing scheme":  {`{"entrypointIds":[1],"domains":["a.example.com"],"upstreamHost":"nas","upstreamPort":80}`, "upstreamScheme"},
+		"bad scheme":      {`{"entrypointIds":[1],"domains":["a.example.com"],"upstreamScheme":"ftp","upstreamHost":"nas","upstreamPort":80}`, "upstreamScheme"},
 	} {
 		for _, call := range []struct{ method, path string }{{"POST", "/api/hosts"}, {"PUT", "/api/hosts/1"}} {
 			t.Run(name+" "+call.method, func(t *testing.T) {
@@ -157,8 +157,8 @@ func TestHostValidationErrors(t *testing.T) {
 
 	// Bodies the decoder itself rejects have no field.
 	for name, body := range map[string]string{
-		"port as string": `{"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":"80"}`,
-		"domains string": `{"domains":"a.example.com","upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`,
+		"port as string": `{"entrypointIds":[1],"domains":["a.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":"80"}`,
+		"domains string": `{"entrypointIds":[1],"domains":"a.example.com","upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`,
 		"not JSON":       `domains=a.example.com`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestHostDomainConflicts(t *testing.T) {
 
 	// Case-insensitive, and the message names the domain and the field.
 	res := do(t, c, "POST", ts.URL+"/api/hosts",
-		`{"domains":["free.example.com","WWW.EXAMPLE.COM"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`)
+		`{"entrypointIds":[1],"domains":["free.example.com","WWW.EXAMPLE.COM"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`)
 	if res.StatusCode != 409 {
 		t.Fatalf("duplicate domain: %d", res.StatusCode)
 	}
@@ -204,10 +204,10 @@ func TestHostDomainConflicts(t *testing.T) {
 	}
 
 	second := decodeHost(t, do(t, c, "POST", ts.URL+"/api/hosts",
-		`{"domains":["second.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`))
+		`{"entrypointIds":[1],"domains":["second.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`))
 	url := fmt.Sprintf("%s/api/hosts/%d", ts.URL, second.Id)
 	if got := do(t, c, "PUT", url,
-		`{"domains":["second.example.com","app.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`).StatusCode; got != 409 {
+		`{"entrypointIds":[1],"domains":["second.example.com","app.example.com"],"upstreamScheme":"http","upstreamHost":"nas","upstreamPort":80}`).StatusCode; got != 409 {
 		t.Fatalf("update onto a taken domain: %d", got)
 	}
 	// A host can keep its own domains.

@@ -1,0 +1,19 @@
+global:
+    checkNewVersion: false
+    sendAnonymousUsage: false
+entryPoints:
+    traefik:
+        address: 127.0.0.1:8899
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
+providers:
+    file:
+        directory: /data/dynamic
+        watch: true
+api:
+    insecure: true
+    dashboard: false
+log:
+    level: ERROR

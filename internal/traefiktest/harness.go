@@ -45,6 +45,9 @@ type options struct {
 	dir          string
 	ports        []int // http, https, api; nil means pick free ones
 	env          []string
+	// web and websecure name the default config's two entry points; empty
+	// means "web" and "websecure".
+	web, websecure string
 }
 
 // WithEnv adds NAME=value entries to Traefik's environment, on top of the
@@ -77,6 +80,13 @@ func FreePorts(t testing.TB, n int) []int {
 // 127.0.0.1:APIPort and the file provider on DynamicDir.
 func WithStaticConfig(gen func(Config) string) Option {
 	return func(o *options) { o.staticConfig = gen }
+}
+
+// WithEntryPointNames renames the default config's HTTP and HTTPS entry points
+// (on the same ports), so a dynamic config written for other names loads: the
+// Panel names them after an entrypoint row, for example "ep-1-web".
+func WithEntryPointNames(web, websecure string) Option {
+	return func(o *options) { o.web, o.websecure = web, websecure }
 }
 
 // Traefik is a running Traefik process owned by one test.
@@ -148,7 +158,14 @@ func startOnce(t testing.TB, bin, dir, dynDir string, o options) (*Traefik, erro
 
 	gen := o.staticConfig
 	if gen == nil {
-		gen = defaultStaticConfig
+		web, websecure := o.web, o.websecure
+		if web == "" {
+			web = "web"
+		}
+		if websecure == "" {
+			websecure = "websecure"
+		}
+		gen = func(c Config) string { return defaultStaticConfig(c, web, websecure) }
 	}
 	cfgPath := filepath.Join(dir, "traefik.yml")
 	if err := os.WriteFile(cfgPath, []byte(gen(cfg)), 0o600); err != nil {
@@ -213,7 +230,7 @@ func startOnce(t testing.TB, bin, dir, dynDir string, o options) (*Traefik, erro
 // only so a test run exposes nothing. The API entry point is named "traefik" and
 // given an explicit 127.0.0.1 address: without that block Traefik invents one on
 // ":8080", all interfaces, and api.insecure would serve the API there.
-func defaultStaticConfig(c Config) string {
+func defaultStaticConfig(c Config, web, websecure string) string {
 	return fmt.Sprintf(`global:
   checkNewVersion: false
   sendAnonymousUsage: false
@@ -221,9 +238,9 @@ log:
   level: INFO
   noColor: true
 entryPoints:
-  web:
+  %s:
     address: "127.0.0.1:%d"
-  websecure:
+  %s:
     address: "127.0.0.1:%d"
   traefik:
     address: "127.0.0.1:%d"
@@ -234,15 +251,15 @@ providers:
   file:
     directory: %q
     watch: true
-`, c.HTTPPort, c.HTTPSPort, c.APIPort, c.DynamicDir)
+`, web, c.HTTPPort, websecure, c.HTTPSPort, c.APIPort, c.DynamicDir)
 }
 
-// HTTPAddr is the host:port of the "web" entry point.
+// HTTPAddr is the host:port of the HTTP entry point ("web" by default).
 func (tr *Traefik) HTTPAddr() string {
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(tr.cfg.HTTPPort))
 }
 
-// HTTPSAddr is the host:port of the "websecure" entry point.
+// HTTPSAddr is the host:port of the HTTPS entry point ("websecure" by default).
 func (tr *Traefik) HTTPSAddr() string {
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(tr.cfg.HTTPSPort))
 }

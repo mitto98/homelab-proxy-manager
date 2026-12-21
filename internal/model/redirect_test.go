@@ -111,6 +111,7 @@ func redirectHost() Host {
 	return Host{
 		Kind: KindRedirect, Enabled: true, Domains: []string{"old.example.com"},
 		RedirectTarget: "https://new.example.com/base", RedirectStatusCode: 301, RedirectPreservePath: true,
+		EntrypointIDs: []int64{1},
 	}
 }
 

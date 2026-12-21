@@ -78,13 +78,11 @@ func (t *Tx) CreateHost(ctx context.Context, h model.Host) (model.Host, error) {
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO hosts (kind, enabled, upstream_scheme, upstream_host, upstream_port, upstream_skip_tls_verify,
 		                    redirect_target, redirect_status_code, redirect_preserve_path,
-		                    acme_resolver_id, custom_certificate_id, access_list_id, force_https, hsts_enabled, hsts_include_subdomains,
-		                    default_entrypoint)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                    acme_resolver_id, custom_certificate_id, access_list_id, force_https, hsts_enabled, hsts_include_subdomains)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.Kind, h.Enabled, nullString(h.UpstreamScheme), nullString(h.UpstreamHost), nullPort(h.UpstreamPort), h.UpstreamSkipTLSVerify,
 		target, code, preserve,
-		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains,
-		h.DefaultEntrypoint)
+		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -138,12 +136,12 @@ func (t *Tx) UpdateHost(ctx context.Context, h model.Host) (model.Host, error) {
 		`UPDATE hosts SET enabled = ?, upstream_scheme = ?, upstream_host = ?, upstream_port = ?,
 		        upstream_skip_tls_verify = ?, redirect_target = ?, redirect_status_code = ?, redirect_preserve_path = ?,
 		        acme_resolver_id = ?, custom_certificate_id = ?, access_list_id = ?, force_https = ?, hsts_enabled = ?,
-		        hsts_include_subdomains = ?, default_entrypoint = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		        hsts_include_subdomains = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ? AND kind = ?`,
 		h.Enabled, nullString(h.UpstreamScheme), nullString(h.UpstreamHost), nullPort(h.UpstreamPort), h.UpstreamSkipTLSVerify,
 		target, code, preserve,
 		h.ACMEResolverID, h.CustomCertificateID, h.AccessListID, h.ForceHTTPS, h.HSTSEnabled, h.HSTSIncludeSubdomains,
-		h.DefaultEntrypoint, h.ID, h.Kind)
+		h.ID, h.Kind)
 	if err != nil {
 		return model.Host{}, err
 	}
@@ -318,7 +316,7 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		`SELECT h.id, h.kind, h.enabled, COALESCE(h.upstream_scheme, ''), COALESCE(h.upstream_host, ''),
 		        COALESCE(h.upstream_port, 0), h.upstream_skip_tls_verify,
 		        COALESCE(h.redirect_target, ''), h.redirect_status_code, h.redirect_preserve_path, h.acme_resolver_id, h.custom_certificate_id,
-		        h.access_list_id, h.force_https, h.hsts_enabled, h.hsts_include_subdomains, h.default_entrypoint,
+		        h.access_list_id, h.force_https, h.hsts_enabled, h.hsts_include_subdomains,
 		        h.created_at, h.updated_at
 		   FROM hosts h `+where+` ORDER BY h.id`, args...)
 	if err != nil {
@@ -333,7 +331,7 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 		if err := rows.Scan(&h.ID, &h.Kind, &h.Enabled, &h.UpstreamScheme, &h.UpstreamHost,
 			&h.UpstreamPort, &h.UpstreamSkipTLSVerify,
 			&h.RedirectTarget, &h.RedirectStatusCode, &h.RedirectPreservePath, &h.ACMEResolverID, &h.CustomCertificateID,
-			&h.AccessListID, &h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &h.DefaultEntrypoint, &created, &updated); err != nil {
+			&h.AccessListID, &h.ForceHTTPS, &h.HSTSEnabled, &h.HSTSIncludeSubdomains, &created, &updated); err != nil {
 			return nil, err
 		}
 		if h.CreatedAt, err = time.Parse(timeLayout, created); err != nil {
@@ -378,7 +376,7 @@ func (t *Tx) listHosts(ctx context.Context, where string, args ...any) ([]model.
 	}
 	drows.Close()
 
-	// Extra entrypoints in id order.
+	// Entrypoints in id order.
 	erows, err := t.q.QueryContext(ctx,
 		`SELECT he.host_id, he.entrypoint_id FROM host_entrypoints he JOIN hosts h ON h.id = he.host_id `+where+` ORDER BY he.entrypoint_id`, args...)
 	if err != nil {

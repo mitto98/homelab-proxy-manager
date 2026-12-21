@@ -19,8 +19,22 @@ func proxy(id int64, enabled bool, upstream string, port int, domains ...string)
 		scheme, host = "https", strings.TrimPrefix(upstream, "https://")
 	}
 	return model.Host{ID: id, Kind: model.KindProxy, Enabled: enabled, Domains: domains,
-		UpstreamScheme: scheme, UpstreamHost: host, UpstreamPort: port}
+		UpstreamScheme: scheme, UpstreamHost: host, UpstreamPort: port, EntrypointIDs: []int64{1}}
 }
+
+// defaultEP is entrypoint 1, the one migration 0014 makes from the old
+// built-in pair: HTTP 80 and HTTPS 443 on every interface. The proxy and
+// redirect test hosts are served on it.
+func defaultEP() model.Entrypoint {
+	return model.Entrypoint{ID: 1, Name: "default", HTTPPort: ptrInt(80), HTTPSPort: 443}
+}
+
+// portsEP is entrypoint 1 on other ports.
+func portsEP(http, https int) model.Entrypoint {
+	return model.Entrypoint{ID: 1, Name: "default", HTTPPort: ptrInt(http), HTTPSPort: https}
+}
+
+func defaultEPs() []model.Entrypoint { return []model.Entrypoint{defaultEP()} }
 
 func skipVerify(h model.Host) model.Host { h.UpstreamSkipTLSVerify = true; return h }
 
@@ -77,7 +91,7 @@ func TestDynamicGolden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			m := Build(Input{Settings: model.DefaultSettings(), Hosts: tc.hosts, DynamicDir: testDir})
+			m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: tc.hosts, DynamicDir: testDir})
 			if err := m.Validate(); err != nil {
 				t.Fatalf("Validate: %v", err)
 			}
@@ -91,12 +105,19 @@ func TestDynamicGolden(t *testing.T) {
 }
 
 func TestStaticGolden(t *testing.T) {
-	for name, s := range map[string]model.Settings{
-		"default": model.DefaultSettings(),
-		"custom":  {HTTPPort: 8080, HTTPSPort: 8443, APIPort: 9100},
+	custom := model.DefaultSettings()
+	custom.APIPort = 9100
+	for name, tc := range map[string]struct {
+		s   model.Settings
+		eps []model.Entrypoint
+	}{
+		"default": {model.DefaultSettings(), defaultEPs()},
+		"custom":  {custom, []model.Entrypoint{portsEP(8080, 8443)}},
+		// No entrypoint, no web listener: only the API.
+		"no-entrypoints": {model.DefaultSettings(), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := Build(Input{Settings: s, DynamicDir: testDir})
+			m := Build(Input{Entrypoints: tc.eps, Settings: tc.s, DynamicDir: testDir})
 			b, err := m.StaticYAML()
 			if err != nil {
 				t.Fatal(err)
@@ -114,7 +135,7 @@ func TestOutputIsIndependentOfInputOrder(t *testing.T) {
 	a := []model.Host{proxy(1, true, "h", 1, "a.test"), proxy(2, true, "h", 2, "b.test"), proxy(3, true, "h", 3, "c.test")}
 	b := []model.Host{a[2], a[0], a[1]}
 	render := func(h []model.Host) string {
-		out, err := Build(Input{Settings: model.DefaultSettings(), Hosts: h, DynamicDir: testDir}).DynamicYAML()
+		out, err := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: h, DynamicDir: testDir}).DynamicYAML()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +148,7 @@ func TestOutputIsIndependentOfInputOrder(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	good := func() Model {
-		return Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir,
+		return Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir,
 			Hosts: []model.Host{skipVerify(proxy(1, true, "https://h", 443, "a.test"))}})
 	}
 	if err := good().Validate(); err != nil {
@@ -139,9 +160,9 @@ func TestValidate(t *testing.T) {
 		wantErr string
 	}{
 		{"empty rule", func(m *Model) {
-			r := m.Dynamic.HTTP.Routers["host-1-http"]
+			r := m.Dynamic.HTTP.Routers["host-1-ep-1-http"]
 			r.Rule = " "
-			m.Dynamic.HTTP.Routers["host-1-http"] = r
+			m.Dynamic.HTTP.Routers["host-1-ep-1-http"] = r
 		}, "empty rule"},
 		{"missing service", func(m *Model) { delete(m.Dynamic.HTTP.Services, "host-1") }, "service"},
 		{"missing transport", func(m *Model) { delete(m.Dynamic.HTTP.ServersTransports, SkipTLSVerifyTransport) }, "serversTransport"},
@@ -149,12 +170,12 @@ func TestValidate(t *testing.T) {
 			m.Dynamic.HTTP.Services["host-1"] = Service{}
 		}, "no servers"},
 		{"no entry points", func(m *Model) {
-			r := m.Dynamic.HTTP.Routers["host-1-http"]
+			r := m.Dynamic.HTTP.Routers["host-1-ep-1-http"]
 			r.EntryPoints = nil
-			m.Dynamic.HTTP.Routers["host-1-http"] = r
+			m.Dynamic.HTTP.Routers["host-1-ep-1-http"] = r
 		}, "entry points"},
 		{"relative dynamic dir", func(m *Model) { m.Static.Providers.File.Directory = "dynamic" }, "absolute"},
-		{"duplicate router", func(m *Model) { m.duplicateRouters = []string{"host-1-http"} }, "more than once"},
+		{"duplicate router", func(m *Model) { m.duplicateRouters = []string{"host-1-ep-1-http"} }, "more than once"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -171,7 +192,7 @@ func TestValidate(t *testing.T) {
 // An enabled host without domains would render an empty rule; Validate must
 // stop it even though the API rejects such hosts earlier.
 func TestValidateCatchesEnabledHostWithoutDomains(t *testing.T) {
-	m := Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir,
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir,
 		Hosts: []model.Host{proxy(1, true, "h", 80)}})
 	if err := m.Validate(); err == nil {
 		t.Error("an enabled host with no domains passed validation")
@@ -179,7 +200,7 @@ func TestValidateCatchesEnabledHostWithoutDomains(t *testing.T) {
 }
 
 func TestDuplicateHostIDsAreReported(t *testing.T) {
-	m := Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir,
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir,
 		Hosts: []model.Host{proxy(1, true, "h", 80, "a.test"), proxy(1, true, "h", 81, "b.test")}})
 	if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "more than once") {
 		t.Errorf("Validate() = %v, want duplicate router error", err)

@@ -347,7 +347,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 	for _, d := range []string{"a.example.com", "b.example.com"} {
 		if _, err := st.CreateHost(ctx, model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{d},
-			UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 8080}); err != nil {
+			UpstreamScheme: "http", UpstreamHost: "10.0.0.1", UpstreamPort: 8080, EntrypointIDs: []int64{1}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -755,7 +755,7 @@ func TestBackupCannotLeakThroughDirEntries(t *testing.T) {
 func TestRestoredDataDirRegeneratesTraefikFiles(t *testing.T) {
 	src, st := newDataDir(t, false)
 	if _, err := st.CreateHost(ctx, model.Host{Kind: model.KindProxy, Enabled: true, Domains: []string{"app.example.com"},
-		UpstreamScheme: "http", UpstreamHost: "10.0.0.9", UpstreamPort: 3000}); err != nil {
+		UpstreamScheme: "http", UpstreamHost: "10.0.0.9", UpstreamPort: 3000, EntrypointIDs: []int64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	dest := mustCreate(t, src)

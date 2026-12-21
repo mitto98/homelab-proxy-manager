@@ -15,7 +15,7 @@ func dnsResolvers() []model.Resolver {
 
 func buildWildcard(t *testing.T, provider string, hosts ...model.Host) Model {
 	t.Helper()
-	m := Build(Input{Settings: model.DefaultSettings(), Hosts: hosts, Resolvers: dnsResolvers(),
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), Hosts: hosts, Resolvers: dnsResolvers(),
 		DynamicDir: testDir, ACMEStorage: testACME, DNSProvider: provider})
 	if err := m.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
@@ -56,7 +56,7 @@ func TestWildcardGolden(t *testing.T) {
 }
 
 func TestStaticDNSResolverGolden(t *testing.T) {
-	m := Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
 		DNSProvider: "cloudflare", Resolvers: []model.Resolver{
 			resolverOf(1, model.ChallengeHTTP, false),
 			resolverOf(2, model.ChallengeDNS, true),
@@ -75,7 +75,7 @@ func TestStaticDNSResolverGolden(t *testing.T) {
 func TestWildcardShapes(t *testing.T) {
 	wc := func(domains ...string) []TLSDomain {
 		m := buildWildcard(t, "cloudflare", withTLS(proxy(1, true, "10.0.0.1", 80, domains...), 3, false, false, false))
-		r := m.Dynamic.HTTP.Routers["host-1-https"]
+		r := m.Dynamic.HTTP.Routers["host-1-ep-1-https"]
 		if r.TLS == nil || r.TLS.CertResolver != "resolver-3" {
 			t.Fatalf("https router: %+v", r)
 		}
@@ -107,14 +107,14 @@ func TestWildcardShapes(t *testing.T) {
 
 	t.Run("no wildcard, no domains key", func(t *testing.T) {
 		m := buildWildcard(t, "cloudflare", withTLS(proxy(1, true, "10.0.0.1", 80, "a.example.com", "b.example.com"), 3, false, false, false))
-		if d := m.Dynamic.HTTP.Routers["host-1-https"].TLS.Domains; d != nil {
+		if d := m.Dynamic.HTTP.Routers["host-1-ep-1-https"].TLS.Domains; d != nil {
 			t.Errorf("domains = %+v", d)
 		}
 	})
 
 	t.Run("the rule matches the wildcard", func(t *testing.T) {
 		m := buildWildcard(t, "cloudflare", withTLS(proxy(1, true, "10.0.0.1", 80, "*.example.com", "example.com"), 3, false, false, false))
-		if got, want := m.Dynamic.HTTP.Routers["host-1-https"].Rule, "Host(`*.example.com`) || Host(`example.com`)"; got != want {
+		if got, want := m.Dynamic.HTTP.Routers["host-1-ep-1-https"].Rule, "Host(`*.example.com`) || Host(`example.com`)"; got != want {
 			t.Errorf("rule = %q, want %q", got, want)
 		}
 	})
@@ -132,14 +132,14 @@ func TestWildcardShapes(t *testing.T) {
 
 	t.Run("the web router has no tls block", func(t *testing.T) {
 		m := buildWildcard(t, "cloudflare", withTLS(proxy(1, true, "10.0.0.1", 80, "*.example.com"), 3, false, false, false))
-		if m.Dynamic.HTTP.Routers["host-1-http"].TLS != nil {
+		if m.Dynamic.HTTP.Routers["host-1-ep-1-http"].TLS != nil {
 			t.Error("the HTTP router must not carry tls")
 		}
 	})
 }
 
 func TestDNSChallengeEntry(t *testing.T) {
-	m := Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
+	m := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
 		DNSProvider: "hetzner", Resolvers: []model.Resolver{resolverOf(1, model.ChallengeDNS, false)}})
 	a := m.Static.CertificatesResolvers[ResolverName(1)].ACME
 	if a.DNSChallenge == nil || a.DNSChallenge.Provider != "hetzner" || a.HTTPChallenge != nil || a.TLSChallenge != nil {
@@ -150,7 +150,7 @@ func TestDNSChallengeEntry(t *testing.T) {
 // Traefik refuses to start on a dns resolver with no provider, so rendering must
 // fail before anything is written; and a plain resolver must not mention it.
 func TestDNSResolverNeedsProvider(t *testing.T) {
-	in := Input{Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
+	in := Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
 		Resolvers: []model.Resolver{resolverOf(1, model.ChallengeDNS, false)}}
 	if err := Build(in).Validate(); err == nil || !strings.Contains(err.Error(), "DNS provider") {
 		t.Errorf("Validate() = %v", err)
@@ -159,7 +159,7 @@ func TestDNSResolverNeedsProvider(t *testing.T) {
 	if err := Build(in).Validate(); err != nil {
 		t.Errorf("an http resolver without a DNS provider must be fine: %v", err)
 	}
-	b, _ := Build(Input{Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
+	b, _ := Build(Input{Entrypoints: defaultEPs(), Settings: model.DefaultSettings(), DynamicDir: testDir, ACMEStorage: testACME,
 		DNSProvider: "cloudflare", Resolvers: in.Resolvers}).StaticYAML()
 	if strings.Contains(string(b), "dnsChallenge") {
 		t.Errorf("the provider leaked into an http resolver:\n%s", b)

@@ -29,10 +29,15 @@ func TestEntrypointsCRUD(t *testing.T) {
 	ts := newServer(t)
 	c := signedIn(t, ts)
 
-	var empty []Entrypoint
+	// A new Panel has one entrypoint, in the table like any other.
+	var initial []Entrypoint
 	res := do(t, c, "GET", ts.URL+"/api/entrypoints", "")
-	if err := json.NewDecoder(res.Body).Decode(&empty); err != nil || empty == nil || len(empty) != 0 {
-		t.Fatalf("an empty list must be [] (not null), got %v (%v)", empty, err)
+	if err := json.NewDecoder(res.Body).Decode(&initial); err != nil || len(initial) != 1 {
+		t.Fatalf("a new Panel's entrypoints: %v (%v)", initial, err)
+	}
+	if d := initial[0]; d.Id != 1 || d.Name != "default" || d.BindIp != "" || d.HttpPort == nil || *d.HttpPort != 80 ||
+		d.HttpsPort != 443 || d.PublicHttpsPort != 0 {
+		t.Errorf("the default entrypoint: %+v", d)
 	}
 
 	res = do(t, c, "POST", ts.URL+"/api/entrypoints", goodEntrypoint)
@@ -63,7 +68,7 @@ func TestEntrypointsCRUD(t *testing.T) {
 
 	var list []Entrypoint
 	json.NewDecoder(do(t, c, "GET", ts.URL+"/api/entrypoints", "").Body).Decode(&list)
-	if len(list) != 1 || !reflect.DeepEqual(list[0], updated) {
+	if len(list) != 2 || !reflect.DeepEqual(list[0], initial[0]) || !reflect.DeepEqual(list[1], updated) {
 		t.Fatalf("list after update: %+v", list)
 	}
 
@@ -81,6 +86,17 @@ func TestEntrypointsCRUD(t *testing.T) {
 	}
 	if got := do(t, c, "PUT", url, goodEntrypoint).StatusCode; got != 404 {
 		t.Errorf("update after delete: %d, want 404", got)
+	}
+
+	// The default one goes like any other, and the list is then empty: [], not
+	// null, and nothing assumed in its place.
+	if got := do(t, c, "DELETE", ts.URL+"/api/entrypoints/1", "").StatusCode; got != 204 {
+		t.Fatalf("delete the default entrypoint: %d", got)
+	}
+	var empty []Entrypoint
+	res = do(t, c, "GET", ts.URL+"/api/entrypoints", "")
+	if err := json.NewDecoder(res.Body).Decode(&empty); err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("an empty list must be [] (not null), got %v (%v)", empty, err)
 	}
 }
 
@@ -118,7 +134,7 @@ func TestEntrypointValidationErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, m := range []struct{ method, url string }{
 				{"POST", ts.URL + "/api/entrypoints"},
-				{"PUT", ts.URL + "/api/entrypoints/1"}, // validation comes before the lookup
+				{"PUT", ts.URL + "/api/entrypoints/999"}, // validation comes before the lookup
 			} {
 				res := do(t, c, m.method, m.url, tc.body)
 				if res.StatusCode != 400 {
@@ -164,11 +180,11 @@ func TestEntrypointListenerClashes(t *testing.T) {
 	post := func(body string) *http.Response { return do(t, c, "POST", ts.URL+"/api/entrypoints", body) }
 
 	for name, tc := range map[string]struct{ body, field, names string }{
-		"default HTTPS port":                {`{"name":"n","httpsPort":443}`, "httpsPort", "default HTTPS"},
-		"default HTTP port":                 {`{"name":"n","httpPort":80,"httpsPort":8443}`, "httpPort", "default HTTP"},
+		"default HTTPS port":                {`{"name":"n","httpsPort":443}`, "httpsPort", `entrypoint "default"`},
+		"default HTTP port":                 {`{"name":"n","httpPort":80,"httpsPort":8443}`, "httpPort", `entrypoint "default"`},
 		"API port":                          {`{"name":"n","httpsPort":8899}`, "httpsPort", "the API"},
 		"API port on loopback":              {`{"name":"n","bindIp":"127.0.0.1","httpsPort":8899}`, "httpsPort", "the API"},
-		"address on the default HTTPS port": {`{"name":"n","bindIp":"192.168.1.5","httpsPort":443}`, "httpsPort", "default HTTPS"},
+		"address on the default HTTPS port": {`{"name":"n","bindIp":"192.168.1.5","httpsPort":443}`, "httpsPort", `entrypoint "default"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res := post(tc.body)
@@ -207,41 +223,47 @@ func TestEntrypointListenerClashes(t *testing.T) {
 	}
 
 	// An entrypoint does not clash with itself when it is saved again.
-	first := decodeEntrypoint(t, do(t, c, "GET", ts.URL+"/api/entrypoints/1", ""))
+	first := decodeEntrypoint(t, do(t, c, "GET", ts.URL+"/api/entrypoints/2", ""))
 	if res := do(t, c, "PUT", fmt.Sprintf("%s/api/entrypoints/%d", ts.URL, first.Id), `{"name":"first","httpsPort":8443}`); res.StatusCode != 200 {
 		t.Errorf("saving an entrypoint unchanged: %d, want 200", res.StatusCode)
 	}
 }
 
-const redirectBody = `{"domains":["old.example.com"],"redirectTarget":"https://new.example.com"}`
+const redirectBody = `{"entrypointIds":[1],"domains":["old.example.com"],"redirectTarget":"https://new.example.com"}`
 
-// Hosts are served on the default entrypoints unless they name extra ones.
+// A host is served on the entrypoints it names, at least one; none is assumed.
 func TestHostEntrypointChoice(t *testing.T) {
 	ts := newServer(t)
 	c := signedIn(t, ts)
 	ep := decodeEntrypoint(t, do(t, c, "POST", ts.URL+"/api/entrypoints", goodEntrypoint))
 
-	// Extra entrypoints only: no default.
-	body := fmt.Sprintf(`{"domains":["app.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"defaultEntrypoint":false,"entrypointIds":[%d]}`, ep.Id)
+	// Only the new entrypoint, not the default one.
+	body := fmt.Sprintf(`{"domains":["app.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"entrypointIds":[%d]}`, ep.Id)
 	res := do(t, c, "POST", ts.URL+"/api/hosts", body)
 	if res.StatusCode != 201 {
-		t.Fatalf("create on an extra entrypoint: %d", res.StatusCode)
+		t.Fatalf("create on one entrypoint: %d", res.StatusCode)
 	}
-	if h := decodeHost(t, res); h.DefaultEntrypoint || !reflect.DeepEqual(h.EntrypointIds, []int64{ep.Id}) {
-		t.Errorf("host on an extra entrypoint: defaultEntrypoint %v, entrypointIds %v", h.DefaultEntrypoint, h.EntrypointIds)
+	if h := decodeHost(t, res); !reflect.DeepEqual(h.EntrypointIds, []int64{ep.Id}) {
+		t.Errorf("host on one entrypoint: entrypointIds %v", h.EntrypointIds)
 	}
-
-	// Omitted: the default entrypoints, and an empty list (never null).
-	res = do(t, c, "POST", ts.URL+"/api/hosts", `{"domains":["plain.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080}`)
-	plain := decodeHost(t, res)
-	if !plain.DefaultEntrypoint || plain.EntrypointIds == nil || len(plain.EntrypointIds) != 0 {
-		t.Errorf("omitted fields: defaultEntrypoint %v, entrypointIds %v; want true and []", plain.DefaultEntrypoint, plain.EntrypointIds)
+	// Both, given in any order: sorted.
+	body = fmt.Sprintf(`{"domains":["both.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"entrypointIds":[%d,1]}`, ep.Id)
+	if h := decodeHost(t, do(t, c, "POST", ts.URL+"/api/hosts", body)); !reflect.DeepEqual(h.EntrypointIds, []int64{1, ep.Id}) {
+		t.Errorf("host on both: entrypointIds %v", h.EntrypointIds)
 	}
 
-	// No default with no extra entrypoint: a host is never on none, so the default comes back on.
-	res = do(t, c, "POST", ts.URL+"/api/hosts", `{"domains":["none.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"defaultEntrypoint":false}`)
-	if h := decodeHost(t, res); res.StatusCode != 201 || !h.DefaultEntrypoint {
-		t.Errorf("defaultEntrypoint false with no extras: status %d, defaultEntrypoint %v, want true", res.StatusCode, h.DefaultEntrypoint)
+	// Omitted or empty: refused, on the field.
+	for _, b := range []string{
+		`{"domains":["none.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080}`,
+		`{"domains":["none.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"entrypointIds":[]}`,
+	} {
+		res = do(t, c, "POST", ts.URL+"/api/hosts", b)
+		if res.StatusCode != 400 {
+			t.Fatalf("a host on no entrypoint: %d, want 400 (%s)", res.StatusCode, b)
+		}
+		if e := decodeError(t, res); e.Field == nil || *e.Field != "entrypointIds" {
+			t.Errorf("no entrypoint error: %+v, want field entrypointIds", e)
+		}
 	}
 
 	// Unknown entrypoint.
@@ -253,18 +275,17 @@ func TestHostEntrypointChoice(t *testing.T) {
 		t.Errorf("unknown entrypoint error: %+v, want field entrypointIds", e)
 	}
 
-	// The same choice on a Redirection Host.
-	rbody := fmt.Sprintf(`{"domains":["r.example.com"],"redirectTarget":"https://new.example.com","defaultEntrypoint":false,"entrypointIds":[%d]}`, ep.Id)
+	// The same on a Redirection Host.
+	rbody := fmt.Sprintf(`{"domains":["r.example.com"],"redirectTarget":"https://new.example.com","entrypointIds":[%d]}`, ep.Id)
 	res = do(t, c, "POST", ts.URL+"/api/redirection-hosts", rbody)
 	var r RedirectionHost
 	json.NewDecoder(res.Body).Decode(&r)
-	if res.StatusCode != 201 || r.DefaultEntrypoint || !reflect.DeepEqual(r.EntrypointIds, []int64{ep.Id}) {
-		t.Errorf("redirection host on an extra entrypoint: status %d, %+v", res.StatusCode, r)
+	if res.StatusCode != 201 || !reflect.DeepEqual(r.EntrypointIds, []int64{ep.Id}) {
+		t.Errorf("redirection host on one entrypoint: status %d, %+v", res.StatusCode, r)
 	}
-	res = do(t, c, "POST", ts.URL+"/api/redirection-hosts", redirectBody)
-	json.NewDecoder(res.Body).Decode(&r)
-	if res.StatusCode != 201 || !r.DefaultEntrypoint || r.EntrypointIds == nil || len(r.EntrypointIds) != 0 {
-		t.Errorf("redirection host with omitted fields: status %d, %+v", res.StatusCode, r)
+	res = do(t, c, "POST", ts.URL+"/api/redirection-hosts", `{"domains":["r1.example.com"],"redirectTarget":"https://new.example.com"}`)
+	if e := decodeError(t, res); res.StatusCode != 400 || e.Field == nil || *e.Field != "entrypointIds" {
+		t.Errorf("redirection host on no entrypoint: status %d, %+v", res.StatusCode, e)
 	}
 	res = do(t, c, "POST", ts.URL+"/api/redirection-hosts", `{"domains":["r2.example.com"],"redirectTarget":"https://new.example.com","entrypointIds":[999]}`)
 	if e := decodeError(t, res); res.StatusCode != 400 || e.Field == nil || *e.Field != "entrypointIds" {
@@ -282,7 +303,7 @@ func TestDeleteEntrypointInUse(t *testing.T) {
 	onEP := fmt.Sprintf(`"entrypointIds":[%d]`, ep.Id)
 	a := decodeHost(t, do(t, c, "POST", ts.URL+"/api/hosts",
 		`{"domains":["app.example.com","alias.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,`+onEP+`}`))
-	do(t, c, "POST", ts.URL+"/api/hosts", `{"domains":["plain.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080}`)
+	do(t, c, "POST", ts.URL+"/api/hosts", `{"domains":["plain.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"entrypointIds":[1]}`)
 	var redir RedirectionHost
 	json.NewDecoder(do(t, c, "POST", ts.URL+"/api/redirection-hosts", `{"domains":["r.example.com"],"redirectTarget":"https://new.example.com",`+onEP+`}`).Body).Decode(&redir)
 
@@ -304,9 +325,9 @@ func TestDeleteEntrypointInUse(t *testing.T) {
 		t.Errorf("entrypoint after refused delete: %d, want 200", got)
 	}
 
-	// Removing the host from the entrypoint frees it.
+	// Moving the host to another entrypoint frees it.
 	if res := do(t, c, "PUT", fmt.Sprintf("%s/api/hosts/%d", ts.URL, a.Id),
-		`{"domains":["app.example.com","alias.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"entrypointIds":[]}`); res.StatusCode != 200 {
+		`{"domains":["app.example.com","alias.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"entrypointIds":[1]}`); res.StatusCode != 200 {
 		t.Fatalf("moving the host off the entrypoint: %d", res.StatusCode)
 	}
 	if got := do(t, c, "DELETE", epURL, "").StatusCode; got != 409 {
@@ -332,7 +353,7 @@ func TestEntrypointReachesTraefikFiles(t *testing.T) {
 	r := decodeResolver(t, res)
 	res = do(t, c, "POST", ts.URL+"/api/hosts", fmt.Sprintf(
 		`{"domains":["app.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,`+
-			`"acmeResolverId":%d,"defaultEntrypoint":false,"entrypointIds":[%d]}`, r.Id, ep.Id))
+			`"acmeResolverId":%d,"entrypointIds":[%d]}`, r.Id, ep.Id))
 	if res.StatusCode != 201 {
 		t.Fatalf("create host: %d", res.StatusCode)
 	}
@@ -355,7 +376,37 @@ func TestEntrypointReachesTraefikFiles(t *testing.T) {
 	if !strings.Contains(string(dyn), httpsRouter) || strings.Contains(string(dyn), httpRouter) {
 		t.Errorf("panel.yml: want %s and no %s:\n%s", httpsRouter, httpRouter, dyn)
 	}
-	if strings.Contains(string(dyn), fmt.Sprintf("host-%d-https:", h.Id)) {
-		t.Errorf("a host off the default entrypoints still has its default router:\n%s", dyn)
+	if strings.Contains(string(dyn), fmt.Sprintf("host-%d-ep-1-https:", h.Id)) {
+		t.Errorf("a host off the default entrypoint still has a router on it:\n%s", dyn)
+	}
+}
+
+// The default entrypoint is guarded like any other: refused while a host uses
+// it, deleted once none does. An HTTP-challenge resolver also keeps the last
+// HTTP entrypoint.
+func TestDeleteDefaultEntrypoint(t *testing.T) {
+	ts := newServer(t)
+	c := signedIn(t, ts)
+	h := decodeHost(t, do(t, c, "POST", ts.URL+"/api/hosts",
+		`{"domains":["app.example.com"],"upstreamScheme":"http","upstreamHost":"192.168.1.20","upstreamPort":8080,"entrypointIds":[1]}`))
+
+	res := do(t, c, "DELETE", ts.URL+"/api/entrypoints/1", "")
+	var conflict EntrypointInUse
+	json.NewDecoder(res.Body).Decode(&conflict)
+	if res.StatusCode != 409 || !reflect.DeepEqual(conflict.Domains, []string{"app.example.com"}) {
+		t.Fatalf("delete the default entrypoint in use: %d %+v, want 409 naming app.example.com", res.StatusCode, conflict)
+	}
+	do(t, c, "DELETE", fmt.Sprintf("%s/api/hosts/%d", ts.URL, h.Id), "")
+
+	r := decodeResolver(t, do(t, c, "POST", ts.URL+"/api/acme-resolvers", goodResolver))
+	res = do(t, c, "DELETE", ts.URL+"/api/entrypoints/1", "")
+	json.NewDecoder(res.Body).Decode(&conflict)
+	if res.StatusCode != 409 || conflict.Domains == nil || len(conflict.Domains) != 0 || !strings.Contains(conflict.Error, "HTTP challenge") {
+		t.Fatalf("delete the only HTTP entrypoint an http resolver needs: %d %+v", res.StatusCode, conflict)
+	}
+	do(t, c, "DELETE", fmt.Sprintf("%s/api/acme-resolvers/%d", ts.URL, r.Id), "")
+
+	if got := do(t, c, "DELETE", ts.URL+"/api/entrypoints/1", "").StatusCode; got != 204 {
+		t.Errorf("delete the unused default entrypoint: %d, want 204", got)
 	}
 }

@@ -12,6 +12,7 @@ const valid = {
   ...newRedirectValues,
   domains: ['old.example'],
   redirectTarget: 'https://new.example',
+  entrypointIds: [1],
 }
 
 describe('redirectFormSchema', () => {
@@ -113,28 +114,25 @@ describe('describeRedirect', () => {
 })
 
 describe('Served on (entrypoints)', () => {
-  it('starts on the default entrypoint with no extras', () => {
-    expect(newRedirectValues).toMatchObject({ defaultEntrypoint: true, entrypointIds: [] })
+  it('assumes no entrypoint for a new host: the form picks one once they load', () => {
+    expect(newRedirectValues).toMatchObject({ entrypointIds: [] })
     expect(redirectFormSchema.safeParse(valid).success).toBe(true)
   })
 
-  it('needs at least one entrypoint when the default one is off', () => {
-    const none = redirectFormSchema.safeParse({ ...valid, defaultEntrypoint: false })
+  it('needs at least one entrypoint', () => {
+    const none = redirectFormSchema.safeParse({ ...valid, entrypointIds: [] })
     expect(none.success).toBe(false)
     expect(none.success ? [] : none.error.issues.map((i) => i.message)).toEqual([
       'Choose at least one entrypoint',
     ])
-    expect(
-      redirectFormSchema.safeParse({ ...valid, defaultEntrypoint: false, entrypointIds: [4] })
-        .success,
-    ).toBe(true)
+    expect(redirectFormSchema.safeParse({ ...valid, entrypointIds: [4] }).success).toBe(true)
   })
 
   it('sends and reads back the choice', () => {
-    expect(
-      redirectValuesToInput({ ...valid, defaultEntrypoint: false, entrypointIds: [4] }),
-    ).toMatchObject({ defaultEntrypoint: false, entrypointIds: [4] })
-    const h = redirectionHost({ id: 1, defaultEntrypoint: false, entrypointIds: [4] })
-    expect(redirectToFormValues(h)).toMatchObject({ defaultEntrypoint: false, entrypointIds: [4] })
+    expect(redirectValuesToInput({ ...valid, entrypointIds: [4] })).toMatchObject({
+      entrypointIds: [4],
+    })
+    const h = redirectionHost({ id: 1, entrypointIds: [4] })
+    expect(redirectToFormValues(h)).toMatchObject({ entrypointIds: [4] })
   })
 })

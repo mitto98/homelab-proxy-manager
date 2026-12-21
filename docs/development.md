@@ -557,8 +557,8 @@ section 7) with the pure functions in `internal/render`.
   with the hosts' domains (`409` in the API). The foreign key has no `ON DELETE`
   action, so the database refuses too if a caller forgets to ask:
   `TestForeignKeyRefusesDeletingUsedResolver` deletes straight in SQL.
-- A host with a certificate renders a `host-<id>-https` router, and with force
-  HTTPS a redirect on the `web` router (see architecture section 7.3). The
+- A host with a certificate renders a `host-<id>-ep-<n>-https` router per entrypoint, and with force
+  HTTPS a redirect on the `host-<id>-ep-<n>-http` router (see architecture section 7.3). The
   goldens are `internal/render/testdata/dynamic-tls-*.golden.yml`. The live test
   `internal/render/tls_live_test.go` loads the generated static and dynamic
   config into a real Traefik (so it needs the binary, like the other harness

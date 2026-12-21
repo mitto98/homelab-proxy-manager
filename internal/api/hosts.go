@@ -24,6 +24,8 @@ func toHost(h model.Host) Host {
 		ForceHttps:            h.ForceHTTPS,
 		HstsEnabled:           h.HSTSEnabled,
 		HstsIncludeSubdomains: h.HSTSIncludeSubdomains,
+		DefaultEntrypoint:     h.DefaultEntrypoint,
+		EntrypointIds:         h.EntrypointIDs,
 		CreatedAt:             h.CreatedAt,
 		UpdatedAt:             h.UpdatedAt,
 	}
@@ -48,6 +50,8 @@ func hostFromInput(id int64, in HostInput) (model.Host, error) {
 		ForceHTTPS:            in.ForceHttps != nil && *in.ForceHttps,
 		HSTSEnabled:           in.HstsEnabled != nil && *in.HstsEnabled,
 		HSTSIncludeSubdomains: in.HstsIncludeSubdomains != nil && *in.HstsIncludeSubdomains,
+		DefaultEntrypoint:     in.DefaultEntrypoint == nil || *in.DefaultEntrypoint,
+		EntrypointIDs:         entrypointIDs(in.EntrypointIds),
 	}
 	if in.Enabled != nil {
 		h.Enabled = *in.Enabled

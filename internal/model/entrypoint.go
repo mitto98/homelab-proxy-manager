@@ -1,0 +1,86 @@
+package model
+
+import (
+	"net/netip"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Entrypoint is an extra listening address, besides the default web/websecure
+// pair from [Settings]. A host chooses which entrypoints serve it. PublicHTTPSPort
+// is the port clients connect to when a router NATs it onto HTTPSPort; redirects
+// send them there.
+type Entrypoint struct {
+	ID              int64
+	Name            string
+	BindIP          string
+	HTTPPort        *int
+	HTTPSPort       int
+	PublicHTTPSPort int
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+// Normalize trims the name and the bind address.
+func (e *Entrypoint) Normalize() {
+	e.Name = strings.TrimSpace(e.Name)
+	e.BindIP = strings.TrimSpace(e.BindIP)
+}
+
+// Validate checks a normalized entrypoint. Name uniqueness is the store's job,
+// since it needs the other rows.
+func (e *Entrypoint) Validate() error {
+	if n := utf8.RuneCountInString(e.Name); n < 1 || n > 64 {
+		return invalid("name", "name must be between 1 and 64 characters")
+	}
+	// "" means every interface; anything else must be a plain address.
+	if e.BindIP != "" {
+		a, err := netip.ParseAddr(e.BindIP)
+		if err != nil || a.Zone() != "" {
+			return invalid("bindIp", "%q is not an IP address", e.BindIP)
+		}
+	}
+	if e.HTTPPort != nil {
+		if !validPort(*e.HTTPPort) {
+			return invalid("httpPort", "HTTP port must be between 1 and 65535")
+		}
+		if *e.HTTPPort == e.HTTPSPort {
+			return invalid("httpPort", "HTTP and HTTPS ports must differ")
+		}
+	}
+	if !validPort(e.HTTPSPort) {
+		return invalid("httpsPort", "HTTPS port must be between 1 and 65535")
+	}
+	// 0 means "same as the HTTPS port".
+	if e.PublicHTTPSPort != 0 && !validPort(e.PublicHTTPSPort) {
+		return invalid("publicHttpsPort", "public HTTPS port must be 0 or between 1 and 65535")
+	}
+	return nil
+}
+
+func validPort(p int) bool { return p >= 1 && p <= 65535 }
+
+// Bind is a port on one address, or on every interface when IP is the zero
+// netip.Addr. Two binds clash when they cannot both listen (see Clashes).
+type Bind struct {
+	IP   netip.Addr
+	Port int
+}
+
+// Clashes reports whether b and o cannot both listen: they have the same port,
+// and either one is on every interface or both are on the same address.
+func (b Bind) Clashes(o Bind) bool {
+	return b.Port == o.Port && (!b.IP.IsValid() || !o.IP.IsValid() || b.IP == o.IP)
+}
+
+// Binds returns the listeners of a validated entrypoint: its plain-HTTP one when
+// it has an HTTP port, then its HTTPS one.
+func (e Entrypoint) Binds() []Bind {
+	ip, _ := netip.ParseAddr(e.BindIP) // "" is the zero Addr: every interface
+	var out []Bind
+	if e.HTTPPort != nil {
+		out = append(out, Bind{IP: ip, Port: *e.HTTPPort})
+	}
+	return append(out, Bind{IP: ip, Port: e.HTTPSPort})
+}

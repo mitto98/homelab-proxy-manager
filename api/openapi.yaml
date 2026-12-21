@@ -604,6 +604,114 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResolverInUse" }
         "500": { $ref: "#/components/responses/Error" }
+  /entrypoints:
+    get:
+      operationId: listEntrypoints
+      summary: List all extra Entrypoints, oldest first
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The entrypoints
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Entrypoint" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createEntrypoint
+      summary: Create an extra Entrypoint
+      description: |
+        An entrypoint is static Traefik configuration, so creating one restarts
+        Traefik (see `X-Traefik-Restarted`).
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EntrypointInput" }
+      responses:
+        "201":
+          description: The created entrypoint
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entrypoint" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /entrypoints/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getEntrypoint
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The entrypoint
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entrypoint" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateEntrypoint
+      summary: Replace an entrypoint's fields
+      description: |
+        Changing an entrypoint restarts Traefik (see `X-Traefik-Restarted`).
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EntrypointInput" }
+      responses:
+        "200":
+          description: The updated entrypoint
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entrypoint" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteEntrypoint
+      summary: Delete an entrypoint that no host uses
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Hosts still use the entrypoint; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EntrypointInUse" }
+        "500": { $ref: "#/components/responses/Error" }
   /custom-certificates:
     get:
       operationId: listCustomCertificates
@@ -1164,6 +1272,72 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /settings/logs:
+    get:
+      operationId: getLogSettings
+      summary: The Traefik log level and whether Traefik writes an access log
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The log settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogSettings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateLogSettings
+      summary: Replace the Traefik log level and the access log switch
+      description: Static config, so a change restarts Traefik (`X-Traefik-Restarted`).
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogSettings" }
+      responses:
+        "200":
+          description: The stored log settings
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /logs/{source}:
+    parameters:
+      - name: source
+        in: path
+        required: true
+        schema: { type: string, enum: [traefik, access] }
+    get:
+      operationId: readLog
+      summary: The recent lines of a Traefik log, or the lines written since an offset
+      security: [{ session: [] }]
+      x-role: admin
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: The `next` of the previous answer; omit it for the last lines
+          schema: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: The lines and the offset to pass as `after` next time
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogLines" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /dns-providers:
     get:
       operationId: listDnsProviders
@@ -1323,9 +1497,22 @@ components:
           type: boolean
           default: false
           description: Add `includeSubDomains` to the HSTS header. Needs `hstsEnabled`.
+        entrypointIds:
+          type: array
+          default: []
+          items: { type: integer, format: int64 }
+          description: |
+            The extra entrypoints that also serve this host. Each must exist
+            (`400` with `field: entrypointIds` otherwise).
+        defaultEntrypoint:
+          type: boolean
+          default: true
+          description: |
+            Serve the host on the default web and websecure entrypoints. A host
+            with no `entrypointIds` is always served there, so this is forced on.
     Host:
       type: object
-      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, customCertificateId, accessListId, forceHttps, hstsEnabled, hstsIncludeSubdomains, createdAt, updatedAt]
+      required: [id, kind, enabled, domains, upstreamScheme, upstreamHost, upstreamPort, upstreamSkipTlsVerify, acmeResolverId, customCertificateId, accessListId, forceHttps, hstsEnabled, hstsIncludeSubdomains, defaultEntrypoint, entrypointIds, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         kind: { type: string, enum: [proxy] }
@@ -1343,6 +1530,8 @@ components:
         forceHttps: { type: boolean }
         hstsEnabled: { type: boolean }
         hstsIncludeSubdomains: { type: boolean }
+        defaultEntrypoint: { type: boolean }
+        entrypointIds: { type: array, items: { type: integer, format: int64 } }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     RedirectionHostInput:
@@ -1393,9 +1582,22 @@ components:
           type: boolean
           default: false
           description: Send HTTP requests to HTTPS first, then to the target. Needs a certificate.
+        entrypointIds:
+          type: array
+          default: []
+          items: { type: integer, format: int64 }
+          description: |
+            The extra entrypoints that also serve this host. Each must exist
+            (`400` with `field: entrypointIds` otherwise).
+        defaultEntrypoint:
+          type: boolean
+          default: true
+          description: |
+            Serve the host on the default web and websecure entrypoints. A host
+            with no `entrypointIds` is always served there, so this is forced on.
     RedirectionHost:
       type: object
-      required: [id, kind, enabled, domains, redirectTarget, redirectStatusCode, redirectPreservePath, acmeResolverId, customCertificateId, forceHttps, createdAt, updatedAt]
+      required: [id, kind, enabled, domains, redirectTarget, redirectStatusCode, redirectPreservePath, acmeResolverId, customCertificateId, forceHttps, defaultEntrypoint, entrypointIds, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         kind: { type: string, enum: [redirect] }
@@ -1409,6 +1611,8 @@ components:
         acmeResolverId: { type: integer, format: int64, nullable: true }
         customCertificateId: { type: integer, format: int64, nullable: true }
         forceHttps: { type: boolean }
+        defaultEntrypoint: { type: boolean }
+        entrypointIds: { type: array, items: { type: integer, format: int64 } }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     HostStatus:
@@ -1501,6 +1705,60 @@ components:
           type: array
           items: { type: string }
           description: The first domain of every host that uses the resolver
+    EntrypointInput:
+      description: |
+        The editable fields of an extra Entrypoint: a listener besides the default
+        web and websecure pair. `name` is unique (ignoring case). An empty `bindIp`
+        (the default) listens on every interface. A null `httpPort` (the default)
+        means HTTPS only. `publicHttpsPort` is the port clients connect to when a
+        router forwards to `httpsPort` (for example internet port 443 to host port
+        8443); 0 or null means the same as `httpsPort`. Listeners must not clash:
+        two may not share a port on the same address, and an address of every
+        interface clashes with every address. The default ports and the API port
+        count too (`400`, field `httpPort` or `httpsPort`).
+      type: object
+      required: [name, httpsPort]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        bindIp:
+          type: string
+          default: ""
+          description: An IPv4 or IPv6 address of this machine, or empty for every interface
+        httpPort:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          nullable: true
+          default: null
+        httpsPort: { type: integer, minimum: 1, maximum: 65535 }
+        publicHttpsPort:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          nullable: true
+          default: 0
+    Entrypoint:
+      type: object
+      required: [id, name, bindIp, httpPort, httpsPort, publicHttpsPort, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        bindIp: { type: string, description: "Empty for every interface" }
+        httpPort: { type: integer, nullable: true, description: "Null when the entrypoint has no plain-HTTP listener" }
+        httpsPort: { type: integer }
+        publicHttpsPort: { type: integer, description: "0 means the same as httpsPort" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    EntrypointInUse:
+      description: The error body of a refused entrypoint deletion
+      type: object
+      required: [error, domains]
+      properties:
+        error: { type: string }
+        domains:
+          type: array
+          items: { type: string }
+          description: The first domain of every host that uses the entrypoint
     DnsSettings:
       description: |
         The instance's DNS challenge provider. Variables list names only: a value
@@ -1764,6 +2022,18 @@ components:
       properties:
         defaultAcmeEmail: { type: string }
         defaultResolverId: { type: integer, format: int64, nullable: true }
+    LogSettings:
+      type: object
+      required: [traefikLogLevel, accessLog]
+      properties:
+        traefikLogLevel: { type: string, enum: [ERROR, WARN, INFO, DEBUG], description: Traefik's log level }
+        accessLog: { type: boolean, description: Whether Traefik writes an access log }
+    LogLines:
+      type: object
+      required: [lines, next]
+      properties:
+        lines: { type: array, items: { type: string } }
+        next: { type: integer, format: int64, description: Pass as after on the next request }
     Error:
       type: object
       required: [error]

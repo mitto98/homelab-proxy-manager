@@ -1,0 +1,45 @@
+http:
+    routers:
+        host-3-ep-4-http:
+            rule: Host(`nat.example.com`)
+            entryPoints:
+                - ep-4-web
+            service: noop@internal
+            middlewares:
+                - ep-4-redirect-https
+        host-3-ep-4-https:
+            rule: Host(`nat.example.com`)
+            entryPoints:
+                - ep-4-websecure
+            service: host-3
+            tls:
+                certResolver: resolver-1
+        host-3-ep-5-http:
+            rule: Host(`nat.example.com`)
+            entryPoints:
+                - ep-5-web
+            service: noop@internal
+            middlewares:
+                - ep-5-redirect-https
+        host-3-ep-5-https:
+            rule: Host(`nat.example.com`)
+            entryPoints:
+                - ep-5-websecure
+            service: host-3
+            tls:
+                certResolver: resolver-1
+    middlewares:
+        ep-4-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+        ep-5-redirect-https:
+            redirectScheme:
+                scheme: https
+                port: "9443"
+                permanent: true
+    services:
+        host-3:
+            loadBalancer:
+                servers:
+                    - url: http://192.168.1.10:8080

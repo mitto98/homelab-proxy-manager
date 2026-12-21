@@ -10,6 +10,8 @@ import { expiryOf } from '@/certificates/schema'
 import { useResolversQuery } from '@/acme/queries'
 import { useCertificatesQuery } from '@/certificates/queries'
 import { useAccessListsQuery } from '@/accesslists/queries'
+import { useEntrypointsQuery } from '@/entrypoints/queries'
+import ServedOnField from '@/components/entrypoints/ServedOnField.vue'
 import { isUnrestricted, NO_RESTRICTION } from '@/accesslists/schema'
 import { ApiError, type Host } from '@/api/client'
 import { notifyNetworkError } from '@/toasts'
@@ -121,6 +123,9 @@ const unlistedCertificateId = computed(() => {
 // Access Lists page.
 const accessListsQuery = useAccessListsQuery()
 const accessLists = computed(() => accessListsQuery.data.value ?? [])
+// The extra entrypoints for "Served on". Hidden while there are none.
+const entrypointsQuery = useEntrypointsQuery()
+const entrypoints = computed(() => entrypointsQuery.data.value ?? [])
 const noAccessLists = computed(
   () => accessListsQuery.isSuccess.value && accessLists.value.length === 0,
 )
@@ -324,6 +329,8 @@ defineExpose({ dirty })
             <FormLabel>Enabled</FormLabel>
           </FormItem>
         </FormField>
+
+        <ServedOnField :entrypoints="entrypoints" />
       </FormSection>
 
       <FormSection

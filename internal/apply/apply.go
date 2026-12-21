@@ -50,6 +50,10 @@ const (
 	// file inside the watched directory is a stray file to the status warning,
 	// and a subdirectory is not watched at all (docs/architecture.md 7.3).
 	CertsDir = "certs"
+	// LogsDir holds Traefik's log files, written by Traefik and read by the
+	// Panel's Logs page. Traefik rotates traefik.log itself; the Panel caps
+	// access.log.
+	LogsDir = "logs"
 	// ACMEFile is written by Traefik, never by the Panel; the static config only
 	// points at it.
 	ACMEFile = "acme.json"
@@ -84,6 +88,7 @@ type Applier struct {
 	acmeP    string // <data>/acme.json
 	dynDir   string // <data>/dynamic
 	certsDir string // <data>/certs
+	logsDir  string // <data>/logs
 	log      *slog.Logger
 
 	// validate checks the rendered model; tests replace it to force failures.
@@ -125,6 +130,7 @@ func New(st *store.Store, ctrl traefik.Controller, dataDir string, opts ...Optio
 		acmeP:    filepath.Join(abs, ACMEFile),
 		dynDir:   filepath.Join(abs, DynamicDir),
 		certsDir: filepath.Join(abs, CertsDir),
+		logsDir:  filepath.Join(abs, LogsDir),
 		log:      slog.Default(),
 		validate: render.Model.Validate,
 		now:      time.Now,
@@ -178,6 +184,9 @@ func (a *Applier) LastApply() time.Time {
 // status looks in it for files the Panel does not own.
 func (a *Applier) DynamicDir() string { return a.dynDir }
 
+// LogsDir is the directory Traefik writes its log files into.
+func (a *Applier) LogsDir() string { return a.logsDir }
+
 // ACMEPath is the absolute path of acme.json. Traefik writes it; the Panel only
 // ever reads it, to list issued certificates.
 func (a *Applier) ACMEPath() string { return a.acmeP }
@@ -205,6 +214,10 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 		if err != nil {
 			return fmt.Errorf("read resolvers: %w", err)
 		}
+		entrypoints, err := tx.ListEntrypoints(ctx)
+		if err != nil {
+			return fmt.Errorf("read entrypoints: %w", err)
+		}
 		accessLists, err := tx.ListAccessLists(ctx)
 		if err != nil {
 			return fmt.Errorf("read access lists: %w", err)
@@ -220,9 +233,10 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 			return fmt.Errorf("read DNS provider: %w", err)
 		}
 		m := render.Build(render.Input{
-			Settings: settings, Hosts: hosts, Resolvers: resolvers, DNSProvider: dnsProvider,
+			Settings: settings, Hosts: hosts, Resolvers: resolvers, Entrypoints: entrypoints, DNSProvider: dnsProvider,
 			DynamicDir: a.dynDir, ACMEStorage: a.acmeP,
 			Certificates: certs, AccessLists: accessLists, CertsDir: a.certsDir,
+			LogsDir: a.logsDir,
 		})
 		// 3. Validate; returning an error rolls the transaction back.
 		if err := a.validate(m); err != nil {
@@ -280,7 +294,7 @@ func (a *Applier) publish(dynamic, static, envFile []byte, certFiles []render.Ce
 			a.lastApply.Store(a.now().UnixNano())
 		}
 	}()
-	for _, d := range []string{filepath.Dir(a.staticP), a.dynDir} {
+	for _, d := range []string{filepath.Dir(a.staticP), a.dynDir, a.logsDir} {
 		if err := os.MkdirAll(d, dirMode); err != nil {
 			return res, fmt.Errorf("create %s: %w (the change is stored; files are rewritten by the next apply or start)", d, err)
 		}

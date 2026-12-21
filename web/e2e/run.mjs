@@ -45,7 +45,9 @@ let panel
 let fakeTraefik
 let code = 1
 try {
-  run('npm', ['run', 'build'], web)
+  // The build without vue-tsc: type-checking is its own step (npm run type-check).
+  run('node', ['scripts/clean-dist.mjs'], web)
+  run('npx', ['vite', 'build'], web)
   const bin = join(tmp, 'homelab-proxy-manager')
   run('go', ['build', '-o', bin, './cmd/homelab-proxy-manager'], root)
 

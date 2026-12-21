@@ -389,7 +389,7 @@ placeholder and do not commit anything else under `web/dist`.
 
 ### The end-to-end smoke test
 
-`npm run test:e2e` (`web/e2e/run.mjs`) builds the frontend, builds the Go binary
+`npm run test:e2e` (`web/e2e/run.mjs`) builds the frontend (without `vue-tsc`), builds the Go binary
 so it embeds the real `web/dist`, starts it with a fresh temporary
 `HPM_DATA_DIR` on a free port (no Traefik controller), runs
 the specs in `e2e/` and removes the temporary directory. The specs share one

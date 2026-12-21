@@ -324,9 +324,31 @@ type Global struct {
 	SendAnonymousUsage bool `yaml:"sendAnonymousUsage"`
 }
 
-// EntryPoint is a listening address.
+// EntryPoint is a listening address. Build one with newEntryPoint.
 type EntryPoint struct {
-	Address string `yaml:"address"`
+	Address string         `yaml:"address"`
+	HTTP    EntryPointHTTP `yaml:"http"`
+}
+
+// EntryPointHTTP is an entrypoint's HTTP options.
+type EntryPointHTTP struct {
+	EncodedCharacters EncodedCharacters `yaml:"encodedCharacters"`
+}
+
+// EncodedCharacters says which percent-encoded characters Traefik accepts in a
+// request path. Since Traefik 3.6.7 all of them default to allowed, and Traefik
+// logs a startup warning unless some entrypoint denies at least one
+// (cmd/traefik/traefik.go in 3.7.19). Only %00 is denied: a NUL byte has no
+// place in a URL path, while encoded slashes, percents, semicolons, '?' and '#'
+// are used by real backends (Nextcloud, GitLab, WebDAV file names) and stay
+// allowed.
+type EncodedCharacters struct {
+	AllowEncodedNullCharacter bool `yaml:"allowEncodedNullCharacter"`
+}
+
+// newEntryPoint is a listener at address. Its zero EncodedCharacters denies %00.
+func newEntryPoint(address string) EntryPoint {
+	return EntryPoint{Address: address}
 }
 
 // Providers holds the file provider.
@@ -506,18 +528,18 @@ func Build(in Input) Model {
 	tlsSection, certFiles, missing := customCertificates(in, usedCerts)
 
 	entryPoints := map[string]EntryPoint{
-		EntryPointWeb:       {Address: ":" + strconv.Itoa(in.Settings.HTTPPort)},
-		EntryPointWebsecure: {Address: ":" + strconv.Itoa(in.Settings.HTTPSPort)},
+		EntryPointWeb:       newEntryPoint(":" + strconv.Itoa(in.Settings.HTTPPort)),
+		EntryPointWebsecure: newEntryPoint(":" + strconv.Itoa(in.Settings.HTTPSPort)),
 		// Loopback only. Without an explicit 127.0.0.1 here Traefik would
 		// serve its unauthenticated API on every interface.
-		EntryPointAPI: {Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))},
+		EntryPointAPI: newEntryPoint(net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))),
 	}
 	for _, e := range in.Entrypoints {
 		// No HTTP port, no plain-HTTP listener: the entrypoint is HTTPS only.
 		if e.HTTPPort != nil {
-			entryPoints[entryPointName(e.ID, "web")] = EntryPoint{Address: listenAddress(e.BindIP, *e.HTTPPort)}
+			entryPoints[entryPointName(e.ID, "web")] = newEntryPoint(listenAddress(e.BindIP, *e.HTTPPort))
 		}
-		entryPoints[entryPointName(e.ID, "websecure")] = EntryPoint{Address: listenAddress(e.BindIP, e.HTTPSPort)}
+		entryPoints[entryPointName(e.ID, "websecure")] = newEntryPoint(listenAddress(e.BindIP, e.HTTPSPort))
 	}
 
 	return Model{

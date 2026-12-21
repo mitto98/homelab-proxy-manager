@@ -4,10 +4,19 @@ global:
 entryPoints:
     traefik:
         address: 127.0.0.1:9100
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
     web:
         address: :8080
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
     websecure:
         address: :8443
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
 providers:
     file:
         directory: /data/dynamic

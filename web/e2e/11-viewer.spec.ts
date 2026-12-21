@@ -55,6 +55,7 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
   ids.user = await seed('/api/users', { ...viewer, role: 'viewer' })
   ids.redirect = await seed('/api/redirection-hosts', {
     domains: ['viewer-old.example.com'],
+    entrypointIds: [1],
     redirectTarget: 'https://viewer-new.example.com',
   })
   ids.resolver = await seed('/api/acme-resolvers', {
@@ -70,6 +71,7 @@ test('a viewer reads every page and cannot write; an admin can', async ({ page }
   })
   ids.host = await seed('/api/hosts', {
     domains: ['viewer.example.com'],
+    entrypointIds: [1],
     upstreamScheme: 'http',
     upstreamHost: 'viewer-app',
     upstreamPort: 8080,

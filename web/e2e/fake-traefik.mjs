@@ -3,10 +3,10 @@
 // reads, on 127.0.0.1:$FAKE_TRAEFIK_PORT (run.mjs picks a free port and seeds the
 // Panel's api_port setting with it; specs get the URL from HPM_E2E_TRAEFIK).
 //
-// Routers are the ones named in <dynamic dir>/panel.yml (`host-<id>-http:` keys),
+// Routers are the ones named in <dynamic dir>/panel.yml (`host-<id>-ep-<n>-http:` keys),
 // all enabled, so a host the Panel just saved appears like it would in Traefik.
 // A spec changes that through the control routes:
-//   PUT    /__e2e/failed  {"host-3-http": ["error one", "error two"]}  those routers are "disabled"
+//   PUT    /__e2e/failed  {"host-3-ep-1-http": ["error one", "error two"]}  those routers are "disabled"
 //   PUT    /__e2e/down    the API stops answering (connection dropped)
 //   DELETE /__e2e         back to normal
 // Real Traefik behaviour is covered by the Go tests against a real binary.
@@ -26,7 +26,7 @@ function routers() {
   } catch {
     // no file yet: no routers
   }
-  return [...yml.matchAll(/^\s+(host-\d+-https?):\s*$/gm)].map(([, name]) => {
+  return [...yml.matchAll(/^\s+(host-\d+-ep-\d+-https?):\s*$/gm)].map(([, name]) => {
     const errors = failed[name]
     return {
       name: `${name}@file`,

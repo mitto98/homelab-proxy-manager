@@ -268,7 +268,7 @@ Traefik. The upstream probe skips Redirection Hosts (there is nothing to dial).
 - **e2e** runs without Traefik, so `e2e/run.mjs` starts `e2e/fake-traefik.mjs`, a stand-in for
   Traefik's API on a free port picked per run (so parallel runs on one machine do not collide);
   the runner seeds the Panel's `api_port` setting with it through `node:sqlite` before the specs
-  start, and specs read the URL from `HPM_E2E_TRAEFIK`, never a number. Its routers are the `host-<id>-http` keys of `dynamic/panel.yml`; a
+  start, and specs read the URL from `HPM_E2E_TRAEFIK`, never a number. Its routers are the `host-<id>-ep-<n>-http` and `-https` keys of `dynamic/panel.yml`; a
   spec makes a router fail or the API go away through `/__e2e/*` (see the file). The upstream probe
   is the Panel's real one. `06-status.spec.ts` covers a refused upstream (warning), a router Traefik
   disables (failed, real strings) and the banner. Real Traefik behaviour is tested in Go.
@@ -367,7 +367,7 @@ add their own sections below it.
 serves the Panel against a fake Traefik API (`api.WithTraefikClient` replaces how the client is
 built), and `internal/api/status_traefik_test.go` uses a real Traefik through `internal/traefiktest`.
 To make Traefik reject a host's router, store the host without the pipeline and write a router named
-`host-<id>-http` with a missing middleware into a second dynamic file.
+`host-<id>-ep-<n>-http` with a missing middleware into a second dynamic file.
 
 ### The upstream probe
 
@@ -389,7 +389,7 @@ placeholder and do not commit anything else under `web/dist`.
 
 ### The end-to-end smoke test
 
-`npm run test:e2e` (`web/e2e/run.mjs`) builds the frontend, builds the Go binary
+`npm run test:e2e` (`web/e2e/run.mjs`) builds the frontend (without `vue-tsc`), builds the Go binary
 so it embeds the real `web/dist`, starts it with a fresh temporary
 `HPM_DATA_DIR` on a free port (no Traefik controller), runs
 the specs in `e2e/` and removes the temporary directory. The specs share one

@@ -323,9 +323,41 @@ type Global struct {
 	SendAnonymousUsage bool `yaml:"sendAnonymousUsage"`
 }
 
-// EntryPoint is a listening address.
+// EntryPoint is a listening address. Build one with newEntryPoint.
 type EntryPoint struct {
-	Address string `yaml:"address"`
+	Address string         `yaml:"address"`
+	HTTP    EntryPointHTTP `yaml:"http"`
+}
+
+// EntryPointHTTP is an entrypoint's HTTP options.
+type EntryPointHTTP struct {
+	EncodedCharacters EncodedCharacters `yaml:"encodedCharacters"`
+	// AliasHeadersStrategy is AliasHeadersDelete on every entrypoint.
+	AliasHeadersStrategy string `yaml:"aliasHeadersStrategy"`
+}
+
+// AliasHeadersDelete makes Traefik drop every request header whose name holds
+// a character other than a letter, digit or dash (X_Auth_User, X.Auth.User).
+// PHP, CGI, WSGI and NGINX backends read such a name as the dashed header it
+// aliases, so a client could spoof a header Traefik sets. No registered header
+// uses those characters. Traefik 3.7.19 defaults to "keep" and logs a warning
+// for each entrypoint left unset (docs/content/security/header-aliases.md).
+const AliasHeadersDelete = "delete"
+
+// EncodedCharacters says which percent-encoded characters Traefik accepts in a
+// request path. Since Traefik 3.6.7 all of them default to allowed, and Traefik
+// logs a startup warning unless some entrypoint denies at least one
+// (cmd/traefik/traefik.go in 3.7.19). Only %00 is denied: a NUL byte has no
+// place in a URL path, while encoded slashes, percents, semicolons, '?' and '#'
+// are used by real backends (Nextcloud, GitLab, WebDAV file names) and stay
+// allowed.
+type EncodedCharacters struct {
+	AllowEncodedNullCharacter bool `yaml:"allowEncodedNullCharacter"`
+}
+
+// newEntryPoint is a listener at address. Its zero EncodedCharacters denies %00.
+func newEntryPoint(address string) EntryPoint {
+	return EntryPoint{Address: address, HTTP: EntryPointHTTP{AliasHeadersStrategy: AliasHeadersDelete}}
 }
 
 // Providers holds the file provider.
@@ -515,14 +547,14 @@ func Build(in Input) Model {
 	entryPoints := map[string]EntryPoint{
 		// Loopback only. Without an explicit 127.0.0.1 here Traefik would
 		// serve its unauthenticated API on every interface.
-		EntryPointAPI: {Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))},
+		EntryPointAPI: newEntryPoint(net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Settings.APIPort))),
 	}
 	for _, e := range in.Entrypoints {
 		// No HTTP port, no plain-HTTP listener: the entrypoint is HTTPS only.
 		if e.HTTPPort != nil {
-			entryPoints[entryPointName(e.ID, "web")] = EntryPoint{Address: listenAddress(e.BindIP, *e.HTTPPort)}
+			entryPoints[entryPointName(e.ID, "web")] = newEntryPoint(listenAddress(e.BindIP, *e.HTTPPort))
 		}
-		entryPoints[entryPointName(e.ID, "websecure")] = EntryPoint{Address: listenAddress(e.BindIP, e.HTTPSPort)}
+		entryPoints[entryPointName(e.ID, "websecure")] = newEntryPoint(listenAddress(e.BindIP, e.HTTPSPort))
 	}
 
 	return Model{

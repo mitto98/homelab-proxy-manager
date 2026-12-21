@@ -4,6 +4,10 @@ global:
 entryPoints:
     traefik:
         address: 127.0.0.1:8899
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
 providers:
     file:
         directory: /data/dynamic

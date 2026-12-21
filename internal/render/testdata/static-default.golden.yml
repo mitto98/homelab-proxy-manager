@@ -4,10 +4,22 @@ global:
 entryPoints:
     ep-1-web:
         address: :80
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     ep-1-websecure:
         address: :443
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
     traefik:
         address: 127.0.0.1:8899
+        http:
+            encodedCharacters:
+                allowEncodedNullCharacter: false
+            aliasHeadersStrategy: delete
 providers:
     file:
         directory: /data/dynamic

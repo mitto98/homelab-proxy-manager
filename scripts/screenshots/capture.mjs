@@ -168,6 +168,16 @@ try {
     certificatePem: certPem,
     privateKey: keyPem,
   })
+  const ca = await post('/certificate-authorities/generate', {
+    name: 'Home lab CA',
+    commonName: 'Home Lab Root CA',
+    validityYears: 10,
+  })
+  await post(`/certificate-authorities/${ca}/issue`, {
+    name: 'nas.home.lan',
+    domains: ['nas.home.lan', '*.apps.home.lan'],
+    validityDays: 365,
+  })
   const family = await post('/access-lists', {
     name: 'family',
     users: [
@@ -251,6 +261,9 @@ try {
   await page.getByRole('tab', { name: 'Custom' }).click()
   await page.getByRole('row').filter({ hasText: 'wildcard' }).waitFor()
   await shot('certificates-custom')
+  await page.getByRole('tab', { name: 'Authorities' }).click()
+  await page.getByRole('row').filter({ hasText: 'Home lab CA' }).waitFor()
+  await shot('authorities')
 
   await page.goto(`${url}/access-lists`)
   await page.getByRole('row').filter({ hasText: 'family' }).waitFor()

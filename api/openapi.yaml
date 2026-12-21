@@ -839,6 +839,224 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CertificateConflict" }
         "500": { $ref: "#/components/responses/Error" }
+  /certificate-authorities:
+    get:
+      operationId: listCertificateAuthorities
+      summary: List all certificate authorities, oldest first
+      description: Never includes private keys.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The authorities
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CertificateAuthority" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: uploadCertificateAuthority
+      summary: Upload an existing CA certificate and its private key
+      description: |
+        The certificate must be a single CA certificate (basic constraints
+        `CA:TRUE`, and key usage allowing `keyCertSign` when present), not
+        expired, and the key must be unencrypted and match it (`400` with
+        `field: certificatePem` or `privateKey`). The key is stored encrypted
+        and never returned.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CertificateAuthorityUpload" }
+      responses:
+        "201":
+          description: The stored authority
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateAuthority" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Another authority has the name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorityConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+  /certificate-authorities/generate:
+    post:
+      operationId: generateCertificateAuthority
+      summary: Create a new self-signed root CA
+      description: |
+        The Panel generates an ECDSA P-256 key and a self-signed root
+        certificate. The key is stored encrypted and never returned; download
+        the public certificate and install it on the devices that should trust
+        the certificates issued from it.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CertificateAuthorityGenerate" }
+      responses:
+        "201":
+          description: The new authority
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateAuthority" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Another authority has the name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorityConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+  /certificate-authorities/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: getCertificateAuthority
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The authority
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateAuthority" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteCertificateAuthority
+      summary: Delete an authority that signed no existing certificate
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Certificates signed by the authority still exist; nothing was deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorityConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+  /certificate-authorities/{id}/certificate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: downloadCertificateAuthorityCertificate
+      summary: Download the CA certificate (public PEM)
+      description: Only the certificate, never the key. Install it on clients that should trust the certificates this authority issues.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The PEM certificate
+          content:
+            application/x-pem-file:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /certificate-authorities/{id}/issue:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      operationId: issueCertificate
+      summary: Issue a certificate signed by the authority
+      description: |
+        The Panel generates a new ECDSA P-256 key and a server certificate for
+        `domains` (wildcards allowed), valid for `validityDays` but never past
+        the authority's own expiry (`400` with `field: validityDays`). The result
+        is stored as a custom certificate, linked to the authority, that hosts
+        pick with `customCertificateId`.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IssueCertificateRequest" }
+      responses:
+        "201":
+          description: The stored certificate
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Another certificate has the name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateConflict" }
+        "500": { $ref: "#/components/responses/Error" }
+  /custom-certificates/{id}/reissue:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      operationId: reissueCertificate
+      summary: Sign a new certificate with the same names and CA, under the same id
+      description: |
+        Only for a certificate an authority signed (`authorityId` is set; `400`
+        with `field: authorityId` otherwise). It gets a new key, a new serial
+        and a new expiry; hosts keep their reference.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReissueCertificateRequest" }
+      responses:
+        "200":
+          description: The reissued certificate
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomCertificate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /certificates/issued:
     get:
       operationId: listIssuedCertificates
@@ -1640,6 +1858,64 @@ components:
           type: array
           items: { type: string }
           description: The first domain of every host that uses the list
+    CertificateAuthority:
+      type: object
+      required: [id, name, subject, certificatePem, notAfter, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        subject: { type: string, description: The common name of the CA certificate }
+        certificatePem: { type: string, description: The CA certificate, PEM (public) }
+        notAfter: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CertificateAuthorityUpload:
+      type: object
+      required: [name, certificatePem, privateKey]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64, description: Unique, ignoring case }
+        certificatePem: { type: string, description: The CA certificate, PEM }
+        privateKey:
+          type: string
+          writeOnly: true
+          description: The unencrypted CA private key, PEM. Never returned.
+    CertificateAuthorityGenerate:
+      type: object
+      required: [name, commonName, validityYears]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64, description: Unique, ignoring case }
+        commonName: { type: string, minLength: 1, maxLength: 64, description: The subject common name of the new root }
+        validityYears: { type: integer, minimum: 1, maximum: 30 }
+    IssueCertificateRequest:
+      type: object
+      required: [name, domains, validityDays]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64, description: The name of the custom certificate; unique, ignoring case }
+        domains:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string }
+          description: DNS names for the certificate, wildcards such as `*.home.lan` allowed
+        validityDays: { type: integer, minimum: 1, maximum: 825 }
+    ReissueCertificateRequest:
+      type: object
+      required: [validityDays]
+      properties:
+        validityDays: { type: integer, minimum: 1, maximum: 825 }
+    AuthorityConflict:
+      description: |
+        A `409` about an authority: the name is taken (`field: name`), or a
+        deletion is refused because certificates it signed exist (`certificates`:
+        their names).
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        field: { type: string }
+        certificates:
+          type: array
+          items: { type: string }
     CustomCertificateCreate:
       description: |
         A certificate chain and its private key, both PEM. The names and expiry
@@ -1677,6 +1953,11 @@ components:
           description: The DNS names (SANs) of the certificate, wildcards included
         certificatePem: { type: string }
         notAfter: { type: string, format: date-time, description: When the certificate expires }
+        authorityId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The certificate authority that signed it, or null for an uploaded certificate
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     IssuedCertificates:

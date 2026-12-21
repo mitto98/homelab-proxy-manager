@@ -49,12 +49,22 @@ func (e *CertificateUncoversError) Error() string {
 
 func (e *CertificateUncoversError) Is(target error) bool { return target == ErrConflict }
 
-const certificateColumns = `id, name, domains, certificate_pem, not_after, created_at, updated_at`
+const certificateColumns = `id, name, domains, certificate_pem, not_after, authority_id, created_at, updated_at`
 
 // CreateCertificate stores a parsed certificate, encrypting its key, and
 // returns it as stored. It returns a *CertificateNameTakenError if the name is
 // taken (ignoring case).
 func (t *Tx) CreateCertificate(ctx context.Context, name string, p model.ParsedCertificate) (model.CustomCertificate, error) {
+	return t.createCertificate(ctx, name, nil, p)
+}
+
+// CreateIssuedCertificate is CreateCertificate for a certificate the CA with
+// authorityID signed.
+func (t *Tx) CreateIssuedCertificate(ctx context.Context, name string, authorityID int64, p model.ParsedCertificate) (model.CustomCertificate, error) {
+	return t.createCertificate(ctx, name, &authorityID, p)
+}
+
+func (t *Tx) createCertificate(ctx context.Context, name string, authorityID *int64, p model.ParsedCertificate) (model.CustomCertificate, error) {
 	enc, err := t.encryptKey(p.KeyPEM)
 	if err != nil {
 		return model.CustomCertificate{}, err
@@ -64,9 +74,9 @@ func (t *Tx) CreateCertificate(ctx context.Context, name string, p model.ParsedC
 		return model.CustomCertificate{}, err
 	}
 	res, err := t.q.ExecContext(ctx,
-		`INSERT INTO custom_certificates (name, domains, certificate_pem, encrypted_private_key, not_after)
-		 VALUES (?, ?, ?, ?, ?)`,
-		name, string(domains), p.CertificatePEM, enc, p.NotAfter.UTC().Format(timeLayout))
+		`INSERT INTO custom_certificates (name, domains, certificate_pem, encrypted_private_key, not_after, authority_id)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		name, string(domains), p.CertificatePEM, enc, p.NotAfter.UTC().Format(timeLayout), authorityID)
 	if err != nil {
 		return model.CustomCertificate{}, certNameTaken(err, name)
 	}
@@ -83,6 +93,20 @@ func (t *Tx) CreateCertificate(ctx context.Context, name string, p model.ParsedC
 // *CertificateUncoversError, changing nothing, if a host that uses it has a
 // domain the new names do not cover.
 func (t *Tx) UpdateCertificate(ctx context.Context, id int64, name string, p model.ParsedCertificate) (model.CustomCertificate, error) {
+	return t.updateCertificate(ctx, id, name, nil, p)
+}
+
+// ReissueCertificate replaces a certificate with one the CA authorityID
+// signed, under the same id and name.
+func (t *Tx) ReissueCertificate(ctx context.Context, id, authorityID int64, p model.ParsedCertificate) (model.CustomCertificate, error) {
+	old, err := t.GetCertificate(ctx, id)
+	if err != nil {
+		return model.CustomCertificate{}, err
+	}
+	return t.updateCertificate(ctx, id, old.Name, &authorityID, p)
+}
+
+func (t *Tx) updateCertificate(ctx context.Context, id int64, name string, authorityID *int64, p model.ParsedCertificate) (model.CustomCertificate, error) {
 	if _, err := t.GetCertificate(ctx, id); err != nil {
 		return model.CustomCertificate{}, err
 	}
@@ -103,9 +127,9 @@ func (t *Tx) UpdateCertificate(ctx context.Context, id int64, name string, p mod
 	}
 	_, err = t.q.ExecContext(ctx,
 		`UPDATE custom_certificates SET name = ?, domains = ?, certificate_pem = ?, encrypted_private_key = ?,
-		        not_after = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		        not_after = ?, authority_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ?`,
-		name, string(domains), p.CertificatePEM, enc, p.NotAfter.UTC().Format(timeLayout), id)
+		name, string(domains), p.CertificatePEM, enc, p.NotAfter.UTC().Format(timeLayout), authorityID, id)
 	if err != nil {
 		return model.CustomCertificate{}, certNameTaken(err, name)
 	}
@@ -229,8 +253,12 @@ func (t *Tx) listCertificates(ctx context.Context, where string, args ...any) ([
 	for rows.Next() {
 		var c model.CustomCertificate
 		var domains, notAfter, created, updated string
-		if err := rows.Scan(&c.ID, &c.Name, &domains, &c.CertificatePEM, &notAfter, &created, &updated); err != nil {
+		var authority sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.Name, &domains, &c.CertificatePEM, &notAfter, &authority, &created, &updated); err != nil {
 			return nil, err
+		}
+		if authority.Valid {
+			c.AuthorityID = &authority.Int64
 		}
 		if err := json.Unmarshal([]byte(domains), &c.Domains); err != nil {
 			return nil, fmt.Errorf("certificate %d: bad domains: %w", c.ID, err)
@@ -278,4 +306,9 @@ func (s *Store) GetCertificate(ctx context.Context, id int64) (model.CustomCerti
 
 func (s *Store) ListCertificates(ctx context.Context) ([]model.CustomCertificate, error) {
 	return (&Tx{q: s.db, cipher: s.cipher}).ListCertificates(ctx)
+}
+
+func (s *Store) CreateIssuedCertificate(ctx context.Context, name string, authorityID int64, p model.ParsedCertificate) (out model.CustomCertificate, err error) {
+	err = s.WithTx(ctx, func(t *Tx) (e error) { out, e = t.CreateIssuedCertificate(ctx, name, authorityID, p); return })
+	return
 }

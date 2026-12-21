@@ -10,6 +10,7 @@ export const systemStatusKey = ['system-status'] as const
 export const resolversKey = ['acme-resolvers'] as const
 export const entrypointsKey = ['entrypoints'] as const
 export const certificatesKey = ['custom-certificates'] as const
+export const authoritiesKey = ['certificate-authorities'] as const
 export const issuedCertificatesKey = ['issued-certificates'] as const
 export const accessListsKey = ['access-lists'] as const
 export const settingsKey = ['settings'] as const

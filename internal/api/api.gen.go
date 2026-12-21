@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -388,6 +389,51 @@ type AcmeResolverInput struct {
 // AcmeResolverInputChallenge defines model for AcmeResolverInput.Challenge.
 type AcmeResolverInputChallenge string
 
+// AuthorityConflict A `409` about an authority: the name is taken (`field: name`), or a
+// deletion is refused because certificates it signed exist (`certificates`:
+// their names).
+type AuthorityConflict struct {
+	Certificates *[]string `json:"certificates,omitempty"`
+	Error        string    `json:"error"`
+	Field        *string   `json:"field,omitempty"`
+}
+
+// CertificateAuthority defines model for CertificateAuthority.
+type CertificateAuthority struct {
+	// CertificatePem The CA certificate
+	CertificatePem string    `json:"certificatePem"`
+	CreatedAt      time.Time `json:"createdAt"`
+	Id             int64     `json:"id"`
+	Name           string    `json:"name"`
+	NotAfter       time.Time `json:"notAfter"`
+
+	// Subject The common name of the CA certificate
+	Subject   string    `json:"subject"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// CertificateAuthorityGenerate defines model for CertificateAuthorityGenerate.
+type CertificateAuthorityGenerate struct {
+	// CommonName The subject common name of the new root
+	CommonName string `json:"commonName"`
+
+	// Name Unique
+	Name          string `json:"name"`
+	ValidityYears int    `json:"validityYears"`
+}
+
+// CertificateAuthorityUpload defines model for CertificateAuthorityUpload.
+type CertificateAuthorityUpload struct {
+	// CertificatePem The CA certificate
+	CertificatePem string `json:"certificatePem"`
+
+	// Name Unique
+	Name string `json:"name"`
+
+	// PrivateKey The unencrypted CA private key, PEM. Never returned.
+	PrivateKey *string `json:"privateKey,omitempty"`
+}
+
 // CertificateConflict A `409` about a custom certificate: the name is taken (`field: name`), a
 // deletion is refused because hosts use it (`domains`: the first domain of
 // each host), or a replacement leaves domains of hosts that use it
@@ -406,6 +452,8 @@ type Credentials struct {
 
 // CustomCertificate defines model for CustomCertificate.
 type CustomCertificate struct {
+	// AuthorityId The certificate authority that signed it, or null for an uploaded certificate
+	AuthorityId    *int64    `json:"authorityId"`
 	CertificatePem string    `json:"certificatePem"`
 	CreatedAt      time.Time `json:"createdAt"`
 
@@ -632,6 +680,16 @@ type HostStatus struct {
 // user. `unknown`: Traefik's API is unreachable.
 type HostStatusState string
 
+// IssueCertificateRequest defines model for IssueCertificateRequest.
+type IssueCertificateRequest struct {
+	// Domains DNS names for the certificate, wildcards such as `*.home.lan` allowed
+	Domains []string `json:"domains"`
+
+	// Name The name of the custom certificate; unique
+	Name         string `json:"name"`
+	ValidityDays int    `json:"validityDays"`
+}
+
 // IssuedCertificate defines model for IssuedCertificate.
 type IssuedCertificate struct {
 	Main string `json:"main"`
@@ -763,6 +821,11 @@ type RedirectionHostInput struct {
 // RedirectionHostInputRedirectStatusCode `301` is permanent, `302` temporary. Requests other than GET are answered 308 and 307, which keep the method.
 type RedirectionHostInputRedirectStatusCode int
 
+// ReissueCertificateRequest defines model for ReissueCertificateRequest.
+type ReissueCertificateRequest struct {
+	ValidityDays int `json:"validityDays"`
+}
+
 // ResolverInUse The error body of a refused resolver deletion
 type ResolverInUse struct {
 	// Domains The first domain of every host that uses the resolver
@@ -869,11 +932,23 @@ type LoginJSONRequestBody = Credentials
 // ChangeOwnPasswordJSONRequestBody defines body for ChangeOwnPassword for application/json ContentType.
 type ChangeOwnPasswordJSONRequestBody = PasswordChange
 
+// UploadCertificateAuthorityJSONRequestBody defines body for UploadCertificateAuthority for application/json ContentType.
+type UploadCertificateAuthorityJSONRequestBody = CertificateAuthorityUpload
+
+// GenerateCertificateAuthorityJSONRequestBody defines body for GenerateCertificateAuthority for application/json ContentType.
+type GenerateCertificateAuthorityJSONRequestBody = CertificateAuthorityGenerate
+
+// IssueCertificateJSONRequestBody defines body for IssueCertificate for application/json ContentType.
+type IssueCertificateJSONRequestBody = IssueCertificateRequest
+
 // CreateCustomCertificateJSONRequestBody defines body for CreateCustomCertificate for application/json ContentType.
 type CreateCustomCertificateJSONRequestBody = CustomCertificateCreate
 
 // UpdateCustomCertificateJSONRequestBody defines body for UpdateCustomCertificate for application/json ContentType.
 type UpdateCustomCertificateJSONRequestBody = CustomCertificateUpdate
+
+// ReissueCertificateJSONRequestBody defines body for ReissueCertificate for application/json ContentType.
+type ReissueCertificateJSONRequestBody = ReissueCertificateRequest
 
 // CreateEntrypointJSONRequestBody defines body for CreateEntrypoint for application/json ContentType.
 type CreateEntrypointJSONRequestBody = EntrypointInput
@@ -955,6 +1030,27 @@ type ServerInterface interface {
 	// ChangeOwnPassword Change the signed-in user's own password
 	// (POST /auth/password)
 	ChangeOwnPassword(w http.ResponseWriter, r *http.Request)
+	// ListCertificateAuthorities List all certificate authorities, oldest first
+	// (GET /certificate-authorities)
+	ListCertificateAuthorities(w http.ResponseWriter, r *http.Request)
+	// UploadCertificateAuthority Upload an existing CA certificate and its private key
+	// (POST /certificate-authorities)
+	UploadCertificateAuthority(w http.ResponseWriter, r *http.Request)
+	// GenerateCertificateAuthority Create a new self-signed root CA
+	// (POST /certificate-authorities/generate)
+	GenerateCertificateAuthority(w http.ResponseWriter, r *http.Request)
+	// DeleteCertificateAuthority Delete an authority that signed no existing certificate
+	// (DELETE /certificate-authorities/{id})
+	DeleteCertificateAuthority(w http.ResponseWriter, r *http.Request, id int64)
+
+	// (GET /certificate-authorities/{id})
+	GetCertificateAuthority(w http.ResponseWriter, r *http.Request, id int64)
+	// DownloadCertificateAuthorityCertificate Download the CA certificate (public PEM)
+	// (GET /certificate-authorities/{id}/certificate)
+	DownloadCertificateAuthorityCertificate(w http.ResponseWriter, r *http.Request, id int64)
+	// IssueCertificate Issue a certificate signed by the authority
+	// (POST /certificate-authorities/{id}/issue)
+	IssueCertificate(w http.ResponseWriter, r *http.Request, id int64)
 	// ListIssuedCertificates Certificates Traefik has issued, read from acme.json
 	// (GET /certificates/issued)
 	ListIssuedCertificates(w http.ResponseWriter, r *http.Request)
@@ -973,6 +1069,9 @@ type ServerInterface interface {
 	// UpdateCustomCertificate Replace a certificate (and optionally its key) under the same id
 	// (PUT /custom-certificates/{id})
 	UpdateCustomCertificate(w http.ResponseWriter, r *http.Request, id int64)
+	// ReissueCertificate Sign a new certificate with the same names and CA, under the same id
+	// (POST /custom-certificates/{id}/reissue)
+	ReissueCertificate(w http.ResponseWriter, r *http.Request, id int64)
 	// ListDnsProviders The DNS challenge providers the Panel accepts
 	// (GET /dns-providers)
 	ListDnsProviders(w http.ResponseWriter, r *http.Request)
@@ -1351,6 +1450,152 @@ func (siw *ServerInterfaceWrapper) ChangeOwnPassword(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListCertificateAuthorities operation middleware
+func (siw *ServerInterfaceWrapper) ListCertificateAuthorities(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCertificateAuthorities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadCertificateAuthority operation middleware
+func (siw *ServerInterfaceWrapper) UploadCertificateAuthority(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadCertificateAuthority(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GenerateCertificateAuthority operation middleware
+func (siw *ServerInterfaceWrapper) GenerateCertificateAuthority(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GenerateCertificateAuthority(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCertificateAuthority operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCertificateAuthority(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCertificateAuthority(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCertificateAuthority operation middleware
+func (siw *ServerInterfaceWrapper) GetCertificateAuthority(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCertificateAuthority(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadCertificateAuthorityCertificate operation middleware
+func (siw *ServerInterfaceWrapper) DownloadCertificateAuthorityCertificate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadCertificateAuthorityCertificate(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// IssueCertificate operation middleware
+func (siw *ServerInterfaceWrapper) IssueCertificate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.IssueCertificate(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListIssuedCertificates operation middleware
 func (siw *ServerInterfaceWrapper) ListIssuedCertificates(w http.ResponseWriter, r *http.Request) {
 
@@ -1462,6 +1707,32 @@ func (siw *ServerInterfaceWrapper) UpdateCustomCertificate(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateCustomCertificate(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReissueCertificate operation middleware
+func (siw *ServerInterfaceWrapper) ReissueCertificate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReissueCertificate(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2276,6 +2547,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/custom-certificates/{id}", wrapper.DeleteCustomCertificate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/custom-certificates/{id}", wrapper.GetCustomCertificate)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/custom-certificates/{id}", wrapper.UpdateCustomCertificate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificate-authorities", wrapper.ListCertificateAuthorities)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificate-authorities", wrapper.UploadCertificateAuthority)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificate-authorities/generate", wrapper.GenerateCertificateAuthority)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/certificate-authorities/{id}", wrapper.DeleteCertificateAuthority)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificate-authorities/{id}", wrapper.GetCertificateAuthority)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificate-authorities/{id}/certificate", wrapper.DownloadCertificateAuthorityCertificate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificate-authorities/{id}/issue", wrapper.IssueCertificate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/custom-certificates/{id}/reissue", wrapper.ReissueCertificate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/issued", wrapper.ListIssuedCertificates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/access-lists", wrapper.ListAccessLists)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/access-lists", wrapper.CreateAccessList)
@@ -3528,6 +3807,662 @@ func (response ChangeOwnPassword500JSONResponse) VisitChangeOwnPasswordResponse(
 	return err
 }
 
+type ListCertificateAuthoritiesRequestObject struct {
+}
+
+type ListCertificateAuthoritiesResponseObject interface {
+	VisitListCertificateAuthoritiesResponse(w http.ResponseWriter) error
+}
+
+type ListCertificateAuthorities200JSONResponse []CertificateAuthority
+
+func (response ListCertificateAuthorities200JSONResponse) VisitListCertificateAuthoritiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificateAuthorities401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListCertificateAuthorities401JSONResponse) VisitListCertificateAuthoritiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificateAuthorities403JSONResponse Error
+
+func (response ListCertificateAuthorities403JSONResponse) VisitListCertificateAuthoritiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificateAuthorities500JSONResponse Error
+
+func (response ListCertificateAuthorities500JSONResponse) VisitListCertificateAuthoritiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadCertificateAuthorityRequestObject struct {
+	Body *UploadCertificateAuthorityJSONRequestBody
+}
+
+type UploadCertificateAuthorityResponseObject interface {
+	VisitUploadCertificateAuthorityResponse(w http.ResponseWriter) error
+}
+
+type UploadCertificateAuthority201ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type UploadCertificateAuthority201JSONResponse struct {
+	Body    CertificateAuthority
+	Headers UploadCertificateAuthority201ResponseHeaders
+}
+
+func (response UploadCertificateAuthority201JSONResponse) VisitUploadCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadCertificateAuthority400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UploadCertificateAuthority400JSONResponse) VisitUploadCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadCertificateAuthority401JSONResponse Error
+
+func (response UploadCertificateAuthority401JSONResponse) VisitUploadCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadCertificateAuthority403JSONResponse Error
+
+func (response UploadCertificateAuthority403JSONResponse) VisitUploadCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadCertificateAuthority409JSONResponse AuthorityConflict
+
+func (response UploadCertificateAuthority409JSONResponse) VisitUploadCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadCertificateAuthority500JSONResponse Error
+
+func (response UploadCertificateAuthority500JSONResponse) VisitUploadCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GenerateCertificateAuthorityRequestObject struct {
+	Body *GenerateCertificateAuthorityJSONRequestBody
+}
+
+type GenerateCertificateAuthorityResponseObject interface {
+	VisitGenerateCertificateAuthorityResponse(w http.ResponseWriter) error
+}
+
+type GenerateCertificateAuthority201ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type GenerateCertificateAuthority201JSONResponse struct {
+	Body    CertificateAuthority
+	Headers GenerateCertificateAuthority201ResponseHeaders
+}
+
+func (response GenerateCertificateAuthority201JSONResponse) VisitGenerateCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GenerateCertificateAuthority400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GenerateCertificateAuthority400JSONResponse) VisitGenerateCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GenerateCertificateAuthority401JSONResponse Error
+
+func (response GenerateCertificateAuthority401JSONResponse) VisitGenerateCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GenerateCertificateAuthority403JSONResponse Error
+
+func (response GenerateCertificateAuthority403JSONResponse) VisitGenerateCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GenerateCertificateAuthority409JSONResponse AuthorityConflict
+
+func (response GenerateCertificateAuthority409JSONResponse) VisitGenerateCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GenerateCertificateAuthority500JSONResponse Error
+
+func (response GenerateCertificateAuthority500JSONResponse) VisitGenerateCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCertificateAuthorityRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type DeleteCertificateAuthorityResponseObject interface {
+	VisitDeleteCertificateAuthorityResponse(w http.ResponseWriter) error
+}
+
+type DeleteCertificateAuthority204ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type DeleteCertificateAuthority204Response struct {
+	Headers DeleteCertificateAuthority204ResponseHeaders
+}
+
+func (response DeleteCertificateAuthority204Response) VisitDeleteCertificateAuthorityResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCertificateAuthority401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteCertificateAuthority401JSONResponse) VisitDeleteCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCertificateAuthority403JSONResponse Error
+
+func (response DeleteCertificateAuthority403JSONResponse) VisitDeleteCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCertificateAuthority404JSONResponse Error
+
+func (response DeleteCertificateAuthority404JSONResponse) VisitDeleteCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCertificateAuthority409JSONResponse AuthorityConflict
+
+func (response DeleteCertificateAuthority409JSONResponse) VisitDeleteCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCertificateAuthority500JSONResponse Error
+
+func (response DeleteCertificateAuthority500JSONResponse) VisitDeleteCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateAuthorityRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type GetCertificateAuthorityResponseObject interface {
+	VisitGetCertificateAuthorityResponse(w http.ResponseWriter) error
+}
+
+type GetCertificateAuthority200JSONResponse CertificateAuthority
+
+func (response GetCertificateAuthority200JSONResponse) VisitGetCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateAuthority401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetCertificateAuthority401JSONResponse) VisitGetCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateAuthority403JSONResponse Error
+
+func (response GetCertificateAuthority403JSONResponse) VisitGetCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateAuthority404JSONResponse Error
+
+func (response GetCertificateAuthority404JSONResponse) VisitGetCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateAuthority500JSONResponse Error
+
+func (response GetCertificateAuthority500JSONResponse) VisitGetCertificateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadCertificateAuthorityCertificateRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type DownloadCertificateAuthorityCertificateResponseObject interface {
+	VisitDownloadCertificateAuthorityCertificateResponse(w http.ResponseWriter) error
+}
+
+type DownloadCertificateAuthorityCertificate200ApplicationxPemFileResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response DownloadCertificateAuthorityCertificate200ApplicationxPemFileResponse) VisitDownloadCertificateAuthorityCertificateResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/x-pem-file")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type DownloadCertificateAuthorityCertificate401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DownloadCertificateAuthorityCertificate401JSONResponse) VisitDownloadCertificateAuthorityCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadCertificateAuthorityCertificate403JSONResponse Error
+
+func (response DownloadCertificateAuthorityCertificate403JSONResponse) VisitDownloadCertificateAuthorityCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadCertificateAuthorityCertificate404JSONResponse Error
+
+func (response DownloadCertificateAuthorityCertificate404JSONResponse) VisitDownloadCertificateAuthorityCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadCertificateAuthorityCertificate500JSONResponse Error
+
+func (response DownloadCertificateAuthorityCertificate500JSONResponse) VisitDownloadCertificateAuthorityCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssueCertificateRequestObject struct {
+	Id   int64 `json:"id"`
+	Body *IssueCertificateJSONRequestBody
+}
+
+type IssueCertificateResponseObject interface {
+	VisitIssueCertificateResponse(w http.ResponseWriter) error
+}
+
+type IssueCertificate201ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type IssueCertificate201JSONResponse struct {
+	Body    CustomCertificate
+	Headers IssueCertificate201ResponseHeaders
+}
+
+func (response IssueCertificate201JSONResponse) VisitIssueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssueCertificate400JSONResponse struct{ ErrorJSONResponse }
+
+func (response IssueCertificate400JSONResponse) VisitIssueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssueCertificate401JSONResponse Error
+
+func (response IssueCertificate401JSONResponse) VisitIssueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssueCertificate403JSONResponse Error
+
+func (response IssueCertificate403JSONResponse) VisitIssueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssueCertificate404JSONResponse Error
+
+func (response IssueCertificate404JSONResponse) VisitIssueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssueCertificate409JSONResponse CertificateConflict
+
+func (response IssueCertificate409JSONResponse) VisitIssueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssueCertificate500JSONResponse Error
+
+func (response IssueCertificate500JSONResponse) VisitIssueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListIssuedCertificatesRequestObject struct {
 }
 
@@ -4046,6 +4981,113 @@ func (response UpdateCustomCertificate409JSONResponse) VisitUpdateCustomCertific
 type UpdateCustomCertificate500JSONResponse Error
 
 func (response UpdateCustomCertificate500JSONResponse) VisitUpdateCustomCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReissueCertificateRequestObject struct {
+	Id   int64 `json:"id"`
+	Body *ReissueCertificateJSONRequestBody
+}
+
+type ReissueCertificateResponseObject interface {
+	VisitReissueCertificateResponse(w http.ResponseWriter) error
+}
+
+type ReissueCertificate200ResponseHeaders struct {
+	XTraefikRestarted bool
+}
+
+type ReissueCertificate200JSONResponse struct {
+	Body    CustomCertificate
+	Headers ReissueCertificate200ResponseHeaders
+}
+
+func (response ReissueCertificate200JSONResponse) VisitReissueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Traefik-Restarted", response.Headers.XTraefikRestarted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Traefik-Restarted: %w", err)
+		}
+		w.Header().Set("X-Traefik-Restarted", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReissueCertificate400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ReissueCertificate400JSONResponse) VisitReissueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReissueCertificate401JSONResponse Error
+
+func (response ReissueCertificate401JSONResponse) VisitReissueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReissueCertificate403JSONResponse Error
+
+func (response ReissueCertificate403JSONResponse) VisitReissueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReissueCertificate404JSONResponse Error
+
+func (response ReissueCertificate404JSONResponse) VisitReissueCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReissueCertificate500JSONResponse Error
+
+func (response ReissueCertificate500JSONResponse) VisitReissueCertificateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -6879,6 +7921,27 @@ type StrictServerInterface interface {
 	// ChangeOwnPassword Change the signed-in user's own password
 	// (POST /auth/password)
 	ChangeOwnPassword(ctx context.Context, request ChangeOwnPasswordRequestObject) (ChangeOwnPasswordResponseObject, error)
+	// ListCertificateAuthorities List all certificate authorities, oldest first
+	// (GET /certificate-authorities)
+	ListCertificateAuthorities(ctx context.Context, request ListCertificateAuthoritiesRequestObject) (ListCertificateAuthoritiesResponseObject, error)
+	// UploadCertificateAuthority Upload an existing CA certificate and its private key
+	// (POST /certificate-authorities)
+	UploadCertificateAuthority(ctx context.Context, request UploadCertificateAuthorityRequestObject) (UploadCertificateAuthorityResponseObject, error)
+	// GenerateCertificateAuthority Create a new self-signed root CA
+	// (POST /certificate-authorities/generate)
+	GenerateCertificateAuthority(ctx context.Context, request GenerateCertificateAuthorityRequestObject) (GenerateCertificateAuthorityResponseObject, error)
+	// DeleteCertificateAuthority Delete an authority that signed no existing certificate
+	// (DELETE /certificate-authorities/{id})
+	DeleteCertificateAuthority(ctx context.Context, request DeleteCertificateAuthorityRequestObject) (DeleteCertificateAuthorityResponseObject, error)
+
+	// (GET /certificate-authorities/{id})
+	GetCertificateAuthority(ctx context.Context, request GetCertificateAuthorityRequestObject) (GetCertificateAuthorityResponseObject, error)
+	// DownloadCertificateAuthorityCertificate Download the CA certificate (public PEM)
+	// (GET /certificate-authorities/{id}/certificate)
+	DownloadCertificateAuthorityCertificate(ctx context.Context, request DownloadCertificateAuthorityCertificateRequestObject) (DownloadCertificateAuthorityCertificateResponseObject, error)
+	// IssueCertificate Issue a certificate signed by the authority
+	// (POST /certificate-authorities/{id}/issue)
+	IssueCertificate(ctx context.Context, request IssueCertificateRequestObject) (IssueCertificateResponseObject, error)
 	// ListIssuedCertificates Certificates Traefik has issued, read from acme.json
 	// (GET /certificates/issued)
 	ListIssuedCertificates(ctx context.Context, request ListIssuedCertificatesRequestObject) (ListIssuedCertificatesResponseObject, error)
@@ -6897,6 +7960,9 @@ type StrictServerInterface interface {
 	// UpdateCustomCertificate Replace a certificate (and optionally its key) under the same id
 	// (PUT /custom-certificates/{id})
 	UpdateCustomCertificate(ctx context.Context, request UpdateCustomCertificateRequestObject) (UpdateCustomCertificateResponseObject, error)
+	// ReissueCertificate Sign a new certificate with the same names and CA, under the same id
+	// (POST /custom-certificates/{id}/reissue)
+	ReissueCertificate(ctx context.Context, request ReissueCertificateRequestObject) (ReissueCertificateResponseObject, error)
 	// ListDnsProviders The DNS challenge providers the Panel accepts
 	// (GET /dns-providers)
 	ListDnsProviders(ctx context.Context, request ListDnsProvidersRequestObject) (ListDnsProvidersResponseObject, error)
@@ -7430,6 +8496,203 @@ func (sh *strictHandler) ChangeOwnPassword(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListCertificateAuthorities operation middleware
+func (sh *strictHandler) ListCertificateAuthorities(w http.ResponseWriter, r *http.Request) {
+	var request ListCertificateAuthoritiesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCertificateAuthorities(ctx, request.(ListCertificateAuthoritiesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCertificateAuthorities")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCertificateAuthoritiesResponseObject); ok {
+		if err := validResponse.VisitListCertificateAuthoritiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadCertificateAuthority operation middleware
+func (sh *strictHandler) UploadCertificateAuthority(w http.ResponseWriter, r *http.Request) {
+	var request UploadCertificateAuthorityRequestObject
+
+	var body UploadCertificateAuthorityJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UploadCertificateAuthority(ctx, request.(UploadCertificateAuthorityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadCertificateAuthority")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadCertificateAuthorityResponseObject); ok {
+		if err := validResponse.VisitUploadCertificateAuthorityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GenerateCertificateAuthority operation middleware
+func (sh *strictHandler) GenerateCertificateAuthority(w http.ResponseWriter, r *http.Request) {
+	var request GenerateCertificateAuthorityRequestObject
+
+	var body GenerateCertificateAuthorityJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GenerateCertificateAuthority(ctx, request.(GenerateCertificateAuthorityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GenerateCertificateAuthority")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GenerateCertificateAuthorityResponseObject); ok {
+		if err := validResponse.VisitGenerateCertificateAuthorityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCertificateAuthority operation middleware
+func (sh *strictHandler) DeleteCertificateAuthority(w http.ResponseWriter, r *http.Request, id int64) {
+	var request DeleteCertificateAuthorityRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCertificateAuthority(ctx, request.(DeleteCertificateAuthorityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCertificateAuthority")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCertificateAuthorityResponseObject); ok {
+		if err := validResponse.VisitDeleteCertificateAuthorityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCertificateAuthority operation middleware
+func (sh *strictHandler) GetCertificateAuthority(w http.ResponseWriter, r *http.Request, id int64) {
+	var request GetCertificateAuthorityRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCertificateAuthority(ctx, request.(GetCertificateAuthorityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCertificateAuthority")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCertificateAuthorityResponseObject); ok {
+		if err := validResponse.VisitGetCertificateAuthorityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DownloadCertificateAuthorityCertificate operation middleware
+func (sh *strictHandler) DownloadCertificateAuthorityCertificate(w http.ResponseWriter, r *http.Request, id int64) {
+	var request DownloadCertificateAuthorityCertificateRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DownloadCertificateAuthorityCertificate(ctx, request.(DownloadCertificateAuthorityCertificateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadCertificateAuthorityCertificate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DownloadCertificateAuthorityCertificateResponseObject); ok {
+		if err := validResponse.VisitDownloadCertificateAuthorityCertificateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// IssueCertificate operation middleware
+func (sh *strictHandler) IssueCertificate(w http.ResponseWriter, r *http.Request, id int64) {
+	var request IssueCertificateRequestObject
+
+	request.Id = id
+
+	var body IssueCertificateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.IssueCertificate(ctx, request.(IssueCertificateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "IssueCertificate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(IssueCertificateResponseObject); ok {
+		if err := validResponse.VisitIssueCertificateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListIssuedCertificates operation middleware
 func (sh *strictHandler) ListIssuedCertificates(w http.ResponseWriter, r *http.Request) {
 	var request ListIssuedCertificatesRequestObject
@@ -7587,6 +8850,39 @@ func (sh *strictHandler) UpdateCustomCertificate(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateCustomCertificateResponseObject); ok {
 		if err := validResponse.VisitUpdateCustomCertificateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReissueCertificate operation middleware
+func (sh *strictHandler) ReissueCertificate(w http.ResponseWriter, r *http.Request, id int64) {
+	var request ReissueCertificateRequestObject
+
+	request.Id = id
+
+	var body ReissueCertificateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReissueCertificate(ctx, request.(ReissueCertificateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReissueCertificate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReissueCertificateResponseObject); ok {
+		if err := validResponse.VisitReissueCertificateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -8504,162 +9800,181 @@ func (sh *strictHandler) UpdateUser(w http.ResponseWriter, r *http.Request, id i
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"633+/fP/DwAA//8=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

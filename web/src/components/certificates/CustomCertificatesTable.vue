@@ -15,7 +15,11 @@ import {
 } from '@/components/ui/table'
 
 defineProps<{ certificates: CustomCertificate[] }>()
-const emit = defineEmits<{ add: []; edit: [certificate: CustomCertificate] }>()
+const emit = defineEmits<{
+  add: []
+  edit: [certificate: CustomCertificate]
+  reissue: [certificate: CustomCertificate]
+}>()
 const canWrite = useCanWrite()
 </script>
 
@@ -23,7 +27,8 @@ const canWrite = useCanWrite()
   <div class="space-y-4">
     <div class="flex items-center justify-between gap-4">
       <p class="text-muted-foreground text-sm">
-        Certificates you upload are never renewed automatically: replace them before they expire.
+        Certificates are never renewed automatically: replace uploaded ones, or reissue ones signed
+        by your own authority, before they expire.
       </p>
       <Button v-if="canWrite" @click="emit('add')">Add custom certificate</Button>
     </div>
@@ -39,7 +44,12 @@ const canWrite = useCanWrite()
         </TableHeader>
         <TableBody>
           <TableRow v-for="c in certificates" :key="c.id" :data-testid="`certificate-row-${c.id}`">
-            <TableCell class="font-medium">{{ c.name }}</TableCell>
+            <TableCell class="font-medium">
+              {{ c.name }}
+              <span v-if="c.authorityId" class="text-muted-foreground ml-1 text-xs font-normal"
+                >(own CA)</span
+              >
+            </TableCell>
             <TableCell>{{ c.domains.join(', ') }}</TableCell>
             <TableCell>
               <div class="flex items-center gap-2">
@@ -48,6 +58,15 @@ const canWrite = useCanWrite()
               </div>
             </TableCell>
             <TableCell class="text-right">
+              <Button
+                v-if="canWrite && c.authorityId"
+                variant="ghost"
+                size="sm"
+                :aria-label="`Reissue ${c.name}`"
+                @click="emit('reissue', c)"
+              >
+                Reissue
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"

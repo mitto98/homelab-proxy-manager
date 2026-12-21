@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { api, type CustomCertificateCreate, type CustomCertificateUpdate } from '@/api/client'
-import { certificatesKey, hostsKey, issuedCertificatesKey } from '@/query'
+import {
+  api,
+  type CertificateAuthorityGenerate,
+  type CertificateAuthorityUpload,
+  type CustomCertificateCreate,
+  type CustomCertificateUpdate,
+  type IssueCertificateRequest,
+} from '@/api/client'
+import { authoritiesKey, certificatesKey, hostsKey, issuedCertificatesKey } from '@/query'
 import { useNoticesStore } from '@/stores/notices'
 
 /** What Traefik has issued (acme.json), read on demand: it changes without the Panel doing anything. */
@@ -49,6 +56,59 @@ export function useDeleteCertificate() {
   const after = useAfterCertificateMutation()
   return useMutation({
     mutationFn: (id: number) => api.deleteCertificate(id),
+    onSuccess: after,
+  })
+}
+
+/** All certificate authorities, oldest first. */
+export function useAuthoritiesQuery() {
+  return useQuery({ queryKey: authoritiesKey, queryFn: api.listAuthorities })
+}
+
+function useAfterAuthorityMutation() {
+  const qc = useQueryClient()
+  const notices = useNoticesStore()
+  return (applied: { traefikRestarted: boolean }) => {
+    notices.traefikRestarted(applied.traefikRestarted)
+    return qc.invalidateQueries({ queryKey: authoritiesKey })
+  }
+}
+
+export function useGenerateAuthority() {
+  const after = useAfterAuthorityMutation()
+  return useMutation({
+    mutationFn: (input: CertificateAuthorityGenerate) => api.generateAuthority(input),
+    onSuccess: after,
+  })
+}
+
+export function useUploadAuthority() {
+  const after = useAfterAuthorityMutation()
+  return useMutation({
+    mutationFn: (input: CertificateAuthorityUpload) => api.uploadAuthority(input),
+    onSuccess: after,
+  })
+}
+
+export function useDeleteAuthority() {
+  const after = useAfterAuthorityMutation()
+  return useMutation({ mutationFn: (id: number) => api.deleteAuthority(id), onSuccess: after })
+}
+
+export function useIssueCertificate() {
+  const after = useAfterCertificateMutation()
+  return useMutation({
+    mutationFn: (v: { authorityId: number; input: IssueCertificateRequest }) =>
+      api.issueCertificate(v.authorityId, v.input),
+    onSuccess: after,
+  })
+}
+
+export function useReissueCertificate() {
+  const after = useAfterCertificateMutation()
+  return useMutation({
+    mutationFn: (v: { id: number; validityDays: number }) =>
+      api.reissueCertificate(v.id, v.validityDays),
     onSuccess: after,
   })
 }

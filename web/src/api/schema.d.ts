@@ -447,6 +447,148 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/certificate-authorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all certificate authorities, oldest first
+         * @description Never includes private keys.
+         */
+        get: operations["listCertificateAuthorities"];
+        put?: never;
+        /**
+         * Upload an existing CA certificate and its private key
+         * @description The certificate must be a single CA certificate (basic constraints
+         *     `CA:TRUE`, and key usage allowing `keyCertSign` when present), not
+         *     expired, and the key must be unencrypted and match it (`400` with
+         *     `field: certificatePem` or `privateKey`). The key is stored encrypted
+         *     and never returned.
+         */
+        post: operations["uploadCertificateAuthority"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificate-authorities/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a new self-signed root CA
+         * @description The Panel generates an ECDSA P-256 key and a self-signed root
+         *     certificate. The key is stored encrypted and never returned; download
+         *     the public certificate and install it on the devices that should trust
+         *     the certificates issued from it.
+         */
+        post: operations["generateCertificateAuthority"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificate-authorities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getCertificateAuthority"];
+        put?: never;
+        post?: never;
+        /** Delete an authority that signed no existing certificate */
+        delete: operations["deleteCertificateAuthority"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificate-authorities/{id}/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Download the CA certificate (public PEM)
+         * @description Only the certificate, never the key. Install it on clients that should trust the certificates this authority issues.
+         */
+        get: operations["downloadCertificateAuthorityCertificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificate-authorities/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a certificate signed by the authority
+         * @description The Panel generates a new ECDSA P-256 key and a server certificate for
+         *     `domains` (wildcards allowed), valid for `validityDays` but never past
+         *     the authority's own expiry (`400` with `field: validityDays`). The result
+         *     is stored as a custom certificate, linked to the authority, that hosts
+         *     pick with `customCertificateId`.
+         */
+        post: operations["issueCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-certificates/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a new certificate with the same names and CA, under the same id
+         * @description Only for a certificate an authority signed (`authorityId` is set; `400`
+         *     with `field: authorityId` otherwise). It gets a new key, a new serial
+         *     and a new expiry; hosts keep their reference.
+         */
+        post: operations["reissueCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certificates/issued": {
         parameters: {
             query?: never;
@@ -1043,6 +1185,56 @@ export interface components {
             /** @description The first domain of every host that uses the list */
             domains: string[];
         };
+        CertificateAuthority: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description The common name of the CA certificate */
+            subject: string;
+            /** @description The CA certificate */
+            certificatePem: string;
+            /** Format: date-time */
+            notAfter: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CertificateAuthorityUpload: {
+            /** @description Unique */
+            name: string;
+            /** @description The CA certificate */
+            certificatePem: string;
+            /** @description The unencrypted CA private key, PEM. Never returned. */
+            privateKey: string;
+        };
+        CertificateAuthorityGenerate: {
+            /** @description Unique */
+            name: string;
+            /** @description The subject common name of the new root */
+            commonName: string;
+            validityYears: number;
+        };
+        IssueCertificateRequest: {
+            /** @description The name of the custom certificate; unique */
+            name: string;
+            /** @description DNS names for the certificate, wildcards such as `*.home.lan` allowed */
+            domains: string[];
+            validityDays: number;
+        };
+        ReissueCertificateRequest: {
+            validityDays: number;
+        };
+        /**
+         * @description A `409` about an authority: the name is taken (`field: name`), or a
+         *     deletion is refused because certificates it signed exist (`certificates`:
+         *     their names).
+         */
+        AuthorityConflict: {
+            error: string;
+            field?: string;
+            certificates?: string[];
+        };
         /**
          * @description A certificate chain and its private key, both PEM. The names and expiry
          *     are read from the certificate; the client cannot set them.
@@ -1073,6 +1265,11 @@ export interface components {
              * @description When the certificate expires
              */
             notAfter: string;
+            /**
+             * Format: int64
+             * @description The certificate authority that signed it, or null for an uploaded certificate
+             */
+            authorityId?: number | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2272,6 +2469,264 @@ export interface operations {
                     "application/json": components["schemas"]["CertificateConflict"];
                 };
             };
+            500: components["responses"]["Error"];
+        };
+    };
+    listCertificateAuthorities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The authorities */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateAuthority"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    uploadCertificateAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CertificateAuthorityUpload"];
+            };
+        };
+        responses: {
+            /** @description The stored authority */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateAuthority"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description Another authority has the name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityConflict"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    generateCertificateAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CertificateAuthorityGenerate"];
+            };
+        };
+        responses: {
+            /** @description The new authority */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateAuthority"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description Another authority has the name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityConflict"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    getCertificateAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The authority */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateAuthority"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteCertificateAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Certificates signed by the authority still exist; nothing was deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityConflict"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    downloadCertificateAuthorityCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PEM certificate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-pem-file": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    issueCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueCertificateRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored certificate */
+            201: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomCertificate"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Another certificate has the name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateConflict"];
+                };
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    reissueCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReissueCertificateRequest"];
+            };
+        };
+        responses: {
+            /** @description The reissued certificate */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomCertificate"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

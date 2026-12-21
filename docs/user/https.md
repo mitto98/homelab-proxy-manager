@@ -144,6 +144,40 @@ and matches it. The domains and the expiry are read from the certificate itself.
   certificate; it needs a DNS-01 resolver. A custom wildcard certificate can still serve
   hosts with plain names such as `a.example.com`, because it covers them.
 
+## Your own certificate authority
+
+For names that only exist on your network (`nas.home.lan`, `*.apps.home.lan`) Let's
+Encrypt cannot help. The Panel can act as a small certificate authority (CA): it signs
+certificates for those names, and every device that trusts the CA trusts them too.
+**Certificates**, **Authorities**:
+
+![The Authorities tab](../images/authorities.png)
+
+1. **Create CA** (name, common name, years of validity) makes a new root certificate and
+   key, or **Upload CA** takes an existing CA certificate and its unencrypted private key
+   in PEM. An uploaded certificate must be a single CA certificate, not expired, and the
+   key must match it.
+2. **Download** gives the CA's public certificate (never the key). Install it on every
+   device that should trust the certificates: import it into the operating system or
+   browser as a trusted root authority.
+3. **Issue** signs a certificate: a name, one or more domains (wildcards such as
+   `*.home.lan` are allowed) and the validity in days (at most 825, and never past the
+   CA's own expiry). It is saved as a custom certificate, marked "own CA" in the
+   **Custom** tab, and a host picks it in its SSL section like any other.
+4. **Reissue** (Custom tab) signs a new certificate with a new key for the same domains,
+   under the same name, so hosts keep working.
+
+Things to know:
+
+- **Nothing renews automatically.** Reissue before the expiry badge turns red.
+- A CA that signed certificates that still exist cannot be deleted; the message names
+  them. Deleting a CA does not revoke what it signed: there is no revocation list.
+- The CA's private key is stored encrypted like every other key and is never returned by
+  the API. Whoever holds it can sign certificates your devices trust: protect `secret.key`
+  and your backups ([security](security.md), [backup and restore](backup-restore.md)).
+- Replacing a certificate from the **Custom** tab with an uploaded one turns it into a
+  normal uploaded certificate (it can no longer be reissued).
+
 If you lose `secret.key`, the stored private keys cannot be read: the affected hosts
 fall back to Traefik's own default certificate until you upload the certificate again
 ([backup and restore](backup-restore.md)).

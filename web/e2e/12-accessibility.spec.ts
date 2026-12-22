@@ -342,9 +342,13 @@ test.describe('accessibility', () => {
     await expect(add).toBeFocused()
   })
 
-  test('layout: no horizontal page scroll from tablet width up', async ({ page }) => {
+  test('layout: no horizontal page scroll from phone width up', async ({ page }) => {
     await signIn(page)
     const nav = page.getByRole('navigation', { name: 'Main' })
+    const pageOverflow = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
     const pages = [
       '/hosts',
       '/redirection-hosts',
@@ -354,16 +358,22 @@ test.describe('accessibility', () => {
       '/logs',
       '/settings',
     ]
-    for (const width of [768, 1024, 1280]) {
+    for (const width of [360, 768, 1024, 1280]) {
       await page.setViewportSize({ width, height: 800 })
       for (const path of pages) {
         await page.goto(path)
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        )
-        expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0)
-        if (path === '/hosts') {
+        expect(await pageOverflow(), `${path} at ${width}px`).toBeLessThanOrEqual(0)
+        if (path === '/certificates') {
+          for (const tab of await page.getByRole('tab').all()) {
+            await tab.click()
+            await expect(page.getByRole('tabpanel').getByRole('table').first()).toBeVisible()
+            const what = `${path}, ${await tab.textContent()} tab at ${width}px`
+            expect(await pageOverflow(), what).toBeLessThanOrEqual(0)
+          }
+        }
+        // On a phone the table itself may scroll, inside its container.
+        if (path === '/hosts' && width >= 768) {
           await expect(page.getByRole('row').filter({ hasText: 'a11y.example.com' })).toBeVisible()
           const inner = await page
             .locator('[data-slot=table-container]')

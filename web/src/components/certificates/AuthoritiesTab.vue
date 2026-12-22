@@ -70,7 +70,7 @@ function doDelete() {
   />
   <LoadingSkeleton v-else-if="!authorities.data.value" label="Loading authorities" />
   <div v-else class="space-y-4">
-    <div class="flex items-center justify-between gap-4">
+    <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
       <p class="text-muted-foreground text-sm">
         A certificate authority signs certificates for your own network. Install its certificate on
         each device that should trust them.

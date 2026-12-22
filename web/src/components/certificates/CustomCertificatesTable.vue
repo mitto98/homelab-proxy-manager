@@ -28,7 +28,7 @@ const canWrite = useCanWrite()
 
 <template>
   <div class="space-y-4">
-    <div class="flex items-center justify-between gap-4">
+    <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
       <p class="text-muted-foreground text-sm">
         Certificates are never renewed automatically: replace uploaded ones, or reissue ones signed
         by your own authority, before they expire.

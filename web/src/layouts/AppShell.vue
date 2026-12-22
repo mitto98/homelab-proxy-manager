@@ -71,19 +71,19 @@ const signOut = useMutation({
          accessible name (sr-only) and in a tooltip (title), so no page needs
          horizontal scrolling. From lg up it shows the labels. -->
     <aside
-      class="bg-sidebar text-sidebar-foreground border-sidebar-border flex w-16 shrink-0 flex-col border-r lg:w-60"
+      class="bg-sidebar text-sidebar-foreground border-sidebar-border sticky top-0 flex h-dvh w-16 shrink-0 flex-col overflow-y-auto border-r lg:w-60"
     >
       <div class="px-3 py-4 text-lg font-semibold lg:px-5">
         <span class="lg:hidden" aria-hidden="true" title="Proxy Manager">PM</span>
         <span class="sr-only lg:not-sr-only">Proxy Manager</span>
       </div>
-      <nav aria-label="Main" class="flex-1 space-y-1 px-2 lg:px-3">
+      <nav aria-label="Main" class="min-h-24 flex-1 space-y-1 overflow-y-auto px-2 py-1 lg:px-3">
         <RouterLink
           v-for="item in visibleNav"
           :key="item.to"
           :to="item.to"
           :title="item.label"
-          class="hover:bg-sidebar-accent text-muted-foreground flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm lg:justify-start"
+          class="hover:bg-sidebar-accent text-muted-foreground flex items-center justify-center gap-2 rounded-md py-2 text-sm lg:justify-start lg:px-3"
           active-class="!bg-sidebar-primary !text-sidebar-primary-foreground"
         >
           <component :is="item.icon" class="size-4" />

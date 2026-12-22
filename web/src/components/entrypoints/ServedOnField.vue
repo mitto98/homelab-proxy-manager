@@ -29,7 +29,7 @@ const ports = (ep: Entrypoint) =>
           <FormControl>
             <input
               type="checkbox"
-              class="border-input size-4 rounded"
+              class="border-input size-4 shrink-0 rounded"
               :checked="(value as number[]).includes(ep.id)"
               @change="
                 handleChange(
@@ -42,7 +42,7 @@ const ports = (ep: Entrypoint) =>
               "
             />
           </FormControl>
-          <span>
+          <span class="min-w-0">
             {{ ep.name }}
             <span class="text-muted-foreground">
               ({{ ep.bindIp || 'all interfaces' }}, {{ ports(ep) }})

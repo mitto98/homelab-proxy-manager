@@ -35,6 +35,13 @@ describe('HostsPage', () => {
     await settle()
     expect(wrapper.get('[role=alert]').text()).toContain('internal error')
   })
+
+  it('names the entrypoints once they are loaded', async () => {
+    mockApi({ ...signedIn, 'GET /api/hosts': () => json(200, [host({ id: 1 })]) })
+    const { wrapper } = await mountApp('/hosts')
+    await settle()
+    expect(wrapper.get('[data-testid=entrypoint-name]').text()).toBe('default')
+  })
 })
 
 // The sheet renders in a portal, so drive it through the document.

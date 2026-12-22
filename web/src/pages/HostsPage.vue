@@ -48,7 +48,7 @@ function openSheet(host: Host | null) {
     v-else
     :hosts="hosts ?? []"
     :statuses="statuses"
-    :entrypoints="entrypointList ?? []"
+    :entrypoints="entrypointList"
     @add="openSheet(null)"
     @edit="openSheet"
   />

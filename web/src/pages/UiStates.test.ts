@@ -3,6 +3,9 @@ import { setUnauthorizedHandler } from '@/api/client'
 import { expireSession } from '@/session'
 import { admin, json, mockApi, mountApp, settle } from '@/test/helpers'
 import { clearToasts, toasts } from '@/toasts'
+// The router loads this page lazily; load it up front so that a slow first import on a
+// busy machine does not count against the wait for the navigation.
+import '@/pages/LoginPage.vue'
 
 const status = () => json(200, { setupRequired: false, version: 'test' })
 const signedIn = { 'GET /api/status': status, 'GET /api/auth/me': () => json(200, admin) }

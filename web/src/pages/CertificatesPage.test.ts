@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AcmeResolver } from '@/api/client'
 import { admin, json, mockApi, mountApp, settle, viewer } from '@/test/helpers'
+// The router loads this page lazily; load it up front so that a slow first import on a
+// busy machine does not count against the wait for the navigation.
+import '@/pages/CertificatesPage.vue'
 
 const signedIn = {
   'GET /api/status': () => json(200, { setupRequired: false, version: 'test' }),

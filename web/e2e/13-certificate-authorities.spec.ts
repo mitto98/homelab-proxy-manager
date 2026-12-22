@@ -74,6 +74,27 @@ test('create a CA, issue and reissue a certificate, delete both', async ({ page 
   await expect(dialog).toBeHidden()
   await expect(certRow).toContainText('app.e2e.lan')
 
+  // The chain and, after a confirmation, the key download as files that
+  // another system (such as Proxmox VE) takes as they are.
+  const chainDownload = page.waitForEvent('download')
+  await certRow.getByRole('link', { name: 'Download the certificate chain of e2e-issued' }).click()
+  const chainFile = await chainDownload
+  expect(chainFile.suggestedFilename()).toBe('e2e-issued-fullchain.pem')
+  const chainText = await (await chainFile.createReadStream()).toArray()
+  expect(
+    Buffer.concat(chainText)
+      .toString()
+      .match(/BEGIN CERTIFICATE/g),
+  ).toHaveLength(2)
+
+  await certRow.getByRole('button', { name: 'Download the private key of e2e-issued' }).click()
+  const keyDownload = page.waitForEvent('download')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Download key' }).click()
+  const keyFile = await keyDownload
+  expect(keyFile.suggestedFilename()).toBe('e2e-issued-key.pem')
+  const keyText = await (await keyFile.createReadStream()).toArray()
+  expect(Buffer.concat(keyText).toString()).toContain('BEGIN PRIVATE KEY')
+
   // The authority cannot be deleted while it has a certificate.
   await page.getByRole('tab', { name: 'Authorities' }).click()
   await row.getByRole('button', { name: 'Delete e2e-ca' }).click()

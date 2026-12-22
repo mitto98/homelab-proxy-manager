@@ -19,6 +19,7 @@ const emit = defineEmits<{
   add: []
   edit: [certificate: CustomCertificate]
   reissue: [certificate: CustomCertificate]
+  downloadKey: [certificate: CustomCertificate]
 }>()
 const canWrite = useCanWrite()
 </script>
@@ -58,6 +59,23 @@ const canWrite = useCanWrite()
               </div>
             </TableCell>
             <TableCell class="text-right">
+              <Button variant="ghost" size="sm" as-child>
+                <a
+                  :href="`/api/custom-certificates/${c.id}/certificate`"
+                  :download="`${c.name}-fullchain.pem`"
+                  :aria-label="`Download the certificate chain of ${c.name}`"
+                  >Certificate</a
+                >
+              </Button>
+              <Button
+                v-if="canWrite && c.authorityId"
+                variant="ghost"
+                size="sm"
+                :aria-label="`Download the private key of ${c.name}`"
+                @click="emit('downloadKey', c)"
+              >
+                Key
+              </Button>
               <Button
                 v-if="canWrite && c.authorityId"
                 variant="ghost"

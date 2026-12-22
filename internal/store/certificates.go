@@ -200,9 +200,10 @@ func (t *Tx) uncoveredBy(ctx context.Context, id int64, names []string) ([]strin
 }
 
 // CertificatePrivateKey returns the decrypted private key PEM of a
-// certificate. Only the apply pipeline (to write the file Traefik reads) and
-// the certificate update (to check a new certificate against the kept key)
-// call it; nothing in the API does.
+// certificate. The apply pipeline (to write the file Traefik reads), the
+// certificate update (to check a new certificate against the kept key) and the
+// key download of a certificate an authority signed call it. No API response
+// ever carries the key of an uploaded certificate.
 func (t *Tx) CertificatePrivateKey(ctx context.Context, id int64) ([]byte, error) {
 	if t.cipher == nil {
 		return nil, ErrNoCipher
@@ -302,6 +303,10 @@ func (s *Store) DeleteCertificate(ctx context.Context, id int64) error {
 
 func (s *Store) GetCertificate(ctx context.Context, id int64) (model.CustomCertificate, error) {
 	return (&Tx{q: s.db, cipher: s.cipher}).GetCertificate(ctx, id)
+}
+
+func (s *Store) CertificatePrivateKey(ctx context.Context, id int64) ([]byte, error) {
+	return (&Tx{q: s.db, cipher: s.cipher}).CertificatePrivateKey(ctx, id)
 }
 
 func (s *Store) ListCertificates(ctx context.Context) ([]model.CustomCertificate, error) {

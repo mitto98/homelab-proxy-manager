@@ -416,6 +416,26 @@ describe('Custom tab', () => {
       expect(saved).toEqual([])
     })
 
+    it('labels every icon action with a tooltip on focus', async () => {
+      const wrapper = await openTab([issued])
+      const cases: [string, string][] = [
+        ['Download the certificate chain of pve', 'Download the certificate chain'],
+        ['Download the private key of pve', 'Download the private key'],
+        ['Reissue pve', 'Reissue'],
+        ['Edit pve', 'Edit'],
+      ]
+      for (const [name, tip] of cases) {
+        const el = wrapper.get(`[aria-label="${name}"]`)
+        expect(el.text()).toBe('')
+        await el.trigger('focus')
+        await vi.waitFor(() =>
+          expect(document.body.querySelector('[role=tooltip]')?.textContent).toBe(tip),
+        )
+        await el.trigger('blur')
+        await vi.waitFor(() => expect(document.body.querySelector('[role=tooltip]')).toBeNull())
+      }
+    })
+
     it('gives a viewer the chain but not the key', async () => {
       mockApi({ ...routes([issued]), 'GET /api/auth/me': () => json(200, viewer) })
       const { wrapper } = await mountApp('/certificates')

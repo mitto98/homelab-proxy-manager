@@ -6,5 +6,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The embedded spec is compressed, and another Go version compresses it to other
+# bytes. Use the version of go.mod, as CI does, whatever is installed.
+GOTOOLCHAIN="go$(sed -n 's/^go //p' go.mod)"
+export GOTOOLCHAIN
 go generate ./...
 (cd web && npm ci --no-audit --no-fund && npm run generate:api)

@@ -120,7 +120,7 @@ func run(ctx context.Context) error {
 	defer func() { stopProbe(); <-probeDone }()
 
 	// Ask GitHub once a day for newer releases, unless turned off in Settings
-	// (ADR 0002). Being offline only logs a warning.
+	// (ADR 0003). Being offline only logs a warning.
 	updates := update.New(os.Getenv(update.BaseURLEnv), func(ctx context.Context) (bool, error) {
 		s, err := st.GetSettings(ctx)
 		return s.CheckUpdates, err

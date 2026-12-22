@@ -376,7 +376,7 @@ Traefik supports one DNS challenge provider per instance, so the provider and it
 
 ### 7.8 Update notices
 
-`internal/update` runs a background loop that, while `settings.check_updates` is on, reads the public release lists of `mitto98/homelab-proxy-manager` and `traefik/traefik` from GitHub's API: at start, then every 24 h (every hour after a failure). The result is kept in memory; `GET /system/updates` compares it with the running versions and never waits for GitHub. Reasons: `docs/adr/0002-update-notices.md`.
+`internal/update` runs a background loop that, while `settings.check_updates` is on, reads the public release lists of `mitto98/homelab-proxy-manager` and `traefik/traefik` from GitHub's API: at start, then every 24 h (every hour after a failure). The result is kept in memory; `GET /system/updates` compares it with the running versions and never waits for GitHub. Reasons: `docs/adr/0003-update-notices.md`.
 
 - **Which release counts.** The highest semantic version, not the most recently published (Traefik publishes 2.11 backports after 3.x releases). Prereleases count only when the installed version is one. Traefik stays within `traefik.SupportedMajor`. A development build, or an unreachable Traefik, has no version to compare and so no notice.
 - **Who sees what.** Admins get a banner on every page, dismissed per version in that browser (`localStorage`). The Settings page shows both versions to everyone. In the Docker image Traefik is upgraded with the Panel, so its update is shown in Settings but not as a banner (`traefikBundled`, true for the `s6` controller).

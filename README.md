@@ -28,6 +28,8 @@ thing is one small Go binary with the web interface built in.
 - **Access Lists**: restrict a Proxy Host to given networks, to users with a
   password (basic authentication), or both.
 - **Users with roles**: `admin` can change everything, `viewer` can only look.
+- **Update notices** when a newer version of the Panel or of Traefik is released (can be
+  turned off).
 - **Backup and restore** from the command line.
 - Routing keeps working while the Panel is stopped or crashed: Traefik runs as its
   own process and reads the files the Panel wrote.

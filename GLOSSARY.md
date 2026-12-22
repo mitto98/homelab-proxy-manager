@@ -22,4 +22,6 @@
 
 **Access Log** — Traefik's one-line-per-request log of the traffic it routes. Off by default; turned on in Settings, read on the Logs page. Not the same as an audit log of Panel changes, which v1 does not have.
 
+**Update Notice** — A message to administrators that a newer release of the Panel or of Traefik exists, from the Panel's daily check of GitHub. It only informs: the Panel never downloads or installs anything. On by default; turned off in Settings.
+
 **User** — A person who can sign in to the Panel. The first User is the administrator created at first run.

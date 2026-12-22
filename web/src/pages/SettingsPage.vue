@@ -6,6 +6,7 @@ import AccessLogSection from '@/components/settings/AccessLogSection.vue'
 import EntrypointsSection from '@/components/entrypoints/EntrypointsSection.vue'
 import DnsProviderSection from '@/components/settings/DnsProviderSection.vue'
 import TraefikLogSection from '@/components/settings/TraefikLogSection.vue'
+import UpdatesSection from '@/components/settings/UpdatesSection.vue'
 import { useDnsProvidersQuery, useDnsSettingsQuery } from '@/dns/queries'
 import { useLogSettingsQuery } from '@/logs/queries'
 
@@ -41,5 +42,6 @@ function retry() {
     <EntrypointsSection />
     <TraefikLogSection :logs="logs.data.value!" />
     <AccessLogSection :logs="logs.data.value!" />
+    <UpdatesSection />
   </div>
 </template>

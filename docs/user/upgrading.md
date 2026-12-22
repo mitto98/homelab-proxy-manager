@@ -9,6 +9,21 @@ the upgrade into the older version.
 The installed version: `homelab-proxy-manager version` (in Docker:
 `docker compose exec homelab-proxy-manager homelab-proxy-manager version`).
 
+## Knowing when there is something new
+
+Once a day the Panel asks GitHub which versions of itself and of Traefik are released, and
+shows administrators a notice with a link to the release notes. It never downloads or
+installs anything. A dismissed notice stays away, in that browser, until a newer version.
+
+- Stable installations hear about stable releases only; a pre-release also hears about
+  newer pre-releases.
+- Only Traefik v3.x versions are announced.
+- In Docker, Traefik is part of the image, so its newer versions are listed in
+  **Settings**, **Updates**, without a notice.
+
+An administrator turns the check off in **Settings**, **Updates**. See
+[what it sends](security.md#connections-the-panel-makes).
+
 ## Docker
 
 Change the tag in `compose.yaml` (`ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z`, where

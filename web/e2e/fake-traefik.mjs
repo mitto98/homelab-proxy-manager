@@ -9,6 +9,8 @@
 //   PUT    /__e2e/failed  {"host-3-ep-1-http": ["error one", "error two"]}  those routers are "disabled"
 //   PUT    /__e2e/down    the API stops answering (connection dropped)
 //   DELETE /__e2e         back to normal
+// It also stands in for GitHub's release lists (/github/repos/...), which the
+// Panel's update check reads through HPM_UPDATE_API.
 // Real Traefik behaviour is covered by the Go tests against a real binary.
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -59,6 +61,10 @@ createServer((req, res) => {
     })
     return
   }
+  if (path === '/github/repos/mitto98/homelab-proxy-manager/releases')
+    return body(res, [{ tag_name: 'v0.3.0-rc.1', prerelease: true }, { tag_name: 'v0.2.0' }])
+  if (path === '/github/repos/traefik/traefik/releases')
+    return body(res, [{ tag_name: 'v4.0.0' }, { tag_name: 'v2.11.40' }, { tag_name: 'v3.8.0' }])
   if (down) return req.socket.destroy()
   if (path === '/api/version') return body(res, { Version: '3.7.19' })
   if (path === '/api/http/routers') return body(res, routers())

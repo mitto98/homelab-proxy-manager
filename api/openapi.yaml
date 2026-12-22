@@ -495,6 +495,47 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /system/updates:
+    get:
+      operationId: getUpdates
+      summary: Newer releases of the Panel and of Traefik
+      description: |
+        The outcome of the Panel's daily check of GitHub's release lists. It is
+        read from memory: this request never waits for GitHub.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The installed and the newest versions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Updates" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setUpdateCheck
+      summary: Turn the daily check for new releases on or off
+      description: Never restarts Traefik. Turning it on starts a check in the background.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCheck" }
+      responses:
+        "200":
+          description: The stored switch
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateCheck" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /acme-resolvers:
     get:
       operationId: listAcmeResolvers
@@ -1660,6 +1701,36 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/SystemWarning" }
+    UpdateCheck:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: Whether the Panel asks GitHub for new releases once a day }
+    Updates:
+      type: object
+      required: [enabled, checkedAt, error, panel, traefik, traefikBundled]
+      properties:
+        enabled: { type: boolean, description: "Whether the daily check is on. While it is off nothing is reported as newer." }
+        checkedAt: { type: string, format: date-time, nullable: true, description: "The last check that worked, `null` if none since the Panel started" }
+        error: { type: string, description: Why the latest check failed; empty when it did not }
+        panel: { $ref: "#/components/schemas/ComponentVersion" }
+        traefik: { $ref: "#/components/schemas/ComponentVersion" }
+        traefikBundled:
+          type: boolean
+          description: Traefik is part of the Docker image, so it is upgraded with the Panel and not on its own.
+    ComponentVersion:
+      type: object
+      required: [current, latest, updateAvailable, url]
+      properties:
+        current: { type: string, description: "The installed version without a leading `v`; empty when Traefik is unreachable" }
+        latest:
+          type: string
+          description: |
+            The newest suitable release: prereleases only count for an installed
+            prerelease, and Traefik stays within the supported major version.
+            Empty when unknown.
+        updateAvailable: { type: boolean }
+        url: { type: string, description: The release page of `latest`; empty when unknown }
     AcmeResolverInput:
       description: |
         The editable fields of an ACME Resolver. `name` must be unique (ignoring

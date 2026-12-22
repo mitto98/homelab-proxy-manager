@@ -52,6 +52,12 @@ If it says "The saved credentials cannot be read (the secret key changed)", the
 `secret.key` of this installation is not the one that encrypted them: enter the values
 again, or put the right key back ([backup and restore](backup-restore.md)).
 
+## Settings: updates
+
+**Updates** shows the installed and the newest versions of the Panel and of Traefik, and
+turns the daily check on or off ([upgrading](upgrading.md#knowing-when-there-is-something-new)).
+Viewers can read it.
+
 ## Where other settings are
 
 | What | Where |

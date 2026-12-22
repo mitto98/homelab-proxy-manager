@@ -540,6 +540,8 @@ Every change to hosts goes through `internal/apply`, which renders
 section 7) with the pure functions in `internal/render`.
 
 - `HPM_DATA_DIR` (default `./data`) holds `panel.db` and the generated files.
+- `HPM_UPDATE_API` (default `https://api.github.com`) is where the daily update check reads the
+  release lists. The e2e run points it at `fake-traefik.mjs`, so tests never reach GitHub.
 - `HPM_TRAEFIK_CONTROLLER` selects how Traefik is restarted when `traefik.yml`
   changes: `none` (the default; the Panel runs without Traefik installed) or `s6`
   (the Docker image; runs `s6-svc -r /run/service/traefik`, directory overridable

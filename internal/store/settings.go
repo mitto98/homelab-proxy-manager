@@ -13,9 +13,9 @@ func (t *Tx) GetSettings(ctx context.Context) (model.Settings, error) {
 	var def sql.NullInt64
 	err := t.q.QueryRowContext(ctx,
 		`SELECT api_port, default_acme_email, default_resolver_id,
-		        traefik_log_level, access_log
+		        traefik_log_level, access_log, check_updates
 		   FROM settings WHERE id = 1`).
-		Scan(&s.APIPort, &s.DefaultACMEEmail, &def, &s.TraefikLogLevel, &s.AccessLog)
+		Scan(&s.APIPort, &s.DefaultACMEEmail, &def, &s.TraefikLogLevel, &s.AccessLog, &s.CheckUpdates)
 	if def.Valid {
 		id := def.Int64
 		s.DefaultResolverID = &id
@@ -38,10 +38,10 @@ func (t *Tx) UpdateSettings(ctx context.Context, s model.Settings) error {
 	_, err := t.q.ExecContext(ctx,
 		`UPDATE settings SET api_port = ?,
 		        default_acme_email = ?, default_resolver_id = ?,
-		        traefik_log_level = ?, access_log = ?,
+		        traefik_log_level = ?, access_log = ?, check_updates = ?,
 		        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = 1`,
 		s.APIPort, s.DefaultACMEEmail, s.DefaultResolverID,
-		s.TraefikLogLevel, s.AccessLog)
+		s.TraefikLogLevel, s.AccessLog, s.CheckUpdates)
 	return err
 }
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Eye, FileBadge, KeyRound, Pencil, RefreshCw } from '@lucide/vue'
+import ActionTooltip from '@/components/ActionTooltip.vue'
 import { useCanWrite } from '@/composables/useCanWrite'
 import type { CustomCertificate } from '@/api/client'
 import { expiryDate } from '@/certificates/schema'
@@ -19,6 +21,7 @@ const emit = defineEmits<{
   add: []
   edit: [certificate: CustomCertificate]
   reissue: [certificate: CustomCertificate]
+  downloadKey: [certificate: CustomCertificate]
 }>()
 const canWrite = useCanWrite()
 </script>
@@ -58,23 +61,50 @@ const canWrite = useCanWrite()
               </div>
             </TableCell>
             <TableCell class="text-right">
-              <Button
-                v-if="canWrite && c.authorityId"
-                variant="ghost"
-                size="sm"
-                :aria-label="`Reissue ${c.name}`"
-                @click="emit('reissue', c)"
-              >
-                Reissue
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-label="`${canWrite ? 'Edit' : 'View'} ${c.name}`"
-                @click="emit('edit', c)"
-              >
-                {{ canWrite ? 'Edit' : 'View' }}
-              </Button>
+              <div class="flex items-center justify-end gap-1">
+                <ActionTooltip label="Download the certificate chain">
+                  <Button variant="ghost" size="icon-sm" as-child>
+                    <a
+                      :href="`/api/custom-certificates/${c.id}/certificate`"
+                      :download="`${c.name}-fullchain.pem`"
+                      :aria-label="`Download the certificate chain of ${c.name}`"
+                    >
+                      <FileBadge aria-hidden="true" />
+                    </a>
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip v-if="canWrite && c.authorityId" label="Download the private key">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    :aria-label="`Download the private key of ${c.name}`"
+                    @click="emit('downloadKey', c)"
+                  >
+                    <KeyRound aria-hidden="true" />
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip v-if="canWrite && c.authorityId" label="Reissue">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    :aria-label="`Reissue ${c.name}`"
+                    @click="emit('reissue', c)"
+                  >
+                    <RefreshCw aria-hidden="true" />
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip :label="canWrite ? 'Edit' : 'View'">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    :aria-label="`${canWrite ? 'Edit' : 'View'} ${c.name}`"
+                    @click="emit('edit', c)"
+                  >
+                    <Pencil v-if="canWrite" aria-hidden="true" />
+                    <Eye v-else aria-hidden="true" />
+                  </Button>
+                </ActionTooltip>
+              </div>
             </TableCell>
           </TableRow>
           <TableRow v-if="certificates.length === 0">

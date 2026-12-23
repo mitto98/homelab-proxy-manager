@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -11,7 +12,8 @@ import (
 )
 
 // toCertificate maps a stored certificate to the API type. The type has no
-// private key field, so no code path can return one.
+// private key field, so no JSON answer can carry one; the key of a certificate
+// a local CA issued is served only by DownloadCustomCertificatePrivateKey.
 func toCertificate(c model.CustomCertificate) CustomCertificate {
 	return CustomCertificate{
 		Id:             c.ID,
@@ -162,4 +164,68 @@ func (s *Server) DeleteCustomCertificate(ctx context.Context, req DeleteCustomCe
 		return nil, err
 	}
 	return DeleteCustomCertificate204Response{Headers: DeleteCustomCertificate204ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
+}
+
+// DownloadCustomCertificateChain serves the stored chain, followed by the
+// signing authority's certificate when a local CA issued it: the stored PEM of
+// an issued certificate is the leaf alone, and other systems want the chain.
+func (s *Server) DownloadCustomCertificateChain(ctx context.Context, req DownloadCustomCertificateChainRequestObject) (DownloadCustomCertificateChainResponseObject, error) {
+	c, err := s.store.GetCertificate(ctx, req.Id)
+	if errors.Is(err, store.ErrNotFound) {
+		return DownloadCustomCertificateChain404JSONResponse(certificateNotFound), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	chain := c.CertificatePEM
+	if c.AuthorityID != nil {
+		// The foreign key keeps a CA that signed a certificate from being deleted.
+		a, err := s.store.GetAuthority(ctx, *c.AuthorityID)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.HasSuffix(chain, "\n") {
+			chain += "\n"
+		}
+		chain += a.CertificatePEM
+	}
+	return DownloadCustomCertificateChain200ApplicationxPemFileResponse{
+		Body:          strings.NewReader(chain),
+		ContentLength: int64(len(chain)),
+	}, nil
+}
+
+// DownloadCustomCertificatePrivateKey serves the key of a certificate a local
+// CA issued. The Panel generated that key, so this is the only way to install
+// the certificate elsewhere; an uploaded certificate's key is never served
+// (docs/adr/0002-download-keys-of-locally-issued-certificates.md).
+func (s *Server) DownloadCustomCertificatePrivateKey(ctx context.Context, req DownloadCustomCertificatePrivateKeyRequestObject) (DownloadCustomCertificatePrivateKeyResponseObject, error) {
+	c, err := s.store.GetCertificate(ctx, req.Id)
+	if errors.Is(err, store.ErrNotFound) {
+		return DownloadCustomCertificatePrivateKey404JSONResponse(certificateNotFound), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if c.AuthorityID == nil {
+		return DownloadCustomCertificatePrivateKey400JSONResponse{ErrorJSONResponse(invalidBody(&model.ValidationError{
+			Field:   "authorityId",
+			Message: "only the key of a certificate a certificate authority signed can be downloaded; an uploaded certificate's key is never returned",
+		}))}, nil
+	}
+	key, err := s.store.CertificatePrivateKey(ctx, c.ID)
+	if errors.Is(err, secrets.ErrAuthentication) || errors.Is(err, secrets.ErrMalformed) || errors.Is(err, secrets.ErrUnknownVersion) {
+		return DownloadCustomCertificatePrivateKey400JSONResponse{ErrorJSONResponse(invalidBody(&model.ValidationError{
+			Field:   "authorityId",
+			Message: "the stored key cannot be read (was secret.key replaced?); reissue the certificate",
+		}))}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return DownloadCustomCertificatePrivateKey200ApplicationxPemFileResponse{
+		Body:          bytes.NewReader(key),
+		ContentLength: int64(len(key)),
+		Headers:       DownloadCustomCertificatePrivateKey200ResponseHeaders{CacheControl: "no-store"},
+	}, nil
 }

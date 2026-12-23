@@ -216,6 +216,17 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
           body: { validityDays },
         }),
       ),
+    /**
+     * The PEM private key of a certificate a local CA signed. The server refuses
+     * (400) any other certificate; the text is kept in memory only to save it.
+     */
+    downloadCertificatePrivateKey: (id: number) =>
+      run(
+        client.GET('/custom-certificates/{id}/private-key', {
+          params: { path: { id } },
+          parseAs: 'text',
+        }),
+      ),
     /** Certificates Traefik issued, from acme.json (best effort; never an error for the file). */
     listIssuedCertificates: () => run(client.GET('/certificates/issued')),
     listAccessLists: () => run(client.GET('/access-lists')),

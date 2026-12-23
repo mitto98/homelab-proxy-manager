@@ -1063,6 +1063,66 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /custom-certificates/{id}/certificate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: downloadCustomCertificateChain
+      summary: Download the certificate chain (public PEM)
+      description: |
+        The leaf followed by its chain, never the key. For a certificate an
+        authority signed (`authorityId` is set) the authority's certificate is
+        appended, so the file is the full chain that other systems (such as
+        Proxmox VE) ask for.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The PEM chain
+          content:
+            application/x-pem-file:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /custom-certificates/{id}/private-key:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      operationId: downloadCustomCertificatePrivateKey
+      summary: Download the private key of a certificate an authority signed
+      description: |
+        The unencrypted PKCS #8 key, to install the certificate on another
+        system. Only for a certificate an authority signed (`authorityId` is
+        set; `400` with `field: authorityId` otherwise): the Panel generated
+        that key, so nobody else has it. An uploaded certificate's key is never
+        returned. A key that can no longer be decrypted (the encryption key was
+        replaced) is a `400` too. See `docs/adr/0002-download-keys-of-locally-issued-certificates.md`.
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "200":
+          description: The PEM private key
+          headers:
+            Cache-Control:
+              description: Always `no-store`, so no cache keeps the key
+              required: true
+              schema: { type: string }
+          content:
+            application/x-pem-file:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /certificates/issued:
     get:
       operationId: listIssuedCertificates

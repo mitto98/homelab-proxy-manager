@@ -14,11 +14,12 @@ import (
 	"time"
 )
 
-// This file is the only code that knows the shape of acme.json. The format is
+// This file and staging.go are the only code that knows the shape of acme.json. The format is
 // Traefik's internal storage and not a public contract (docs/research/
 // pebble-acme-ci.md section 5), so everything here is best effort: a surprise in
 // the file degrades to "unknown" and must never fail anything else. The Panel
-// opens the file read-only and never writes it.
+// writes the file for one reason only, to drop stale staging certificates
+// (staging.go).
 
 // ACMEStatus says whether acme.json could be read at all.
 type ACMEStatus string
@@ -53,13 +54,15 @@ type IssuedCertificate struct {
 // acmeFile is the part of acme.json the Panel reads. The private key and the
 // account are deliberately not declared, so they are never even decoded.
 type acmeFile map[string]*struct {
-	Certificates []struct {
-		Domain struct {
-			Main string   `json:"main"`
-			SANs []string `json:"sans"`
-		} `json:"domain"`
-		Certificate string `json:"certificate"`
-	} `json:"Certificates"`
+	Certificates []acmeCertificate `json:"Certificates"`
+}
+
+type acmeCertificate struct {
+	Domain struct {
+		Main string   `json:"main"`
+		SANs []string `json:"sans"`
+	} `json:"domain"`
+	Certificate string `json:"certificate"`
 }
 
 // ReadIssuedCertificates parses the acme.json at path. It never returns an
@@ -120,9 +123,20 @@ func parseACME(raw []byte) (ACMEStatus, []IssuedCertificate) {
 	return ACMEOK, out
 }
 
-// leafNotAfter decodes a base64 PEM bundle (leaf first) and returns the leaf's
-// expiry, or nil if any step fails.
+// leafNotAfter returns the expiry of a bundle's leaf, or nil if it cannot be
+// decoded.
 func leafNotAfter(b64 string) *time.Time {
+	cert := parseLeaf(b64)
+	if cert == nil {
+		return nil
+	}
+	t := cert.NotAfter.UTC()
+	return &t
+}
+
+// parseLeaf decodes a base64 PEM bundle (leaf first) and returns the leaf, or
+// nil if any step fails.
+func parseLeaf(b64 string) *x509.Certificate {
 	bundle, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
 		return nil
@@ -135,6 +149,5 @@ func leafNotAfter(b64 string) *time.Time {
 	if err != nil {
 		return nil
 	}
-	t := cert.NotAfter.UTC()
-	return &t
+	return cert
 }

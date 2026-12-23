@@ -37,6 +37,10 @@ resolver, **restarts Traefik** (the page tells you so). Sites are unreachable fo
 moment. Renaming a resolver does not. A resolver that a host uses cannot be deleted; the
 message lists the hosts.
 
+When a host moves from staging to production, by choosing another resolver or by turning
+the staging option off, the Panel removes its staging certificate and restarts Traefik
+once, so that a real certificate is requested.
+
 ### The three challenges
 
 | Challenge | What Let's Encrypt does | What you need | Wildcards |

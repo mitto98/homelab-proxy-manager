@@ -54,8 +54,8 @@ const (
 	// Panel's Logs page. Traefik rotates traefik.log itself; the Panel caps
 	// access.log.
 	LogsDir = "logs"
-	// ACMEFile is written by Traefik, never by the Panel; the static config only
-	// points at it.
+	// ACMEFile is written by Traefik; the static config only points at it. The
+	// Panel's one write to it is dropStaleStaging.
 	ACMEFile = "acme.json"
 )
 
@@ -74,6 +74,9 @@ type Result struct {
 	StaticChanged  bool
 	// EnvChanged says the same for traefik.env.
 	EnvChanged bool
+	// StagingDropped is true when stale staging certificates were removed from
+	// acme.json.
+	StagingDropped bool
 	// Restarted is true when the controller was asked to restart Traefik.
 	Restarted bool
 	// RestartErr is the controller's error, if any. It does not fail the apply.
@@ -187,13 +190,13 @@ func (a *Applier) DynamicDir() string { return a.dynDir }
 // LogsDir is the directory Traefik writes its log files into.
 func (a *Applier) LogsDir() string { return a.logsDir }
 
-// ACMEPath is the absolute path of acme.json. Traefik writes it; the Panel only
-// ever reads it, to list issued certificates.
+// ACMEPath is the absolute path of acme.json, for listing issued certificates.
 func (a *Applier) ACMEPath() string { return a.acmeP }
 
 func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result, error) {
 	var dynamic, static, envFile []byte
 	var certFiles []render.CertFile
+	var stale func(resolver string, names []string) bool
 	err := a.st.WithTx(ctx, func(tx *store.Tx) error {
 		// 1. Apply the change.
 		if change != nil {
@@ -256,6 +259,7 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 			return err
 		}
 		certFiles = m.CertFiles
+		stale = staleStaging(hosts, resolvers)
 		if envFile, err = a.renderEnv(ctx, tx); err != nil {
 			return err
 		}
@@ -267,13 +271,13 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 	}
 
 	// 5. Write the files.
-	res, err := a.publish(dynamic, static, envFile, certFiles)
+	res, err := a.publish(dynamic, static, envFile, certFiles, stale)
 	if err != nil {
 		return res, err
 	}
 	// 6. Restart Traefik only if the static config or the env file content
-	// changed: Traefik reads both once, at start.
-	if res.StaticChanged || res.EnvChanged {
+	// changed, or acme.json was edited: Traefik reads all three once, at start.
+	if res.StaticChanged || res.EnvChanged || res.StagingDropped {
 		res.Restarted = true
 		if err := a.ctrl.Restart(ctx); err != nil {
 			res.RestartErr = err
@@ -286,11 +290,11 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 // publish writes the dynamic file first, then the static one. Files are only
 // replaced when their content differs, which also keeps Traefik's file watcher
 // quiet for changes that do not alter a file.
-func (a *Applier) publish(dynamic, static, envFile []byte, certFiles []render.CertFile) (res Result, err error) {
+func (a *Applier) publish(dynamic, static, envFile []byte, certFiles []render.CertFile, stale func(resolver string, names []string) bool) (res Result, err error) {
 	// Record the time even when a later write fails: the dynamic file may
 	// already have changed, and Traefik is then reloading.
 	defer func() {
-		if res.DynamicChanged || res.StaticChanged || res.EnvChanged {
+		if res.DynamicChanged || res.StaticChanged || res.EnvChanged || res.StagingDropped {
 			a.lastApply.Store(a.now().UnixNano())
 		}
 	}()
@@ -310,6 +314,9 @@ func (a *Applier) publish(dynamic, static, envFile []byte, certFiles []render.Ce
 	if err := a.removeStaleCertFiles(certFiles); err != nil {
 		return res, fmt.Errorf("remove old certificate files: %w", err)
 	}
+	// Before the two files below: with systemd, writing either one is what
+	// restarts Traefik, which must then find acme.json already edited.
+	res.StagingDropped = a.dropStaleStaging(stale)
 	// The env file goes before the static config so that a restart triggered by
 	// either one reads the new credentials. Mode 0600: it holds secrets.
 	if res.EnvChanged, err = a.writeFileIfChanged(filepath.Dir(a.staticP), EnvFile, envFile, certFileMode); err != nil {
@@ -317,6 +324,13 @@ func (a *Applier) publish(dynamic, static, envFile []byte, certFiles []render.Ce
 	}
 	if res.StaticChanged, err = a.writeIfChanged(filepath.Dir(a.staticP), StaticFile, static); err != nil {
 		return res, fmt.Errorf("write static config: %w (the change is stored; files are rewritten by the next apply or start)", err)
+	}
+	if res.StagingDropped && !res.StaticChanged && !res.EnvChanged {
+		// The systemd path unit watches traefik.yml, not acme.json, which
+		// Traefik writes itself. Replacing the file with the same content fires it.
+		if err := a.replaceFile(filepath.Dir(a.staticP), StaticFile, static, fileMode); err != nil {
+			return res, fmt.Errorf("write static config: %w (the change is stored; restart Traefik to apply it)", err)
+		}
 	}
 	return res, nil
 }

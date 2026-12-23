@@ -318,7 +318,8 @@ The e2e spec `07-custom-certificates.spec.ts` needs the `openssl` CLI to make ce
 `ExpiryBadge.vue`, which shows a neutral "unknown" for a `null` expiry, and explains a
 `missing` or `unreadable` `acme.json` in a notice. The backend side is one helper,
 `internal/traefik/acme.go`; its tests build `acme.json` fixtures with `internal/testcert`,
-so no Traefik or ACME server is needed. Do not write to `acme.json` from the Panel.
+so no Traefik or ACME server is needed. The Panel's only write to
+`acme.json` removes stale staging certificates (`internal/apply/staging.go`, ADR 0003).
 
 ### Custom certificates on the backend
 
@@ -549,7 +550,8 @@ section 7) with the pure functions in `internal/render`.
 - `traefik.yml` holds the ACME resolvers (`certificatesResolvers`, one
   `resolver-<id>` per resolver, `acme.json` in the data directory). Only a change
   that alters those bytes restarts Traefik: a resolver's email, challenge or
-  staging flag does, a rename or a host change does not. The golden tests are
+  staging flag does, a rename or a host change does not (except to drop a stale
+  staging certificate, ADR 0003). The golden tests are
   `static-*-resolver*.golden.yml` (including TLS-ALPN, `tlsChallenge: {}`);
   `TestStaticIgnoresHosts` pins that hosts never reach `traefik.yml`.
 - A resolver in use cannot be deleted. `Tx.HostsUsingResolver` reads

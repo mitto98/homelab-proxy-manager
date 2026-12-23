@@ -47,7 +47,7 @@ describe('HostsPage', () => {
 // The sheet renders in a portal, so drive it through the document.
 function click(text: string) {
   const el = [...document.body.querySelectorAll('button')].find(
-    (b) => b.textContent?.trim() === text,
+    (b) => (b.textContent?.trim() || b.getAttribute('aria-label')) === text,
   )
   if (!el) throw new Error(`no button ${text}`)
   el.click()
@@ -110,7 +110,7 @@ describe('HostsPage management', () => {
     })
     const { wrapper } = await mountApp('/hosts')
     await settle()
-    click('Edit')
+    click('Edit app.example.com')
     await settle()
     expect(document.body.textContent).toContain('Edit Proxy Host')
     fill('Port', '9090')

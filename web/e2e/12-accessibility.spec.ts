@@ -305,6 +305,9 @@ test.describe('accessibility', () => {
       }
     })
     expect(indicator.outline || indicator.ring).toBe(true)
+    // The icon's name shows as a tooltip.
+    await expect(page.getByRole('tooltip')).toHaveCount(1)
+    await expect(page.getByRole('tooltip')).toHaveText('Edit')
 
     // Enter opens the slide-over and focus moves into it.
     await page.keyboard.press('Enter')
@@ -327,6 +330,16 @@ test.describe('accessibility', () => {
     await page.keyboard.press('Escape')
     await expect(sheet).toBeHidden()
     await expect(edit).toBeFocused()
+  })
+
+  test('mouse: closing a slide-over leaves no tooltip over the table', async ({ page }) => {
+    await signIn(page)
+    const edit = page.getByRole('button', { name: 'Edit a11y.example.com' })
+    await edit.click()
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog(page)).toBeHidden()
+    await expect(edit).toBeFocused()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
   })
 
   test('keyboard: add form opens from the button and returns focus', async ({ page }) => {

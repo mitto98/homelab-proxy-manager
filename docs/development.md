@@ -225,6 +225,13 @@ to add or edit one.
   (`keepValuesOnUnmount`): the skip-TLS-verify switch is only rendered for
   `https`, and dropping its value would make the schema reject the host.
 
+### Row actions in tables
+
+Actions at the end of a table row are icon buttons (`size="icon-sm"`) inside
+`components/ActionTooltip.vue`, with an `aria-label` that names the row ("Edit
+nas.example.com"). Every table opens a row with `components/EditAction.vue`, which
+shows a pencil (Edit), or an eye (View) to users who cannot write.
+
 ### The Redirection Hosts page (slice 5.5)
 
 `src/pages/RedirectionHostsPage.vue` follows the Proxy Hosts page piece by

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Eye, FileBadge, KeyRound, Pencil, RefreshCw } from '@lucide/vue'
+import { FileBadge, KeyRound, RefreshCw } from '@lucide/vue'
 import ActionTooltip from '@/components/ActionTooltip.vue'
+import EditAction from '@/components/EditAction.vue'
 import { useCanWrite } from '@/composables/useCanWrite'
 import type { CustomCertificate } from '@/api/client'
 import { expiryDate } from '@/certificates/schema'
@@ -93,17 +94,7 @@ const canWrite = useCanWrite()
                     <RefreshCw aria-hidden="true" />
                   </Button>
                 </ActionTooltip>
-                <ActionTooltip :label="canWrite ? 'Edit' : 'View'">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    :aria-label="`${canWrite ? 'Edit' : 'View'} ${c.name}`"
-                    @click="emit('edit', c)"
-                  >
-                    <Pencil v-if="canWrite" aria-hidden="true" />
-                    <Eye v-else aria-hidden="true" />
-                  </Button>
-                </ActionTooltip>
+                <EditAction :name="c.name" @open="emit('edit', c)" />
               </div>
             </TableCell>
           </TableRow>

@@ -430,11 +430,11 @@ describe('Custom tab', () => {
       for (const [name, tip] of cases) {
         const el = wrapper.get(`[aria-label="${name}"]`)
         expect(el.text()).toBe('')
-        await el.trigger('focus')
+        ;(el.element as HTMLElement).focus()
         await vi.waitFor(() =>
           expect(document.body.querySelector('[role=tooltip]')?.textContent).toBe(tip),
         )
-        await el.trigger('blur')
+        ;(el.element as HTMLElement).blur()
         await vi.waitFor(() => expect(document.body.querySelector('[role=tooltip]')).toBeNull())
       }
     })

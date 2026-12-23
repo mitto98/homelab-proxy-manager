@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EditAction from '@/components/EditAction.vue'
 import {
   createColumnHelper,
   FlexRender,
@@ -149,16 +150,12 @@ const columns = columnHelper.columns([
     id: 'actions',
     header: () => h('span', { class: 'sr-only' }, 'Actions'),
     cell: ({ row }) =>
-      h(
-        Button,
-        {
-          variant: 'ghost',
-          size: 'sm',
-          'aria-label': `${canWrite.value ? 'Edit' : 'View'} ${row.original.domains[0]}`,
-          onClick: () => emit('edit', row.original),
-        },
-        () => (canWrite.value ? 'Edit' : 'View'),
-      ),
+      h('div', { class: 'flex justify-end' }, [
+        h(EditAction, {
+          name: row.original.domains[0] ?? '',
+          onOpen: () => emit('edit', row.original),
+        }),
+      ]),
   }),
 ])
 

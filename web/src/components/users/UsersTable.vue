@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EditAction from '@/components/EditAction.vue'
 import type { User } from '@/api/client'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import { Badge } from '@/components/ui/badge'
@@ -46,14 +47,7 @@ const created = (iso: string) => new Date(iso).toLocaleDateString()
             </TableCell>
             <TableCell>{{ created(u.createdAt) }}</TableCell>
             <TableCell class="text-right">
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-label="`Edit ${u.username}`"
-                @click="emit('edit', u)"
-              >
-                Edit
-              </Button>
+              <EditAction :name="u.username" @open="emit('edit', u)" />
             </TableCell>
           </TableRow>
           <TableRow v-if="users.length === 0">

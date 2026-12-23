@@ -33,7 +33,7 @@ describe('HostsTable', () => {
       'Actions',
     ])
     expect(w.findAll('tbody tr')).toHaveLength(2)
-    expect(w.findAll('button').filter((b) => b.text() === 'Edit')).toHaveLength(2)
+    expect(w.findAll('button[aria-label^="Edit "]')).toHaveLength(2)
   })
 
   it('shows the first domain with a +n badge listing all domains', () => {
@@ -134,10 +134,7 @@ describe('HostsTable', () => {
 
   it('emits edit with the host and add from the buttons', async () => {
     const w = mountTable()
-    await w
-      .findAll('button')
-      .find((b) => b.text() === 'Edit')!
-      .trigger('click')
+    await w.get('button[aria-label^="Edit "]').trigger('click')
     expect(w.emitted('edit')?.[0]).toEqual([hosts[0]])
     await w
       .findAll('button')

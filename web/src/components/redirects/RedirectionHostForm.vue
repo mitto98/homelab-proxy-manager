@@ -11,6 +11,7 @@ import { useEntrypointsQuery } from '@/entrypoints/queries'
 import ServedOnField from '@/components/entrypoints/ServedOnField.vue'
 import { newHostEntrypointIds } from '@/entrypoints/schema'
 import { expiryOf } from '@/certificates/schema'
+import CertificateKeptNote from '@/components/certificates/CertificateKeptNote.vue'
 import FormSection from '@/components/FormSection.vue'
 import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
 import { useCanWrite } from '@/composables/useCanWrite'
@@ -97,6 +98,12 @@ const noCertificateSources = computed(
 )
 const hasCertificate = computed(
   () => values.acmeResolverId != null || values.customCertificateId != null,
+)
+const resolverChanged = computed(
+  () =>
+    props.host?.acmeResolverId != null &&
+    values.acmeResolverId != null &&
+    values.acmeResolverId !== props.host.acmeResolverId,
 )
 // The one select holds both kinds: "acme:<id>" and "custom:<id>", or '' for none.
 const certificateChoice = computed(() => {
@@ -315,6 +322,7 @@ defineExpose({ dirty })
                 </NativeSelectOptGroup>
               </NativeSelect>
             </FormControl>
+            <CertificateKeptNote v-if="resolverChanged" />
             <p
               v-if="noCertificateSources"
               class="text-muted-foreground text-sm"

@@ -15,12 +15,11 @@ import (
 	"github.com/mitto98/homelab-proxy-manager/internal/traefiktest"
 )
 
-// A host with a staging certificate moves to a production resolver: Traefik,
-// restarted, must obtain a new certificate and serve it. The staging certificate
-// is planted in acme.json, because Pebble's issuer is not named like Let's
-// Encrypt's staging ones. Without the Panel dropping it, Traefik finds the
-// domain covered and never contacts the CA.
-func TestPebbleAfterStaging(t *testing.T) {
+// A host with a staging certificate moves to a production resolver. The move
+// changes only dynamic configuration, so Traefik keeps the certificate; deleting it
+// must make a restarted Traefik obtain a new one from the new resolver. The old
+// certificate is planted in acme.json, signed by a CA of the test.
+func TestPebbleAfterDeletingACertificate(t *testing.T) {
 	t.Parallel()
 	const domain = "moved.test.example"
 	ports := traefiktest.FreePorts(t, 3)
@@ -67,8 +66,23 @@ func TestPebbleAfterStaging(t *testing.T) {
 	}
 
 	res = do(t, c, "PUT", fmt.Sprintf("%s/api/hosts/%d", ts.URL, host.Id), body(prod))
-	if res.StatusCode != http.StatusOK || res.Header.Get("X-Traefik-Restarted") != "true" {
-		t.Errorf("move host: %d, X-Traefik-Restarted %q, want 200 and true", res.StatusCode, res.Header.Get("X-Traefik-Restarted"))
+	if res.StatusCode != http.StatusOK || res.Header.Get("X-Traefik-Restarted") != "false" {
+		t.Errorf("move host: %d, X-Traefik-Restarted %q, want 200 and false", res.StatusCode, res.Header.Get("X-Traefik-Restarted"))
+	}
+	var issued IssuedCertificates
+	if err := json.NewDecoder(do(t, c, "GET", ts.URL+"/api/certificates/issued", "").Body).Decode(&issued); err != nil {
+		t.Fatal(err)
+	}
+	if len(issued.Certificates) != 1 {
+		t.Fatalf("issued = %+v, want the planted certificate", issued)
+	}
+	certURL := ts.URL + "/api/certificates/issued/" + issued.Certificates[0].Id
+	res = do(t, c, "DELETE", certURL, "")
+	if res.StatusCode != http.StatusNoContent || res.Header.Get("X-Traefik-Restarted") != "true" {
+		t.Errorf("delete: %d, X-Traefik-Restarted %q, want 204 and true", res.StatusCode, res.Header.Get("X-Traefik-Restarted"))
+	}
+	if res = do(t, c, "DELETE", certURL, ""); res.StatusCode != http.StatusNotFound {
+		t.Errorf("delete again: %d, want 404", res.StatusCode)
 	}
 
 	static, err := os.ReadFile(filepath.Join(data, "traefik.yml"))

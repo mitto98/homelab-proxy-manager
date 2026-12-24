@@ -686,6 +686,18 @@ describe('SSL section', () => {
     expect(['Force HTTPS', 'HSTS', 'Include subdomains'].map(disabled)).toEqual([true, true, true])
   })
 
+  it('says that changing the resolver keeps the issued certificate', async () => {
+    const note = () => document.body.querySelector('[data-testid=certificate-kept]')
+    await open(host({ id: 7, acmeResolverId: 1 }))
+    expect(note()).toBeNull()
+    await pick('acme:2')
+    expect(note()?.textContent).toContain('until you delete it in the Issued tab')
+    await pick('acme:1')
+    expect(note()).toBeNull()
+    await pick('')
+    expect(note()).toBeNull()
+  })
+
   it('turning HSTS off turns subdomains off', async () => {
     await open(host({ id: 7, acmeResolverId: 1, hstsEnabled: true, hstsIncludeSubdomains: true }))
     await byLabel('HSTS').trigger('click')

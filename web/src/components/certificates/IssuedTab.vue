@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useIssuedCertificatesQuery } from '@/certificates/queries'
+import { Trash2 } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { ApiError, type IssuedCertificate } from '@/api/client'
+import { useDeleteIssuedCertificate, useIssuedCertificatesQuery } from '@/certificates/queries'
 import { EXPIRY_WARNING_DAYS, expiryDate } from '@/certificates/schema'
+import ActionTooltip from '@/components/ActionTooltip.vue'
 import ExpiryBadge from '@/components/certificates/ExpiryBadge.vue'
+import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
+import { Button } from '@/components/ui/button'
 import {
   Table,
   TableBody,
@@ -14,8 +19,43 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useCanWrite } from '@/composables/useCanWrite'
+import { notifyNetworkError, pushToast } from '@/toasts'
 
+const canWrite = useCanWrite()
 const issued = useIssuedCertificatesQuery()
+const remove = useDeleteIssuedCertificate()
+
+const domainsOf = (c: IssuedCertificate) =>
+  [c.main, ...c.sans.filter((s) => s !== c.main)].join(', ')
+
+const deleting = ref<IssuedCertificate | null>(null)
+const confirmOpen = ref(false)
+function askDelete(c: IssuedCertificate) {
+  deleting.value = c
+  confirmOpen.value = true
+}
+const confirmDescription = computed(
+  () =>
+    `The certificate for ${deleting.value ? domainsOf(deleting.value) : 'these domains'} is removed and ` +
+    'Traefik restarts, so every site is unreachable for a moment. If a host uses a resolver for these ' +
+    'domains, Traefik then requests a new certificate; until it arrives, browsers show a warning. ' +
+    "Let's Encrypt issues at most 5 certificates a week for the same domains.",
+)
+function deleteCertificate() {
+  if (!deleting.value) return
+  remove.mutate(deleting.value.id, {
+    onError(e) {
+      if (notifyNetworkError(e)) return
+      pushToast(
+        'error',
+        e instanceof ApiError && e.status === 404
+          ? e.message
+          : 'Could not delete the certificate. Try again.',
+      )
+    },
+  })
+}
 
 // Why the list is empty when the file could not be read: "nothing issued yet"
 // and "cannot tell" must not look the same.
@@ -53,15 +93,16 @@ const notice = computed(() => {
             <TableHead>Domains</TableHead>
             <TableHead>Resolver</TableHead>
             <TableHead>Expires</TableHead>
+            <TableHead v-if="canWrite"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           <TableRow
-            v-for="(c, i) in issued.data.value.certificates"
-            :key="`${c.resolver}-${c.main}-${i}`"
+            v-for="c in issued.data.value.certificates"
+            :key="c.id"
             data-testid="issued-row"
           >
-            <TableCell>{{ [c.main, ...c.sans.filter((s) => s !== c.main)].join(', ') }}</TableCell>
+            <TableCell>{{ domainsOf(c) }}</TableCell>
             <TableCell>{{ c.resolverName ?? c.resolver }}</TableCell>
             <TableCell>
               <div class="flex items-center gap-2">
@@ -69,14 +110,35 @@ const notice = computed(() => {
                 <ExpiryBadge :not-after="c.notAfter" />
               </div>
             </TableCell>
+            <TableCell v-if="canWrite" class="text-right">
+              <ActionTooltip label="Delete">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :aria-label="`Delete the certificate for ${domainsOf(c)}`"
+                  :disabled="remove.isPending.value"
+                  @click="askDelete(c)"
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </ActionTooltip>
+            </TableCell>
           </TableRow>
           <TableRow v-if="issued.data.value.certificates.length === 0">
-            <TableCell :colspan="3">
+            <TableCell :colspan="canWrite ? 4 : 3">
               <EmptyState title="No issued certificates" />
             </TableCell>
           </TableRow>
         </TableBody>
       </Table>
     </div>
+    <ConfirmDialog
+      v-model:open="confirmOpen"
+      title="Delete this certificate?"
+      :description="confirmDescription"
+      confirm-label="Delete certificate"
+      cancel-label="Keep certificate"
+      @confirm="deleteCertificate"
+    />
   </div>
 </template>

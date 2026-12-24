@@ -2,11 +2,14 @@ package traefik
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -14,12 +17,11 @@ import (
 	"time"
 )
 
-// This file and staging.go are the only code that knows the shape of acme.json. The format is
+// This file and acme_delete.go are the only code that knows the shape of acme.json. The format is
 // Traefik's internal storage and not a public contract (docs/research/
 // pebble-acme-ci.md section 5), so everything here is best effort: a surprise in
 // the file degrades to "unknown" and must never fail anything else. The Panel
-// writes the file for one reason only, to drop stale staging certificates
-// (staging.go).
+// writes the file only to delete a certificate (acme_delete.go).
 
 // ACMEStatus says whether acme.json could be read at all.
 type ACMEStatus string
@@ -41,6 +43,8 @@ const maxACMEFile = 32 << 20
 
 // IssuedCertificate is one certificate Traefik obtained.
 type IssuedCertificate struct {
+	// ID identifies this very certificate: a renewed one has another ID.
+	ID string
 	// Resolver is the key under which Traefik stored it ("resolver-<id>" for
 	// resolvers the Panel generated).
 	Resolver string
@@ -63,6 +67,14 @@ type acmeCertificate struct {
 		SANs []string `json:"sans"`
 	} `json:"domain"`
 	Certificate string `json:"certificate"`
+}
+
+// id is a hash because the file has no identifier of its own, and an index
+// would name another certificate once Traefik adds or replaces one.
+func (c acmeCertificate) id(resolver string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q %q %q %q", resolver, c.Domain.Main, c.Domain.SANs, c.Certificate)
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // ReadIssuedCertificates parses the acme.json at path. It never returns an
@@ -101,6 +113,7 @@ func parseACME(raw []byte) (ACMEStatus, []IssuedCertificate) {
 		}
 		for _, c := range r.Certificates {
 			out = append(out, IssuedCertificate{
+				ID:       c.id(resolver),
 				Resolver: resolver,
 				Main:     c.Domain.Main,
 				SANs:     append([]string{}, c.Domain.SANs...),
@@ -123,20 +136,9 @@ func parseACME(raw []byte) (ACMEStatus, []IssuedCertificate) {
 	return ACMEOK, out
 }
 
-// leafNotAfter returns the expiry of a bundle's leaf, or nil if it cannot be
-// decoded.
+// leafNotAfter decodes a base64 PEM bundle (leaf first) and returns the leaf's
+// expiry, or nil if any step fails.
 func leafNotAfter(b64 string) *time.Time {
-	cert := parseLeaf(b64)
-	if cert == nil {
-		return nil
-	}
-	t := cert.NotAfter.UTC()
-	return &t
-}
-
-// parseLeaf decodes a base64 PEM bundle (leaf first) and returns the leaf, or
-// nil if any step fails.
-func parseLeaf(b64 string) *x509.Certificate {
 	bundle, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
 		return nil
@@ -149,5 +151,6 @@ func parseLeaf(b64 string) *x509.Certificate {
 	if err != nil {
 		return nil
 	}
-	return cert
+	t := cert.NotAfter.UTC()
+	return &t
 }

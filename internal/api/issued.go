@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/render"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
 )
@@ -13,6 +15,8 @@ import (
 type acmeInfo interface {
 	// ACMEPath is where Traefik keeps acme.json.
 	ACMEPath() string
+	// DeleteIssuedCertificate removes a certificate from it and restarts Traefik.
+	DeleteIssuedCertificate(ctx context.Context, id string) (apply.Result, error)
 }
 
 // ListIssuedCertificates reads acme.json, read-only and best effort. Whatever
@@ -38,11 +42,28 @@ func (s *Server) ListIssuedCertificates(ctx context.Context, _ ListIssuedCertifi
 		}
 	}
 	for _, c := range certs {
-		item := IssuedCertificate{Resolver: c.Resolver, Main: c.Main, Sans: c.SANs, NotAfter: c.NotAfter}
+		item := IssuedCertificate{Id: c.ID, Resolver: c.Resolver, Main: c.Main, Sans: c.SANs, NotAfter: c.NotAfter}
 		if n, ok := names[c.Resolver]; ok {
 			item.ResolverName = &n
 		}
 		out.Certificates = append(out.Certificates, item)
 	}
 	return ListIssuedCertificates200JSONResponse(out), nil
+}
+
+// DeleteIssuedCertificate deletes a certificate from acme.json (ADR 0003).
+func (s *Server) DeleteIssuedCertificate(ctx context.Context, req DeleteIssuedCertificateRequestObject) (DeleteIssuedCertificateResponseObject, error) {
+	info, ok := s.applier.(acmeInfo)
+	if !ok {
+		return nil, errors.New("the applier cannot delete issued certificates")
+	}
+	res, err := info.DeleteIssuedCertificate(ctx, req.Id)
+	if errors.Is(err, traefik.ErrNoSuchCertificate) {
+		return DeleteIssuedCertificate404JSONResponse{
+			Error: "Traefik no longer has this certificate; it may have been renewed. Reload the list."}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return DeleteIssuedCertificate204Response{Headers: DeleteIssuedCertificate204ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }

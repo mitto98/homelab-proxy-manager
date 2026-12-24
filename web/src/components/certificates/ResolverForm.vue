@@ -17,6 +17,7 @@ import {
 } from '@/acme/schema'
 import { ApiError, type AcmeResolver } from '@/api/client'
 import { notifyNetworkError } from '@/toasts'
+import CertificateKeptNote from '@/components/certificates/CertificateKeptNote.vue'
 import FormSection from '@/components/FormSection.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
@@ -212,6 +213,7 @@ defineExpose({ dirty })
         <p v-if="values.useStaging" class="text-sm text-amber-700 dark:text-amber-400">
           Staging certificates are not trusted by browsers.
         </p>
+        <CertificateKeptNote v-if="resolver && values.useStaging !== resolver.useStaging" />
       </FormSection>
 
       <div v-if="formError" role="alert" class="text-destructive space-y-2 text-sm">

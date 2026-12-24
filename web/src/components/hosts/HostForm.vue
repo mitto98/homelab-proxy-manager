@@ -18,6 +18,7 @@ import { ApiError, type Host } from '@/api/client'
 import { notifyNetworkError } from '@/toasts'
 import type { StatusView } from '@/hosts/status'
 import StatusBox from '@/components/hosts/StatusBox.vue'
+import CertificateKeptNote from '@/components/certificates/CertificateKeptNote.vue'
 import FormSection from '@/components/FormSection.vue'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
@@ -110,6 +111,12 @@ const noCertificateSources = computed(
 )
 const hasCertificate = computed(
   () => values.acmeResolverId != null || values.customCertificateId != null,
+)
+const resolverChanged = computed(
+  () =>
+    props.host?.acmeResolverId != null &&
+    values.acmeResolverId != null &&
+    values.acmeResolverId !== props.host.acmeResolverId,
 )
 // The one select holds both kinds: "acme:<id>" and "custom:<id>", or '' for none.
 const certificateChoice = computed(() => {
@@ -413,6 +420,7 @@ defineExpose({ dirty })
                 (it needs a DNS provider in Settings).
               </template>
             </p>
+            <CertificateKeptNote v-if="resolverChanged" />
             <p
               v-if="noCertificateSources"
               class="text-muted-foreground text-sm"

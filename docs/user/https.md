@@ -37,6 +37,19 @@ resolver, **restarts Traefik** (the page tells you so). Sites are unreachable fo
 moment. Renaming a resolver does not. A resolver that a host uses cannot be deleted; the
 message lists the hosts.
 
+### Replacing a certificate
+
+Traefik keeps using a certificate it already has, even after you choose another resolver
+for the host or turn the staging option off. To get a new one, for example when moving
+from staging to production, make that change first, then open the **Issued** tab and
+delete the old certificate (administrators only). Traefik restarts, so sites are
+unreachable for a moment, and requests a new certificate from the host's current
+resolver. Until it arrives browsers show a warning. If the old certificate is still
+listed afterwards, delete it again: Traefik was saving another one at that moment.
+
+Let's Encrypt issues at most 5 certificates a week for the same domains, so do not delete
+production certificates repeatedly.
+
 ### The three challenges
 
 | Challenge | What Let's Encrypt does | What you need | Wildcards |

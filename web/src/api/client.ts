@@ -229,6 +229,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
       ),
     /** Certificates Traefik issued, from acme.json (best effort; never an error for the file). */
     listIssuedCertificates: () => run(client.GET('/certificates/issued')),
+    /** Deletes one from acme.json and restarts Traefik, which requests a new one if a host needs it. */
+    deleteIssuedCertificate: (id: string) =>
+      runApplied(client.DELETE('/certificates/issued/{id}', { params: { path: { id } } })),
     listAccessLists: () => run(client.GET('/access-lists')),
     createAccessList: (body: AccessListInput) => runApplied(client.POST('/access-lists', { body })),
     updateAccessList: (id: number, body: AccessListInput) =>

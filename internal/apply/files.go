@@ -47,38 +47,47 @@ func (a *Applier) writeFileIfChanged(dir, name string, content []byte, mode os.F
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, content) {
 		return false, nil
 	}
+	if err := a.replaceFile(dir, name, content, mode); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// replaceFile atomically replaces dir/name with content, even when it already
+// holds exactly that.
+func (a *Applier) replaceFile(dir, name string, content []byte, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(dir, tempPattern(name))
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer os.Remove(tmp.Name()) // no-op once renamed
 	if _, err := tmp.Write(content); err != nil {
 		tmp.Close()
-		return false, err
+		return err
 	}
 	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
-		return false, err
+		return err
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return false, err
+		return err
 	}
 	if err := tmp.Close(); err != nil {
-		return false, err
+		return err
 	}
 	if a.afterTempWritten != nil {
 		a.afterTempWritten(dir)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return false, fmt.Errorf("replace %s: %w", path, err)
+	if err := os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {
+		return fmt.Errorf("replace %s: %w", filepath.Join(dir, name), err)
 	}
 	// Make the rename durable; best effort, some filesystems refuse to sync a directory.
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		d.Close()
 	}
-	return true, nil
+	return nil
 }
 
 // tempPattern is the os.CreateTemp pattern for name's temporary file. It never

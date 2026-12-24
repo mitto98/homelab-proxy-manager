@@ -323,11 +323,12 @@ The e2e spec `07-custom-certificates.spec.ts` needs the `openssl` CLI to make ce
 ### The Issued tab
 
 `components/certificates/IssuedTab.vue` lists what Traefik issued, from
-`GET /certificates/issued` (query `['issued-certificates']`, no mutations). It reuses
+`GET /certificates/issued` (query `['issued-certificates']`), and lets an admin delete one. It reuses
 `ExpiryBadge.vue`, which shows a neutral "unknown" for a `null` expiry, and explains a
 `missing` or `unreadable` `acme.json` in a notice. The backend side is one helper,
 `internal/traefik/acme.go`; its tests build `acme.json` fixtures with `internal/testcert`,
-so no Traefik or ACME server is needed. Do not write to `acme.json` from the Panel.
+so no Traefik or ACME server is needed. The Panel's only write to
+`acme.json` is that deletion (`internal/apply/issued.go`, ADR 0003).
 
 ### Custom certificates on the backend
 

@@ -63,7 +63,9 @@ Where to look first:
 5. `401` or `403`: an [Access List](access-lists.md) applies.
 6. The host is `active` but the browser shows a certificate warning: the host has no
    certificate yet, uses a **staging** resolver (not trusted by browsers), or the
-   certificate is Traefik's default one.
+   certificate is Traefik's default one. If you already moved the host to production, the
+   old certificate is still in use: see
+   [Replacing a certificate](https.md#replacing-a-certificate).
 
 ## Certificates are not issued
 

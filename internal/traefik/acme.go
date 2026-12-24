@@ -2,11 +2,14 @@ package traefik
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -14,11 +17,11 @@ import (
 	"time"
 )
 
-// This file is the only code that knows the shape of acme.json. The format is
+// This file and acme_delete.go are the only code that knows the shape of acme.json. The format is
 // Traefik's internal storage and not a public contract (docs/research/
 // pebble-acme-ci.md section 5), so everything here is best effort: a surprise in
 // the file degrades to "unknown" and must never fail anything else. The Panel
-// opens the file read-only and never writes it.
+// writes the file only to delete a certificate (acme_delete.go).
 
 // ACMEStatus says whether acme.json could be read at all.
 type ACMEStatus string
@@ -40,6 +43,8 @@ const maxACMEFile = 32 << 20
 
 // IssuedCertificate is one certificate Traefik obtained.
 type IssuedCertificate struct {
+	// ID identifies this very certificate: a renewed one has another ID.
+	ID string
 	// Resolver is the key under which Traefik stored it ("resolver-<id>" for
 	// resolvers the Panel generated).
 	Resolver string
@@ -53,13 +58,23 @@ type IssuedCertificate struct {
 // acmeFile is the part of acme.json the Panel reads. The private key and the
 // account are deliberately not declared, so they are never even decoded.
 type acmeFile map[string]*struct {
-	Certificates []struct {
-		Domain struct {
-			Main string   `json:"main"`
-			SANs []string `json:"sans"`
-		} `json:"domain"`
-		Certificate string `json:"certificate"`
-	} `json:"Certificates"`
+	Certificates []acmeCertificate `json:"Certificates"`
+}
+
+type acmeCertificate struct {
+	Domain struct {
+		Main string   `json:"main"`
+		SANs []string `json:"sans"`
+	} `json:"domain"`
+	Certificate string `json:"certificate"`
+}
+
+// id is a hash because the file has no identifier of its own, and an index
+// would name another certificate once Traefik adds or replaces one.
+func (c acmeCertificate) id(resolver string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q %q %q %q", resolver, c.Domain.Main, c.Domain.SANs, c.Certificate)
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // ReadIssuedCertificates parses the acme.json at path. It never returns an
@@ -98,6 +113,7 @@ func parseACME(raw []byte) (ACMEStatus, []IssuedCertificate) {
 		}
 		for _, c := range r.Certificates {
 			out = append(out, IssuedCertificate{
+				ID:       c.id(resolver),
 				Resolver: resolver,
 				Main:     c.Domain.Main,
 				SANs:     append([]string{}, c.Domain.SANs...),

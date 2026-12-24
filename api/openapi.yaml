@@ -1128,8 +1128,7 @@ paths:
       operationId: listIssuedCertificates
       summary: Certificates Traefik has issued, read from acme.json
       description: |
-        Best effort and read-only: the Panel never writes `acme.json`, and its
-        format is Traefik's own. This never fails because of the file. A missing
+        Best effort: `acme.json` and its format are Traefik's own. This never fails because of the file. A missing
         file is `status: missing`, one that cannot be read or parsed is
         `status: unreadable`, and both give an empty list. A certificate whose
         leaf cannot be decoded is listed with `notAfter: null` (unknown). The list
@@ -1144,6 +1143,30 @@ paths:
               schema: { $ref: "#/components/schemas/IssuedCertificates" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /certificates/issued/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      operationId: deleteIssuedCertificate
+      summary: Delete a certificate Traefik has issued, and restart Traefik
+      description: |
+        Removes the certificate from `acme.json`. Traefik then requests a new
+        one from the resolver of the enabled host that needs it, if any. It has
+        to restart for this, because it keeps its certificates in memory.
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /access-lists:
     get:
@@ -2030,8 +2053,11 @@ components:
           items: { $ref: "#/components/schemas/IssuedCertificate" }
     IssuedCertificate:
       type: object
-      required: [resolver, resolverName, main, sans, notAfter]
+      required: [id, resolver, resolverName, main, sans, notAfter]
       properties:
+        id:
+          type: string
+          description: Identifies this very certificate; a renewed one has another id
         resolver:
           type: string
           description: The resolver's key in acme.json (`resolver-<id>` for the Panel's resolvers)

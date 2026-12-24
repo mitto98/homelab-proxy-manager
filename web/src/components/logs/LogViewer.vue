@@ -4,7 +4,7 @@ import { nextTick, ref } from 'vue'
 import { api } from '@/api/client'
 
 // The tail of one log, then the lines written since, polled every POLL_MS.
-// Only the last MAX_LINES are kept on the page.
+// Only the last MAX_LINES are kept on the page. Fills its parent, a flex column.
 const props = defineProps<{ source: 'traefik' | 'access' }>()
 const POLL_MS = 2000
 const MAX_LINES = 1000
@@ -38,13 +38,13 @@ useIntervalFn(poll, POLL_MS, { immediate: true, immediateCallback: true })
 </script>
 
 <template>
-  <div class="space-y-2">
+  <div class="flex min-h-0 flex-1 flex-col gap-2">
     <pre
       ref="view"
       role="log"
       aria-live="off"
       :aria-label="source === 'traefik' ? 'Traefik log' : 'Access log'"
-      class="bg-muted max-h-[60vh] overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre"
+      class="bg-muted min-h-40 flex-1 overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre"
       >{{ lines.join('\n') }}</pre>
     <p v-if="lines.length === 0 && !error" class="text-muted-foreground text-sm">No lines yet.</p>
     <p v-if="error" role="alert" class="text-destructive text-sm">{{ error }}</p>

@@ -446,6 +446,38 @@ test.describe('accessibility', () => {
     await expect(signOut).toBeInViewport({ ratio: 1 })
   })
 
+  test('layout: the log fills the page and scrolls inside', async ({ page }) => {
+    const line = `level=info msg="${'x'.repeat(300)}"`
+    await page.route('**/api/logs/traefik*', (route) =>
+      route.fulfill({ json: { lines: Array(200).fill(line), next: 1 } }),
+    )
+    await signIn(page)
+    const log = page.getByRole('log', { name: 'Traefik log' })
+    for (const [width, height, padding] of [
+      [1600, 900, 32],
+      [360, 700, 16],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await page.goto('/logs')
+      await expect(log).toContainText('level=info')
+      const box = (await log.boundingBox())!
+      expect(box.x + box.width).toBeCloseTo(width - padding, 0)
+      expect(box.y + box.height).toBeCloseTo(height - padding, 0)
+      const overflow = await page.evaluate(() => {
+        const el = document.documentElement
+        return [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]
+      })
+      expect(overflow).toEqual([0, 0])
+      // It follows the last line.
+      await expect
+        .poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+        .toBeLessThan(2)
+    }
+    // On a very short window the log keeps a usable height and the page scrolls.
+    await page.setViewportSize({ width: 1280, height: 250 })
+    expect((await log.boundingBox())!.height).toBeGreaterThanOrEqual(160)
+  })
+
   test('layout: slide-overs and the icon rail never scroll sideways', async ({ page }) => {
     await signIn(page)
     const long = 'x'.repeat(60)

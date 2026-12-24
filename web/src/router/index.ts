@@ -11,6 +11,8 @@ declare module 'vue-router' {
     /** Only admins may open it; viewers are sent home. */
     adminOnly?: boolean
     title?: string
+    /** The page takes the rest of the window's height and scrolls inside itself. */
+    fillHeight?: boolean
     /** The catch-all 404: reachable signed in or out, and never redirected. */
     notFound?: boolean
   }
@@ -83,7 +85,7 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
             path: 'logs',
             name: 'logs',
             component: () => import('@/pages/LogsPage.vue'),
-            meta: { title: 'Logs', adminOnly: true },
+            meta: { title: 'Logs', adminOnly: true, fillHeight: true },
           },
           {
             path: 'users',

@@ -141,7 +141,7 @@ const signOut = useMutation({
         </div>
       </div>
     </aside>
-    <main class="min-w-0 flex-1 p-4 lg:p-8">
+    <main class="min-w-0 flex-1 p-4 lg:p-8" :class="route.meta.fillHeight && 'flex h-dvh flex-col'">
       <h1 class="mb-6 text-2xl font-semibold">{{ route.meta.title }}</h1>
       <SystemBanner />
       <NoticeBanner />

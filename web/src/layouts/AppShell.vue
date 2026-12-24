@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '@/api/client'
+import ActionTooltip from '@/components/ActionTooltip.vue'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog.vue'
 import NoticeBanner from '@/components/NoticeBanner.vue'
 import SystemBanner from '@/components/SystemBanner.vue'
@@ -90,49 +91,54 @@ const signOut = useMutation({
           <span class="sr-only lg:not-sr-only">{{ item.label }}</span>
         </RouterLink>
       </nav>
-      <div class="border-sidebar-border space-y-3 border-t p-2 text-sm lg:p-4">
-        <div class="flex flex-col items-center lg:flex-row lg:justify-between">
-          <span
-            class="max-w-full truncate font-medium"
-            :title="auth.user?.username"
-            data-testid="user-name"
-            >{{ auth.user?.username }}</span
-          >
-          <span class="text-muted-foreground text-xs">{{ auth.user?.role }}</span>
-        </div>
-        <div role="group" aria-label="Theme" class="flex flex-col items-center gap-1 lg:flex-row">
-          <Button
-            v-for="t in themes"
-            :key="t.mode"
-            variant="ghost"
-            size="icon-sm"
-            :aria-label="t.label"
-            :aria-pressed="prefs.mode === t.mode"
-            :class="prefs.mode === t.mode && 'bg-accent'"
-            @click="prefs.setMode(t.mode)"
-          >
-            <component :is="t.icon" />
-          </Button>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          class="w-full"
-          title="Change password"
-          @click="changingPassword = true"
+      <div class="border-sidebar-border space-y-3 border-t p-2 text-sm lg:p-3">
+        <div
+          role="group"
+          aria-label="Theme"
+          class="bg-muted flex flex-col gap-0.5 rounded-lg p-0.5 lg:flex-row"
         >
-          <KeyRound /> <span class="sr-only lg:not-sr-only">Change password</span>
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          class="w-full"
-          title="Sign out"
-          :disabled="signOut.isPending.value"
-          @click="signOut.mutate()"
-        >
-          <LogOut /> <span class="sr-only lg:not-sr-only">Sign out</span>
-        </Button>
+          <ActionTooltip v-for="t in themes" :key="t.mode" :label="t.label">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t.label"
+              :aria-pressed="prefs.mode === t.mode"
+              class="w-full lg:flex-1"
+              :class="
+                prefs.mode === t.mode
+                  ? 'bg-background hover:bg-background dark:bg-input dark:hover:bg-input shadow-sm'
+                  : 'text-muted-foreground'
+              "
+              @click="prefs.setMode(t.mode)"
+            >
+              <component :is="t.icon" />
+            </Button>
+          </ActionTooltip>
+        </div>
+        <!-- The account: who is signed in, and what they can do about it. -->
+        <div class="flex flex-col items-center gap-1 lg:flex-row lg:pl-2">
+          <div class="w-full min-w-0 text-center lg:flex-1 lg:text-left">
+            <div class="truncate font-medium" :title="auth.user?.username" data-testid="user-name">
+              {{ auth.user?.username }}
+            </div>
+            <div class="text-muted-foreground text-xs">{{ auth.user?.role }}</div>
+          </div>
+          <ActionTooltip label="Change password">
+            <Button variant="ghost" size="icon-sm" @click="changingPassword = true">
+              <KeyRound /> <span class="sr-only">Change password</span>
+            </Button>
+          </ActionTooltip>
+          <ActionTooltip label="Sign out">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              :disabled="signOut.isPending.value"
+              @click="signOut.mutate()"
+            >
+              <LogOut /> <span class="sr-only">Sign out</span>
+            </Button>
+          </ActionTooltip>
+        </div>
       </div>
     </aside>
     <main class="min-w-0 flex-1 p-4 lg:p-8">

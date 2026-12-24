@@ -149,7 +149,7 @@ defineExpose({ dirty })
           <p>
             <span class="text-muted-foreground">Domains: </span>{{ certificate.domains.join(', ') }}
           </p>
-          <p class="flex items-center gap-2">
+          <p class="flex flex-wrap items-center gap-2">
             <span class="text-muted-foreground">Expires: </span>
             {{ expiryDate(certificate.notAfter) }}
             <ExpiryBadge :not-after="certificate.notAfter" />

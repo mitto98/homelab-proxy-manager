@@ -19,24 +19,22 @@ const settings = useLogSettingsQuery()
     @retry="settings.refetch()"
   />
   <LoadingSkeleton v-else-if="!settings.data.value" label="Loading log settings" :rows="2" />
-  <div v-else class="max-w-3xl space-y-6">
-    <Tabs default-value="traefik">
-      <TabsList aria-label="Logs">
-        <TabsTrigger value="traefik">Traefik log</TabsTrigger>
-        <TabsTrigger value="access">Access log</TabsTrigger>
-      </TabsList>
-      <TabsContent value="traefik" class="pt-4">
-        <LogViewer source="traefik" />
-      </TabsContent>
-      <TabsContent value="access" class="pt-4">
-        <p v-if="!settings.data.value.accessLog" class="text-muted-foreground text-sm">
-          The access log is off. Turn it on in
-          <RouterLink to="/settings" class="text-foreground underline underline-offset-2"
-            >Settings</RouterLink
-          >.
-        </p>
-        <LogViewer v-else source="access" />
-      </TabsContent>
-    </Tabs>
-  </div>
+  <Tabs v-else default-value="traefik" class="min-h-0 flex-1">
+    <TabsList aria-label="Logs">
+      <TabsTrigger value="traefik">Traefik log</TabsTrigger>
+      <TabsTrigger value="access">Access log</TabsTrigger>
+    </TabsList>
+    <TabsContent value="traefik" class="flex min-h-0 flex-col pt-4">
+      <LogViewer source="traefik" />
+    </TabsContent>
+    <TabsContent value="access" class="flex min-h-0 flex-col pt-4">
+      <p v-if="!settings.data.value.accessLog" class="text-muted-foreground text-sm">
+        The access log is off. Turn it on in
+        <RouterLink to="/settings" class="text-foreground underline underline-offset-2"
+          >Settings</RouterLink
+        >.
+      </p>
+      <LogViewer v-else source="access" />
+    </TabsContent>
+  </Tabs>
 </template>

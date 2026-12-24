@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { navItems } from '@/nav'
 import { admin, json, mockApi, mountApp, settle } from '@/test/helpers'
 import { THEME_KEY } from '@/stores/preferences'
+// The router loads this page lazily; load it up front so that a slow first import on a
+// busy machine does not count against the wait for the navigation.
+import '@/pages/LoginPage.vue'
 
 const signedIn = () => ({
   'GET /api/status': () => json(200, { setupRequired: false, version: 'test' }),

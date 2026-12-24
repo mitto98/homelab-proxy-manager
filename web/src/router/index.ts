@@ -11,6 +11,8 @@ declare module 'vue-router' {
     /** Only admins may open it; viewers are sent home. */
     adminOnly?: boolean
     title?: string
+    /** The page takes the rest of the window's height and scrolls inside itself. */
+    fillHeight?: boolean
     /** The catch-all 404: reachable signed in or out, and never redirected. */
     notFound?: boolean
   }
@@ -24,6 +26,13 @@ export function safeRedirect(value: unknown): string {
 export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Api) {
   const router = createRouter({
     history,
+    // The sidebar stays in view, so a link can be followed from far down a page.
+    scrollBehavior(to, from, savedPosition) {
+      if (savedPosition) return savedPosition
+      // The scrollY check also avoids calling scrollTo in jsdom, which lacks it.
+      if (to.path !== from.path && window.scrollY > 0) return { top: 0 }
+      return false
+    },
     routes: [
       {
         path: '/setup',
@@ -76,7 +85,7 @@ export function createAppRouter(history: RouterHistory, qc: QueryClient, api: Ap
             path: 'logs',
             name: 'logs',
             component: () => import('@/pages/LogsPage.vue'),
-            meta: { title: 'Logs', adminOnly: true },
+            meta: { title: 'Logs', adminOnly: true, fillHeight: true },
           },
           {
             path: 'users',

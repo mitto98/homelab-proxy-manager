@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EditAction from '@/components/EditAction.vue'
 import {
   createColumnHelper,
   FlexRender,
@@ -29,8 +30,7 @@ import {
 } from '@/components/ui/table'
 
 // `statuses` is keyed by host id; a host without an entry (not answered yet) shows as unknown.
-// `entrypoints` names the entrypoints a host is served on (its badge, shown
-// when there is more than one to choose from).
+// `entrypoints` names the Entrypoints column; undefined while not loaded.
 const props = defineProps<{
   hosts: Host[]
   statuses?: Record<number, HostStatus>
@@ -71,18 +71,6 @@ const columns = columnHelper.columns([
               () => [h(LockIcon, { class: 'size-3', 'aria-hidden': 'true' }), 'TLS'],
             )
           : null,
-        // With one entrypoint every host is on it, and the badge would say nothing.
-        (props.entrypoints ?? []).length > 1 && row.original.entrypointIds.length > 0
-          ? h(
-              Badge,
-              {
-                variant: 'outline',
-                'data-testid': 'entrypoint-badge',
-                title: 'Served on these entrypoints',
-              },
-              () => entrypointNames(row.original.entrypointIds, props.entrypoints ?? []).join(', '),
-            )
-          : null,
         more.length > 0
           ? h(
               Badge,
@@ -102,6 +90,32 @@ const columns = columnHelper.columns([
         'span',
         { class: 'font-mono text-xs' },
         `${h0.upstreamScheme}://${h0.upstreamHost}:${h0.upstreamPort}`,
+      )
+    },
+  }),
+  columnHelper.display({
+    id: 'entrypoints',
+    header: 'Entrypoints',
+    cell: ({ row }) => {
+      const ids = row.original.entrypointIds
+      // No list yet (loading or failed): a dash, not made-up "Entrypoint 1" names.
+      if (!props.entrypoints || ids.length === 0) {
+        return h('span', { class: 'text-muted-foreground' }, '—')
+      }
+      // One name per line, truncated, so the column stays narrow.
+      return h(
+        'div',
+        entrypointNames(ids, props.entrypoints).map((name) =>
+          h(
+            'span',
+            {
+              class: 'block max-w-28 truncate xl:max-w-48',
+              title: name,
+              'data-testid': 'entrypoint-name',
+            },
+            name,
+          ),
+        ),
       )
     },
   }),
@@ -136,16 +150,12 @@ const columns = columnHelper.columns([
     id: 'actions',
     header: () => h('span', { class: 'sr-only' }, 'Actions'),
     cell: ({ row }) =>
-      h(
-        Button,
-        {
-          variant: 'ghost',
-          size: 'sm',
-          'aria-label': `${canWrite.value ? 'Edit' : 'View'} ${row.original.domains[0]}`,
-          onClick: () => emit('edit', row.original),
-        },
-        () => (canWrite.value ? 'Edit' : 'View'),
-      ),
+      h('div', { class: 'flex justify-end' }, [
+        h(EditAction, {
+          name: row.original.domains[0] ?? '',
+          onOpen: () => emit('edit', row.original),
+        }),
+      ]),
   }),
 ])
 

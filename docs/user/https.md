@@ -157,10 +157,11 @@ certificates for those names, and every device that trusts the CA trusts them to
    key, or **Upload CA** takes an existing CA certificate and its unencrypted private key
    in PEM. An uploaded certificate must be a single CA certificate, not expired, and the
    key must match it.
-2. **Download** gives the CA's public certificate (never the key). Install it on every
+2. **Download the certificate** (the icons at the end of a row show their name on hover)
+   gives the CA's public certificate (never the key). Install it on every
    device that should trust the certificates: import it into the operating system or
    browser as a trusted root authority.
-3. **Issue** signs a certificate: a name, one or more domains (wildcards such as
+3. **Issue a certificate** signs a certificate: a name, one or more domains (wildcards such as
    `*.home.lan` are allowed) and the validity in days (at most 825, and never past the
    CA's own expiry). It is saved as a custom certificate, marked "own CA" in the
    **Custom** tab, and a host picks it in its SSL section like any other.

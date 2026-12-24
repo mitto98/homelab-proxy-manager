@@ -191,6 +191,8 @@ to add or edit one.
   (`tableFeatures`), here only global filtering. The search box filters on a
   Domains column whose text is all the host's domains. Status comes from
   Traefik (see "Host status in the UI" below).
+  The Entrypoints column takes its names from `useEntrypointsQuery` and shows a
+  dash until that list is loaded.
 - **Server data.** `hosts/queries.ts` holds the query and the create, update and
   delete mutations; each invalidates `['hosts']`, so the table refetches. The form
   works on its own copy of the host and never writes to the cache.
@@ -222,6 +224,13 @@ to add or edit one.
   `fetch`. The form keeps a field's value when its input is unmounted
   (`keepValuesOnUnmount`): the skip-TLS-verify switch is only rendered for
   `https`, and dropping its value would make the schema reject the host.
+
+### Row actions in tables
+
+Actions at the end of a table row are icon buttons (`size="icon-sm"`) inside
+`components/ActionTooltip.vue`, with an `aria-label` that names the row ("Edit
+nas.example.com"). Every table opens a row with `components/EditAction.vue`, which
+shows a pencil (Edit), or an eye (View) to users who cannot write.
 
 ### The Redirection Hosts page (slice 5.5)
 
@@ -408,7 +417,7 @@ and cleans up after itself;
 entry, `403` on `GET /api/users`), changes their own password, then as admin
 promotes and deletes them and meets the last-admin `409`s.
 `07-custom-certificates.spec.ts` uploads a certificate (a non-matching key is refused), uses it from a host (an uncovered domain is refused), meets the in-use and narrowing `409`s and cleans up.
-`11-viewer.spec.ts` seeds a host, Access List, resolver and viewer through the API, then shows the write controls on every page as admin, a read-only UI as the viewer, and `403` for writes forced past the UI. `12-accessibility.spec.ts` (slice 6.5) runs axe (`@axe-core/playwright`, WCAG 2.0/2.1 A and AA rules, including colour contrast) on every page, tab, slide-over and dialog in the light and the dark theme, drives the hosts table, the slide-over and the theme toggle with the keyboard alone (focus moves into the slide-over, stays inside it, returns to the opener on `Esc`), and checks that no page scrolls horizontally at 768, 1024 and 1280 px. A new page or slide-over needs an entry in its `scenarios` list. Axe does not replace a screen-reader pass, which is not part of v1. Add a spec with the next number prefix. The stand-in Traefik of `06-status.spec.ts` listens on the fixed port 8899, so two e2e runs on one machine at the same time collide (`EADDRINUSE`, or a run talking to the other's fake).
+`11-viewer.spec.ts` seeds a host, Access List, resolver and viewer through the API, then shows the write controls on every page as admin, a read-only UI as the viewer, and `403` for writes forced past the UI. `12-accessibility.spec.ts` (slice 6.5) runs axe (`@axe-core/playwright`, WCAG 2.0/2.1 A and AA rules, including colour contrast) on every page, tab, slide-over and dialog in the light and the dark theme, drives the hosts table, the slide-over and the theme toggle with the keyboard alone (focus moves into the slide-over, stays inside it, returns to the opener on `Esc`), and checks that no page scrolls horizontally at 360, 768, 1024 and 1280 px, and that the sidebar stays within a short window on the Settings page. A new page or slide-over needs an entry in its `scenarios` list. Axe does not replace a screen-reader pass, which is not part of v1. Add a spec with the next number prefix. The stand-in Traefik of `06-status.spec.ts` listens on the fixed port 8899, so two e2e runs on one machine at the same time collide (`EADDRINUSE`, or a run talking to the other's fake).
 
 - Browser: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` selects an installed Chromium
   (default `/opt/pw-browsers/chromium` when that exists). Otherwise install one

@@ -27,6 +27,7 @@ the form stands.
 
 ![Editing a Proxy Host](../images/host-edit.png)
 
+The list's **Entrypoints** column names the entrypoints each host is served on.
 
 | Field | Meaning |
 |---|---|

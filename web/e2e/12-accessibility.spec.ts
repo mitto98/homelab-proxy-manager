@@ -305,6 +305,9 @@ test.describe('accessibility', () => {
       }
     })
     expect(indicator.outline || indicator.ring).toBe(true)
+    // The icon's name shows as a tooltip.
+    await expect(page.getByRole('tooltip')).toHaveCount(1)
+    await expect(page.getByRole('tooltip')).toHaveText('Edit')
 
     // Enter opens the slide-over and focus moves into it.
     await page.keyboard.press('Enter')
@@ -329,6 +332,16 @@ test.describe('accessibility', () => {
     await expect(edit).toBeFocused()
   })
 
+  test('mouse: closing a slide-over leaves no tooltip over the table', async ({ page }) => {
+    await signIn(page)
+    const edit = page.getByRole('button', { name: 'Edit a11y.example.com' })
+    await edit.click()
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog(page)).toBeHidden()
+    await expect(edit).toBeFocused()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+  })
+
   test('keyboard: add form opens from the button and returns focus', async ({ page }) => {
     await signIn(page)
     const add = page.getByRole('button', { name: 'Add Proxy Host' })
@@ -342,9 +355,13 @@ test.describe('accessibility', () => {
     await expect(add).toBeFocused()
   })
 
-  test('layout: no horizontal page scroll from tablet width up', async ({ page }) => {
+  test('layout: no horizontal page scroll from phone width up', async ({ page }) => {
     await signIn(page)
     const nav = page.getByRole('navigation', { name: 'Main' })
+    const pageOverflow = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
     const pages = [
       '/hosts',
       '/redirection-hosts',
@@ -354,15 +371,28 @@ test.describe('accessibility', () => {
       '/logs',
       '/settings',
     ]
-    for (const width of [768, 1024, 1280]) {
+    for (const width of [360, 768, 1024, 1280]) {
       await page.setViewportSize({ width, height: 800 })
       for (const path of pages) {
         await page.goto(path)
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        )
-        expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0)
+        expect(await pageOverflow(), `${path} at ${width}px`).toBeLessThanOrEqual(0)
+        if (path === '/certificates') {
+          for (const tab of await page.getByRole('tab').all()) {
+            await tab.click()
+            await expect(page.getByRole('tabpanel').getByRole('table').first()).toBeVisible()
+            const what = `${path}, ${await tab.textContent()} tab at ${width}px`
+            expect(await pageOverflow(), what).toBeLessThanOrEqual(0)
+          }
+        }
+        // On a phone the table itself may scroll, inside its container.
+        if (path === '/hosts' && width >= 768) {
+          await expect(page.getByRole('row').filter({ hasText: 'a11y.example.com' })).toBeVisible()
+          const inner = await page
+            .locator('[data-slot=table-container]')
+            .evaluate((el) => el.scrollWidth - el.clientWidth)
+          expect(inner, `hosts table at ${width}px`).toBeLessThanOrEqual(0)
+        }
       }
     }
     // At tablet width the whole navigation is still reachable.
@@ -389,6 +419,120 @@ test.describe('accessibility', () => {
     // Axe at tablet width, too (reflow and target rules).
     await expect(page.getByRole('row').filter({ hasText: 'a11y.example.com' })).toBeVisible()
     await expectNoViolations(page, 'Proxy Hosts at 768px')
+  })
+
+  test('layout: the sidebar stays within the viewport on a tall page', async ({ page }) => {
+    await signIn(page)
+    await page.setViewportSize({ width: 1280, height: 500 })
+    await page.goto('/settings')
+    await expect(
+      page.getByRole('heading', { name: 'DNS challenge provider', level: 3 }),
+    ).toBeVisible()
+    const aside = page.locator('aside')
+    const signOut = page.getByRole('button', { name: 'Sign out' })
+    for (const top of [0, 100_000]) {
+      await page.evaluate((y) => window.scrollTo(0, y), top)
+      const box = await aside.boundingBox()
+      expect(box?.y).toBeCloseTo(0, 0)
+      expect(box?.height).toBeLessThanOrEqual(500)
+      await expect(signOut).toBeInViewport({ ratio: 1 })
+    }
+    // The page itself did scroll, so the checks above are not vacuous.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    // The links that do not fit scroll inside the nav.
+    const last = page.getByRole('navigation', { name: 'Main' }).getByRole('link').last()
+    await last.scrollIntoViewIfNeeded()
+    await expect(last).toBeInViewport({ ratio: 1 })
+    await expect(signOut).toBeInViewport({ ratio: 1 })
+  })
+
+  test('layout: the log fills the page and scrolls inside', async ({ page }) => {
+    const line = `level=info msg="${'x'.repeat(300)}"`
+    await page.route('**/api/logs/traefik*', (route) =>
+      route.fulfill({ json: { lines: Array(200).fill(line), next: 1 } }),
+    )
+    await signIn(page)
+    const log = page.getByRole('log', { name: 'Traefik log' })
+    for (const [width, height, padding] of [
+      [1600, 900, 32],
+      [360, 700, 16],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await page.goto('/logs')
+      await expect(log).toContainText('level=info')
+      const box = (await log.boundingBox())!
+      expect(box.x + box.width).toBeCloseTo(width - padding, 0)
+      expect(box.y + box.height).toBeCloseTo(height - padding, 0)
+      const overflow = await page.evaluate(() => {
+        const el = document.documentElement
+        return [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]
+      })
+      expect(overflow).toEqual([0, 0])
+      // It follows the last line.
+      await expect
+        .poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+        .toBeLessThan(2)
+    }
+    // On a very short window the log keeps a usable height and the page scrolls.
+    await page.setViewportSize({ width: 1280, height: 250 })
+    expect((await log.boundingBox())!.height).toBeGreaterThanOrEqual(160)
+  })
+
+  test('layout: slide-overs and the icon rail never scroll sideways', async ({ page }) => {
+    await signIn(page)
+    const long = 'x'.repeat(60)
+    const created = await page.request.post('/api/entrypoints', {
+      data: { name: long, bindIp: '', httpPort: null, httpsPort: 18443, publicHttpsPort: 443 },
+    })
+    expect(created.status()).toBe(201)
+    const { id } = (await created.json()) as { id: number }
+
+    // The elements of the dialog or the nav that scroll sideways.
+    const sideways = (selector: string) =>
+      page
+        .locator(selector)
+        .evaluate((root) =>
+          [root, ...root.querySelectorAll('*')]
+            .filter(
+              (el) =>
+                /auto|scroll/.test(getComputedStyle(el).overflowX) &&
+                el.scrollWidth > el.clientWidth,
+            )
+            .map(
+              (el) =>
+                `${el.tagName}.${el.getAttribute('class')} ${el.scrollWidth}>${el.clientWidth}`,
+            ),
+        )
+
+    await page.setViewportSize({ width: 360, height: 800 })
+    for (const [path, button, field] of [
+      ['/hosts', 'Add Proxy Host', 'Domain names'],
+      ['/redirection-hosts', 'Add Redirection Host', 'Domain names'],
+      ['/access-lists', 'Add Access List', 'Networks'],
+    ] as const) {
+      await page.goto(path)
+      await page.getByRole('button', { name: button }).click()
+      const sheet = dialog(page)
+      if (field === 'Domain names') {
+        await sheet.getByLabel(field).fill(`${long}.example.com`)
+        await sheet.getByLabel(field).press('Enter')
+        await expect(sheet.getByTestId('served-on')).toContainText(long)
+      }
+      await expect.poll(() => sideways('[role=dialog]'), { message: path }).toEqual([])
+    }
+    await page.goto('/settings')
+    await page.getByRole('button', { name: 'Add Entrypoint' }).click()
+    await expect(dialog(page)).toBeVisible()
+    await expect.poll(() => sideways('[role=dialog]'), { message: '/settings' }).toEqual([])
+
+    // A short window makes the rail and its links scroll. Headless Chromium hides
+    // scrollbars, so narrow the nav by hand to what two 15px desktop scrollbars leave.
+    await page.setViewportSize({ width: 800, height: 400 })
+    await page.goto('/hosts')
+    await page.addStyleTag({ content: 'aside nav { width: 33px }' })
+    await expect.poll(() => sideways('aside'), { message: 'icon rail' }).toEqual([])
+
+    expect((await page.request.delete(`/api/entrypoints/${id}`, { data: {} })).status()).toBe(204)
   })
 
   test('cleanup', async ({ page }) => {

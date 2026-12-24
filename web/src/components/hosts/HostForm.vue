@@ -287,7 +287,7 @@ defineExpose({ dirty })
           </FormItem>
         </FormField>
 
-        <div class="grid grid-cols-[7rem_1fr_6.5rem] gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_6.5rem]">
           <FormField v-slot="{ value }" name="upstreamScheme">
             <FormItem>
               <FormLabel>Scheme</FormLabel>

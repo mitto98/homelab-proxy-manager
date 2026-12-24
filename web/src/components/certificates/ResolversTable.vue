@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EditAction from '@/components/EditAction.vue'
 import { useCanWrite } from '@/composables/useCanWrite'
 import type { AcmeResolver } from '@/api/client'
 import { challengeLabel } from '@/acme/schema'
@@ -56,14 +57,7 @@ const canWrite = useCanWrite()
               <span v-else>Let's Encrypt</span>
             </TableCell>
             <TableCell class="text-right">
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-label="`${canWrite ? 'Edit' : 'View'} ${r.name}`"
-                @click="emit('edit', r)"
-              >
-                {{ canWrite ? 'Edit' : 'View' }}
-              </Button>
+              <EditAction :name="r.name" @open="emit('edit', r)" />
             </TableCell>
           </TableRow>
           <TableRow v-if="resolvers.length === 0">

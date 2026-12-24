@@ -33,7 +33,7 @@ function update(value: unknown) {
 </script>
 
 <template>
-  <div class="grid gap-1.5">
+  <div class="grid grid-cols-1 gap-1.5">
     <TagsInput
       :model-value="model"
       :delimiter="/[,\s]/"
@@ -53,21 +53,21 @@ function update(value: unknown) {
         :key="domain"
         :value="domain"
         as="span"
-        class="h-6 gap-1 pl-2"
+        class="h-auto min-h-6 max-w-full gap-1 pl-2"
       >
-        <TagsInputItemText class="text-sm" />
+        <TagsInputItemText class="min-w-0 text-sm" />
         <TagsInputItemDelete
           :id="`remove-${domain}`"
           :aria-label="`Remove ${domain}`"
           :aria-labelledby="`remove-${domain}`"
-          class="mr-0.5 p-0.5"
+          class="mr-0.5 shrink-0 p-0.5"
         />
       </TagsInputItem>
       <TagsInputInput
         :id="inputId"
         :aria-describedby="describedBy"
         :placeholder="placeholder"
-        class="min-w-40 flex-1 bg-transparent px-1 py-1 text-sm outline-none"
+        class="min-w-[min(10rem,100%)] flex-1 bg-transparent px-1 py-1 text-sm outline-none"
       />
     </TagsInput>
     <p v-if="duplicate" role="status" class="text-muted-foreground text-sm">

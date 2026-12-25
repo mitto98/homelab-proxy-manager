@@ -69,18 +69,65 @@ What happens:
 - Units that were running are restarted (`try-restart`) on the new version; stopped ones
   stay stopped. First installs do not start anything; upgrades do.
 
-**Traefik is not part of the package**, so upgrading it is separate. Download the new
-release as in [the install guide](install-packages.md#3-install-traefik), replace
-`/usr/local/bin/traefik` (or the file `TRAEFIK_BIN` names) and restart it:
+The package does not contain Traefik and does not upgrade it: see the next section.
+
+## Traefik
+
+**In Docker** there is nothing to do: Traefik is part of the image and is upgraded with
+it ([Docker](#docker)). A newer Traefik arrives with a later release of the image.
+
+**With the packages** you upgrade Traefik yourself, whenever you like; the Panel does not
+need an upgrade at the same time. Running the install script again does not do it: the
+script leaves an installed Traefik v3 alone.
+
+Any Traefik v3.x is accepted. The project tests one exact version per release, named in
+[the install guide](install-packages.md#3-install-traefik), and that is the safest choice.
+Outside 3.x (for example a future v4) the Panel logs a warning and shows a banner: it
+"may work, but is untested". Read the
+[release notes](https://github.com/traefik/traefik/releases) of the version you move to.
+
+1. Download the new version and its checksums, in an empty directory:
+
+   ```sh
+   TRAEFIK_VERSION=3.X.Y   # the new version, without "v"
+   ARCH=amd64              # or arm64
+   curl -fLO https://github.com/traefik/traefik/releases/download/v${TRAEFIK_VERSION}/traefik_v${TRAEFIK_VERSION}_linux_${ARCH}.tar.gz
+   curl -fLO https://github.com/traefik/traefik/releases/download/v${TRAEFIK_VERSION}/traefik_v${TRAEFIK_VERSION}_checksums.txt
+   ```
+
+2. Check the file; this must print `OK`. For the version the project tests, compare with
+   the sha256 in the install guide too.
+
+   ```sh
+   sha256sum --check --ignore-missing traefik_v${TRAEFIK_VERSION}_checksums.txt
+   ```
+
+3. Keep the old binary, put the new one in its place and restart Traefik. If `TRAEFIK_BIN`
+   in the settings file names another path, use that instead of `/usr/local/bin/traefik`.
+   Your sites are unreachable for the moment the restart takes.
+
+   ```sh
+   tar -xzf traefik_v${TRAEFIK_VERSION}_linux_${ARCH}.tar.gz traefik
+   sudo cp -p /usr/local/bin/traefik /usr/local/bin/traefik.old
+   sudo install -m 0755 traefik /usr/local/bin/traefik
+   sudo systemctl restart homelab-proxy-manager-traefik
+   ```
+
+4. Check that it runs and that the version is the new one. The hosts should return to
+   **active** in the Panel.
+
+   ```sh
+   systemctl status homelab-proxy-manager-traefik
+   /usr/local/bin/traefik version
+   ```
+
+Your hosts, certificates and settings are not touched. If the new version does not work,
+go back to the old one, then see [troubleshooting](troubleshooting.md):
 
 ```sh
-sudo install -m 0755 traefik /usr/local/bin/traefik
+sudo install -m 0755 /usr/local/bin/traefik.old /usr/local/bin/traefik
 sudo systemctl restart homelab-proxy-manager-traefik
 ```
-
-Any Traefik v3.x is accepted. The project tests one exact version per release; the
-Panel logs a warning and shows a banner when Traefik is outside 3.x (for example a future
-v4), where it "may work, but is untested".
 
 ## Pre-releases
 

@@ -16,12 +16,18 @@ const { dismissed, dismiss } = useDismissedUpdates()
 const notices = computed(() => {
   const u = data.value
   if (!u) return []
-  const all: { id: Component; name: string; version: ComponentVersion }[] = [
-    { id: 'panel', name: 'Proxy Manager', version: u.panel },
+  const all: { id: Component; name: string; version: ComponentVersion; guide: string }[] = [
+    { id: 'panel', name: 'Proxy Manager', version: u.panel, guide: UPGRADE_GUIDE },
   ]
   // Traefik inside the Docker image is upgraded with the Panel: there is nothing
   // to do about it here, so only the Settings page mentions it.
-  if (!u.traefikBundled) all.push({ id: 'traefik', name: 'Traefik', version: u.traefik })
+  if (!u.traefikBundled)
+    all.push({
+      id: 'traefik',
+      name: 'Traefik',
+      version: u.traefik,
+      guide: `${UPGRADE_GUIDE}#traefik`,
+    })
   return all.filter((n) => n.version.updateAvailable && dismissed.value[n.id] !== n.version.latest)
 })
 </script>
@@ -41,7 +47,7 @@ const notices = computed(() => {
             <a class="underline" :href="n.version.url" target="_blank" rel="noopener noreferrer"
               >{{ n.name }} release notes</a
             >,
-            <a class="underline" :href="UPGRADE_GUIDE" target="_blank" rel="noopener noreferrer"
+            <a class="underline" :href="n.guide" target="_blank" rel="noopener noreferrer"
               >how to upgrade</a
             >
           </span>

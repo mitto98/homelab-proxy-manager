@@ -299,6 +299,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Newer releases of the Panel and of Traefik
+         * @description The outcome of the Panel's daily check of GitHub's release lists. It is
+         *     read from memory: this request never waits for GitHub.
+         */
+        get: operations["getUpdates"];
+        /**
+         * Turn the daily check for new releases on or off
+         * @description Never restarts Traefik. Turning it on starts a check in the background.
+         */
+        put: operations["setUpdateCheck"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acme-resolvers": {
         parameters: {
             query?: never;
@@ -1102,6 +1127,38 @@ export interface components {
                 version: string;
             };
             warnings: components["schemas"]["SystemWarning"][];
+        };
+        UpdateCheck: {
+            /** @description Whether the Panel asks GitHub for new releases once a day */
+            enabled: boolean;
+        };
+        Updates: {
+            /** @description Whether the daily check is on. While it is off nothing is reported as newer. */
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description The last check that worked, `null` if none since the Panel started
+             */
+            checkedAt: string | null;
+            /** @description Why the latest check failed; empty when it did not */
+            error: string;
+            panel: components["schemas"]["ComponentVersion"];
+            traefik: components["schemas"]["ComponentVersion"];
+            /** @description Traefik is part of the Docker image, so it is upgraded with the Panel and not on its own. */
+            traefikBundled: boolean;
+        };
+        ComponentVersion: {
+            /** @description The installed version without a leading `v`; empty when Traefik is unreachable */
+            current: string;
+            /**
+             * @description The newest suitable release: prereleases only count for an installed
+             *     prerelease, and Traefik stays within the supported major version.
+             *     Empty when unknown.
+             */
+            latest: string;
+            updateAvailable: boolean;
+            /** @description The release page of `latest`; empty when unknown */
+            url: string;
         };
         /**
          * @description The editable fields of an ACME Resolver. `name` must be unique (ignoring
@@ -2086,6 +2143,58 @@ export interface operations {
                     "application/json": components["schemas"]["SystemStatus"];
                 };
             };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The installed and the newest versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    setUpdateCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCheck"];
+            };
+        };
+        responses: {
+            /** @description The stored switch */
+            200: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateCheck"];
+                };
+            };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             500: components["responses"]["Error"];

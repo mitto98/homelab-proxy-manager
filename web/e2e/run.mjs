@@ -49,7 +49,9 @@ try {
   run('node', ['scripts/clean-dist.mjs'], web)
   run('npx', ['vite', 'build'], web)
   const bin = join(tmp, 'homelab-proxy-manager')
-  run('go', ['build', '-o', bin, './cmd/homelab-proxy-manager'], root)
+  // A real version, so the update check has something to compare (14-updates.spec.ts).
+  const ldflags = '-X github.com/mitto98/homelab-proxy-manager/internal/version.Version=0.1.0'
+  run('go', ['build', '-ldflags', ldflags, '-o', bin, './cmd/homelab-proxy-manager'], root)
 
   // Stand-in Traefik API (see fake-traefik.mjs) on a free port of its own, so two
   // runs on one machine do not collide on the Panel's default api_port (8899).
@@ -68,7 +70,12 @@ try {
 
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
-  const env = { ...process.env, HPM_DATA_DIR: join(tmp, 'data'), HPM_LISTEN: `127.0.0.1:${port}` }
+  const env = {
+    ...process.env,
+    HPM_DATA_DIR: join(tmp, 'data'),
+    HPM_LISTEN: `127.0.0.1:${port}`,
+    HPM_UPDATE_API: `${traefikUrl}/github`, // never the real GitHub
+  }
   delete env.HPM_TRAEFIK_CONTROLLER
   panel = spawn(bin, [], { env, stdio: ['ignore', 'inherit', 'inherit'] })
   await waitFor(`${url}/api/status`, 'the Panel')

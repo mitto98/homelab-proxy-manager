@@ -55,6 +55,10 @@ type Server struct {
 	traefikClient ClientFactory
 	// probe supplies cached upstream reachability (nil: hosts are not probed).
 	probe UpstreamProbe
+	// updates supplies the cached release check (nil: no check runs).
+	updates UpdateChecker
+	// traefikBundled is whether Traefik ships with the Panel (the Docker image).
+	traefikBundled bool
 	// dummyHash is compared against when a username is unknown, so login timing
 	// does not reveal which usernames exist.
 	dummyHash string

@@ -20,6 +20,7 @@ import (
 	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
+	"github.com/mitto98/homelab-proxy-manager/internal/update"
 	"github.com/mitto98/homelab-proxy-manager/internal/version"
 	"github.com/mitto98/homelab-proxy-manager/web"
 )
@@ -118,7 +119,20 @@ func run(ctx context.Context) error {
 	go func() { defer close(probeDone); prober.Run(probeCtx) }()
 	defer func() { stopProbe(); <-probeDone }()
 
-	handler, err := api.New(st, applier, web.Dist(), api.WithUpstreamProbe(prober))
+	// Ask GitHub once a day for newer releases, unless turned off in Settings
+	// (ADR 0004). Being offline only logs a warning.
+	updates := update.New(os.Getenv(update.BaseURLEnv), func(ctx context.Context) (bool, error) {
+		s, err := st.GetSettings(ctx)
+		return s.CheckUpdates, err
+	})
+	updatesCtx, stopUpdates := context.WithCancel(ctx)
+	updatesDone := make(chan struct{})
+	go func() { defer close(updatesDone); updates.Run(updatesCtx) }()
+	defer func() { stopUpdates(); <-updatesDone }()
+
+	// Only the Docker image uses the s6 controller, and it brings its own Traefik.
+	_, bundled := ctrl.(*traefik.S6)
+	handler, err := api.New(st, applier, web.Dist(), api.WithUpstreamProbe(prober), api.WithUpdateChecker(updates, bundled))
 	if err != nil {
 		return err
 	}

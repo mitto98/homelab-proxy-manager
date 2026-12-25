@@ -35,6 +35,8 @@ export type SettingsInput = components['schemas']['SettingsInput']
 export type DnsSettings = components['schemas']['DnsSettings']
 export type DnsSettingsInput = components['schemas']['DnsSettingsInput']
 export type LogSettings = components['schemas']['LogSettings']
+export type Updates = components['schemas']['Updates']
+export type ComponentVersion = components['schemas']['ComponentVersion']
 
 /** A mutation's result plus whether the server restarted Traefik to apply it. */
 export interface Applied<T> {
@@ -178,6 +180,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     /** One status per host, from a single Traefik read (the table polls this). */
     listHostStatuses: () => run(client.GET('/hosts/status')),
     getSystemStatus: () => run(client.GET('/system/status')),
+    getUpdates: () => run(client.GET('/system/updates')),
+    setUpdateCheck: (enabled: boolean) =>
+      runApplied(client.PUT('/system/updates', { body: { enabled } })),
     listResolvers: () => run(client.GET('/acme-resolvers')),
     createResolver: (body: AcmeResolverInput) =>
       runApplied(client.POST('/acme-resolvers', { body })),

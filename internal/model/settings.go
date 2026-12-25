@@ -21,6 +21,9 @@ type Settings struct {
 	// so changing either restarts Traefik.
 	TraefikLogLevel string
 	AccessLog       bool
+	// CheckUpdates is whether the Panel asks GitHub for newer releases of itself
+	// and of Traefik. It never changes a generated file.
+	CheckUpdates bool
 }
 
 // Traefik log levels, as Traefik spells them.
@@ -33,7 +36,7 @@ const (
 
 // DefaultSettings returns the values the migration seeds.
 func DefaultSettings() Settings {
-	return Settings{APIPort: DefaultAPIPort, TraefikLogLevel: LogLevelError}
+	return Settings{APIPort: DefaultAPIPort, TraefikLogLevel: LogLevelError, CheckUpdates: true}
 }
 
 // ValidateLogLevel accepts the four Traefik log levels.

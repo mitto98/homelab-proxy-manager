@@ -8,6 +8,7 @@ import ActionTooltip from '@/components/ActionTooltip.vue'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog.vue'
 import NoticeBanner from '@/components/NoticeBanner.vue'
 import SystemBanner from '@/components/SystemBanner.vue'
+import UpdateBanner from '@/components/UpdateBanner.vue'
 import { Button } from '@/components/ui/button'
 import { navItems } from '@/nav'
 import { useAuthStore } from '@/stores/auth'
@@ -144,6 +145,8 @@ const signOut = useMutation({
     <main class="min-w-0 flex-1 p-4 lg:p-8" :class="route.meta.fillHeight && 'flex h-dvh flex-col'">
       <h1 class="mb-6 text-2xl font-semibold">{{ route.meta.title }}</h1>
       <SystemBanner />
+      <!-- Only admins can upgrade; viewers find the versions on the Settings page. -->
+      <UpdateBanner v-if="auth.canWrite" />
       <NoticeBanner />
       <RouterView />
     </main>

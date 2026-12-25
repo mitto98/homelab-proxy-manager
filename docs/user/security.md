@@ -81,6 +81,14 @@
 - Uploaded private keys must be unencrypted PEM and match the certificate; nothing is
   stored if they do not.
 
+## Connections the Panel makes
+
+The daily [update check](upgrading.md#knowing-when-there-is-something-new) reads two public
+release lists from `api.github.com`. The request carries no version, identifier or other
+data about your installation, but GitHub sees your public IP address and the name
+`homelab-proxy-manager`. Turn it off in **Settings**, **Updates**. If the machine is
+offline, the check fails quietly and tries again an hour later.
+
 ## Things you must do
 
 - Use HTTPS on every host that has an Access List with users (basic authentication sends

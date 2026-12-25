@@ -16,7 +16,7 @@ afterEach(() => {
 // The sheet renders in a portal, so drive it through the document.
 function click(text: string) {
   const el = [...document.body.querySelectorAll('button')].find(
-    (b) => b.textContent?.trim() === text,
+    (b) => (b.textContent?.trim() || b.getAttribute('aria-label')) === text,
   )
   if (!el) throw new Error(`no button ${text}`)
   el.click()
@@ -162,7 +162,7 @@ describe('RedirectionHostsPage', () => {
     })
     const { wrapper } = await mountApp('/redirection-hosts')
     await settle()
-    click('Edit')
+    click('Edit old.example.com')
     await settle()
     expect(document.body.textContent).toContain('Edit Redirection Host')
     expect(field('Redirect to').value).toBe('https://new.example.com/base')
@@ -175,7 +175,7 @@ describe('RedirectionHostsPage', () => {
     })
     expect(wrapper.text()).toContain('https://other.example.com')
 
-    click('Edit')
+    click('Edit old.example.com')
     await settle()
     click('Delete')
     await settle()

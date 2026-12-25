@@ -119,6 +119,15 @@ describe('opening', () => {
     expect(hasButton('Delete')).toBe(true)
   })
 
+  it('says that changing the staging option keeps the issued certificates', async () => {
+    const note = () => document.body.querySelector('[data-testid=certificate-kept]')
+    await open(resolver({ id: 3, useStaging: true }))
+    expect(note()).toBeNull()
+    await byLabel("Use the Let's Encrypt staging environment").trigger('click')
+    await settle()
+    expect(note()?.textContent).toContain('until you delete it in the Issued tab')
+  })
+
   it('has separated, titled sections', async () => {
     await open()
     const sections = [...document.body.querySelectorAll('section')]

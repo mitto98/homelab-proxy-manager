@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AcmeResolver } from '@/api/client'
-import { admin, json, mockApi, mountApp, settle } from '@/test/helpers'
+import { admin, json, mockApi, mountApp, settle, viewer } from '@/test/helpers'
+// The router loads this page lazily; load it up front so that a slow first import on a
+// busy machine does not count against the wait for the navigation.
+import '@/pages/CertificatesPage.vue'
 
 const signedIn = {
   'GET /api/status': () => json(200, { setupRequired: false, version: 'test' }),
@@ -320,6 +323,135 @@ describe('Custom tab', () => {
     expect(rows[1]!.get('[data-testid=expiry-badge]').text()).toMatch(/^expires in \d+ days$/)
     expect(rows[2]!.get('[data-testid=expiry-badge]').text()).toBe('expired')
     expect(wrapper.text()).toContain('never renewed automatically')
+  })
+
+  describe('downloads', () => {
+    const uploaded = cert({ id: 1, name: 'uploaded' })
+    const issued = cert({ id: 2, name: 'pve', authorityId: 7 })
+
+    // jsdom has no object URLs; give them to URL for these tests only.
+    const realCreate = URL.createObjectURL
+    const realRevoke = URL.revokeObjectURL
+    afterEach(() => {
+      URL.createObjectURL = realCreate
+      URL.revokeObjectURL = realRevoke
+      vi.restoreAllMocks()
+    })
+
+    function stubSave() {
+      const createObjectURL = vi.fn(() => 'blob:key')
+      URL.createObjectURL = createObjectURL
+      URL.revokeObjectURL = vi.fn()
+      const saved: { href: string; download: string }[] = []
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        saved.push({ href: this.href, download: this.download })
+      })
+      return { saved, createObjectURL }
+    }
+
+    it('links every certificate chain, and offers the key only for one a local CA signed', async () => {
+      const wrapper = await openTab([uploaded, issued])
+      const chain = wrapper.get('a[aria-label="Download the certificate chain of uploaded"]')
+      expect(chain.attributes('href')).toBe('/api/custom-certificates/1/certificate')
+      expect(chain.attributes('download')).toBe('uploaded-fullchain.pem')
+      expect(
+        wrapper.get('a[aria-label="Download the certificate chain of pve"]').attributes('href'),
+      ).toBe('/api/custom-certificates/2/certificate')
+      expect(wrapper.find('[aria-label="Download the private key of uploaded"]').exists()).toBe(
+        false,
+      )
+      expect(wrapper.find('[aria-label="Download the private key of pve"]').exists()).toBe(true)
+    })
+
+    it('fetches and saves the key only after the confirmation', async () => {
+      const { saved, createObjectURL } = stubSave()
+      const { calls } = mockApi({
+        ...routes([uploaded, issued]),
+        'GET /api/custom-certificates/2/private-key': () =>
+          new Response('-----BEGIN PRIVATE KEY-----\n', {
+            status: 200,
+            headers: { 'Content-Type': 'application/x-pem-file' },
+          }),
+      })
+      const { wrapper } = await mountApp('/certificates')
+      await settle()
+      const tab = wrapper.findAll('[role=tab]').find((t) => t.text() === 'Custom')!
+      await tab.trigger('mousedown')
+      await tab.trigger('click')
+      await settle()
+
+      await wrapper.get('[aria-label="Download the private key of pve"]').trigger('click')
+      await settle()
+      expect(document.body.textContent).toContain('unencrypted private key of pve')
+      expect(calls.some((c) => c.path.endsWith('/private-key'))).toBe(false)
+
+      click('Download key')
+      await settle()
+      expect(calls.filter((c) => c.path === '/api/custom-certificates/2/private-key')).toHaveLength(
+        1,
+      )
+      expect(createObjectURL).toHaveBeenCalledOnce()
+      expect(saved).toEqual([{ href: 'blob:key', download: 'pve-key.pem' }])
+    })
+
+    it('shows the refusal as a toast and saves nothing', async () => {
+      const { saved } = stubSave()
+      mockApi({
+        ...routes([issued]),
+        'GET /api/custom-certificates/2/private-key': () =>
+          json(400, { error: 'the stored key cannot be read', field: 'authorityId' }),
+      })
+      const { wrapper } = await mountApp('/certificates')
+      await settle()
+      const tab = wrapper.findAll('[role=tab]').find((t) => t.text() === 'Custom')!
+      await tab.trigger('mousedown')
+      await tab.trigger('click')
+      await settle()
+      await wrapper.get('[aria-label="Download the private key of pve"]').trigger('click')
+      await settle()
+      click('Download key')
+      await settle()
+      expect(document.body.querySelector('[data-testid=toast]')?.textContent).toContain(
+        'the stored key cannot be read',
+      )
+      expect(saved).toEqual([])
+    })
+
+    it('labels every icon action with a tooltip on focus', async () => {
+      const wrapper = await openTab([issued])
+      const cases: [string, string][] = [
+        ['Download the certificate chain of pve', 'Download the certificate chain'],
+        ['Download the private key of pve', 'Download the private key'],
+        ['Reissue pve', 'Reissue'],
+        ['Edit pve', 'Edit'],
+      ]
+      for (const [name, tip] of cases) {
+        const el = wrapper.get(`[aria-label="${name}"]`)
+        expect(el.text()).toBe('')
+        ;(el.element as HTMLElement).focus()
+        await vi.waitFor(() =>
+          expect(document.body.querySelector('[role=tooltip]')?.textContent).toBe(tip),
+        )
+        ;(el.element as HTMLElement).blur()
+        await vi.waitFor(() => expect(document.body.querySelector('[role=tooltip]')).toBeNull())
+      }
+    })
+
+    it('gives a viewer the chain but not the key', async () => {
+      mockApi({ ...routes([issued]), 'GET /api/auth/me': () => json(200, viewer) })
+      const { wrapper } = await mountApp('/certificates')
+      await settle()
+      const tab = wrapper.findAll('[role=tab]').find((t) => t.text() === 'Custom')!
+      await tab.trigger('mousedown')
+      await tab.trigger('click')
+      await settle()
+      expect(wrapper.find('a[aria-label="Download the certificate chain of pve"]').exists()).toBe(
+        true,
+      )
+      expect(wrapper.find('[aria-label="Download the private key of pve"]').exists()).toBe(false)
+    })
   })
 
   it('shows the empty state and the add button', async () => {

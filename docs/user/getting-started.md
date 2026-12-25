@@ -29,8 +29,8 @@ The sidebar lists:
 | Users | accounts and roles; only admins see it ([guide](users-and-settings.md)) |
 | Settings | the DNS challenge provider ([guide](users-and-settings.md)) |
 
-The sidebar also has a theme switch (system, light, dark), **Change password** and
-**Sign out**. A banner appears when something needs attention, for
+The bottom of the sidebar has a theme switch (system, light, dark) and, next to your
+username, icons for **Change password** and **Sign out**. A banner appears when something needs attention, for
 example when Traefik cannot be reached or runs a version outside 3.x.
 
 ![The Proxy Hosts page with a few sites](../images/hosts.png)

@@ -27,46 +27,46 @@ Go standard library
 --------------------------------------------------------------------------------
 
   Go standard library 1.26
-      license: BSD-3-Clause, text 8
+      license: BSD-3-Clause, text 10
 
 --------------------------------------------------------------------------------
 Go modules linked into the Panel binary
 --------------------------------------------------------------------------------
 
   github.com/apapsch/go-jsonmerge/v2 v2.0.0
-      license: MIT, text 13
-  github.com/dustin/go-humanize v1.1.0
-      license: MIT, text 14
-  github.com/getkin/kin-openapi v0.153.0
       license: MIT, text 15
+  github.com/dustin/go-humanize v1.1.0
+      license: MIT, text 16
+  github.com/getkin/kin-openapi v0.153.0
+      license: MIT, text 17
   github.com/go-openapi/jsonpointer v1.0.2
-      license: Apache-2.0, text 16
-  github.com/google/uuid v1.6.0
-      license: BSD-3-Clause, text 17
-  github.com/oapi-codegen/runtime v1.9.1
       license: Apache-2.0, text 18
-  github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+  github.com/google/uuid v1.6.0
       license: BSD-3-Clause, text 19
-  github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
+  github.com/oapi-codegen/runtime v1.9.1
       license: Apache-2.0, text 20
+  github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+      license: BSD-3-Clause, text 21
+  github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
+      license: Apache-2.0, text 22
   go.yaml.in/yaml/v4 v4.0.0
-      license: Apache-2.0, text 21
+      license: Apache-2.0, text 23
   golang.org/x/crypto v0.59.0
-      license: BSD-3-Clause, text 8
+      license: BSD-3-Clause, text 10
   golang.org/x/mod v0.43.0
-      license: BSD-3-Clause, text 8
+      license: BSD-3-Clause, text 10
   golang.org/x/sys v0.50.0
-      license: BSD-3-Clause, text 8
+      license: BSD-3-Clause, text 10
   golang.org/x/text v0.44.0
-      license: BSD-3-Clause, text 8
+      license: BSD-3-Clause, text 10
   modernc.org/libc v1.80.1
-      license: BSD-3-Clause, text 22
-  modernc.org/mathutil v1.7.1
-      license: BSD-3-Clause, text 23
-  modernc.org/memory v1.12.1
       license: BSD-3-Clause, text 24
+  modernc.org/mathutil v1.7.1
+      license: BSD-3-Clause, text 25
+  modernc.org/memory v1.12.1
+      license: BSD-3-Clause, text 26
   modernc.org/sqlite v1.62.0
-      license: BSD-3-Clause AND MIT AND public-domain, text 25
+      license: BSD-3-Clause AND MIT AND public-domain, text 27
 
 --------------------------------------------------------------------------------
 npm packages in the web UI bundle
@@ -78,71 +78,142 @@ dependencies named in web/package.json (and vite, whose module-preload helper is
 inlined in every build); build tools (lightningcss, the
 TypeScript compiler, ...) are not part of the bundle and are not listed.
 
+  @floating-ui/core 1.8.0
+      license: MIT, text 1
+  @floating-ui/dom 1.8.0
+      license: MIT, text 1
+  @floating-ui/utils 0.2.12
+      license: MIT, text 1
+  @floating-ui/vue 2.0.1
+      license: MIT, text 2
   @lucide/vue 1.80.0
-      license: ISC, text 1
+      license: ISC, text 3
   @tanstack/query-core 5.108.4
-      license: MIT, text 2
+      license: MIT, text 4
   @tanstack/store 0.11.3
-      license: MIT, text 3
+      license: MIT, text 5
   @tanstack/table-core 9.3.1
-      license: MIT, text 4
+      license: MIT, text 6
   @tanstack/vue-query 5.108.4
-      license: MIT, text 2
-  @tanstack/vue-table 9.3.1
       license: MIT, text 4
+  @tanstack/vue-table 9.3.1
+      license: MIT, text 6
   @vee-validate/zod 4.15.1
-      license: MIT, text 5
+      license: MIT, text 7
   @vue/reactivity 3.5.46
-      license: MIT, text 6
+      license: MIT, text 8
   @vue/runtime-core 3.5.46
-      license: MIT, text 6
+      license: MIT, text 8
   @vue/runtime-dom 3.5.46
-      license: MIT, text 6
+      license: MIT, text 8
   @vue/shared 3.5.46
-      license: MIT, text 6
+      license: MIT, text 8
   @vueuse/core 15.1.0
-      license: MIT, text 7
-  @vueuse/shared 15.1.0
-      license: MIT, text 7
-  aria-hidden 1.2.6
       license: MIT, text 9
-  class-variance-authority 0.7.1
-      license: Apache-2.0, text 10
-  clsx 2.1.1
+  @vueuse/shared 15.1.0
+      license: MIT, text 9
+  aria-hidden 1.2.6
       license: MIT, text 11
+  class-variance-authority 0.7.1
+      license: Apache-2.0, text 12
+  clsx 2.1.1
+      license: MIT, text 13
   defu 6.1.7
-      license: MIT, text 12
+      license: MIT, text 14
   ohash 2.0.12
-      license: MIT, text 12
+      license: MIT, text 14
   openapi-fetch 0.17.0
-      license: MIT, text 26
-  pinia 4.1.0
-      license: MIT, text 27
-  reka-ui 2.11.0
       license: MIT, text 28
-  tailwind-merge 3.7.1
+  pinia 4.1.0
       license: MIT, text 29
-  tailwindcss 4.3.5
+  reka-ui 2.11.0
       license: MIT, text 30
-  tw-animate-css 1.4.0
+  tailwind-merge 3.7.1
       license: MIT, text 31
-  vee-validate 4.15.1
-      license: MIT, text 5
-  vite 8.3.8
+  tailwindcss 4.3.5
       license: MIT, text 32
-  vue 3.5.46
-      license: MIT, text 6
-  vue-router 5.5.1
-      license: MIT, text 27
-  zod 3.25.76
+  tw-animate-css 1.4.0
       license: MIT, text 33
+  vee-validate 4.15.1
+      license: MIT, text 7
+  vite 8.3.8
+      license: MIT, text 34
+  vue 3.5.46
+      license: MIT, text 8
+  vue-router 5.5.1
+      license: MIT, text 29
+  zod 3.25.76
+      license: MIT, text 35
 
 ================================================================================
 License texts
 ================================================================================
 
 --------------------------------------------------------------------------------
-text 1: ISC
+text 1: MIT
+--------------------------------------------------------------------------------
+
+Applies to:
+  - @floating-ui/core 1.8.0
+  - @floating-ui/dom 1.8.0
+  - @floating-ui/utils 0.2.12
+
+[LICENSE]
+
+MIT License
+
+Copyright (c) 2021-present Floating UI contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+text 2: MIT
+--------------------------------------------------------------------------------
+
+Applies to:
+  - @floating-ui/vue 2.0.1
+
+[LICENSE]
+
+MIT License
+
+Copyright (c) 2021 Floating UI contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+text 3: ISC
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -195,7 +266,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 2: MIT
+text 4: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -227,7 +298,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 3: MIT
+text 5: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -258,7 +329,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 4: MIT
+text 6: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -290,7 +361,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 5: MIT
+text 7: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -322,7 +393,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 6: MIT
+text 8: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -357,7 +428,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 7: MIT
+text 9: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -389,7 +460,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 8: BSD-3-Clause
+text 10: BSD-3-Clause
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -455,7 +526,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 --------------------------------------------------------------------------------
-text 9: MIT
+text 11: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -486,7 +557,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 10: Apache-2.0
+text 12: Apache-2.0
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -686,7 +757,7 @@ Applies to:
    limitations under the License.
 
 --------------------------------------------------------------------------------
-text 11: MIT
+text 13: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -705,7 +776,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 12: MIT
+text 14: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -737,7 +808,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 13: MIT
+text 15: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -768,7 +839,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 14: MIT
+text 16: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -799,7 +870,7 @@ SOFTWARE.
 <http://www.opensource.org/licenses/mit-license.php>
 
 --------------------------------------------------------------------------------
-text 15: MIT
+text 17: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -830,7 +901,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 16: Apache-2.0
+text 18: Apache-2.0
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -1083,7 +1154,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-text 17: BSD-3-Clause
+text 19: BSD-3-Clause
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -1120,7 +1191,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-text 18: Apache-2.0
+text 20: Apache-2.0
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -1331,7 +1402,7 @@ Applies to:
    limitations under the License.
 
 --------------------------------------------------------------------------------
-text 19: BSD-3-Clause
+text 21: BSD-3-Clause
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -1368,7 +1439,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-text 20: Apache-2.0
+text 22: Apache-2.0
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -1553,7 +1624,7 @@ Applies to:
       of your accepting any such warranty or additional liability.
 
 --------------------------------------------------------------------------------
-text 21: Apache-2.0
+text 23: Apache-2.0
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -1789,7 +1860,7 @@ Copyright 2025 The go-yaml Project Contributors
 http://www.apache.org/licenses/LICENSE-2.0
 
 --------------------------------------------------------------------------------
-text 22: BSD-3-Clause
+text 24: BSD-3-Clause
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -2134,7 +2205,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 23: BSD-3-Clause
+text 25: BSD-3-Clause
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -2171,7 +2242,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-text 24: BSD-3-Clause
+text 26: BSD-3-Clause
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -2269,7 +2340,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-text 25: BSD-3-Clause AND MIT AND public-domain
+text 27: BSD-3-Clause AND MIT AND public-domain
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -3974,7 +4045,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 26: MIT
+text 28: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -4005,7 +4076,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 27: MIT
+text 29: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -4037,7 +4108,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 28: MIT
+text 30: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -4068,7 +4139,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 29: MIT
+text 31: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -4099,7 +4170,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 30: MIT
+text 32: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -4130,7 +4201,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 31: MIT
+text 33: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -4161,7 +4232,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 32: MIT
+text 34: MIT
 --------------------------------------------------------------------------------
 
 Applies to:
@@ -6255,7 +6326,7 @@ Repository: https://github.com/sveltejs/zimmerframe
 > SOFTWARE.
 
 --------------------------------------------------------------------------------
-text 33: MIT
+text 35: MIT
 --------------------------------------------------------------------------------
 
 Applies to:

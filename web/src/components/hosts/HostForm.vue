@@ -18,6 +18,7 @@ import { ApiError, type Host } from '@/api/client'
 import { notifyNetworkError } from '@/toasts'
 import type { StatusView } from '@/hosts/status'
 import StatusBox from '@/components/hosts/StatusBox.vue'
+import CertificateKeptNote from '@/components/certificates/CertificateKeptNote.vue'
 import FormSection from '@/components/FormSection.vue'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
@@ -110,6 +111,12 @@ const noCertificateSources = computed(
 )
 const hasCertificate = computed(
   () => values.acmeResolverId != null || values.customCertificateId != null,
+)
+const resolverChanged = computed(
+  () =>
+    props.host?.acmeResolverId != null &&
+    values.acmeResolverId != null &&
+    values.acmeResolverId !== props.host.acmeResolverId,
 )
 // The one select holds both kinds: "acme:<id>" and "custom:<id>", or '' for none.
 const certificateChoice = computed(() => {
@@ -287,7 +294,7 @@ defineExpose({ dirty })
           </FormItem>
         </FormField>
 
-        <div class="grid grid-cols-[7rem_1fr_6.5rem] gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_6.5rem]">
           <FormField v-slot="{ value }" name="upstreamScheme">
             <FormItem>
               <FormLabel>Scheme</FormLabel>
@@ -413,6 +420,7 @@ defineExpose({ dirty })
                 (it needs a DNS provider in Settings).
               </template>
             </p>
+            <CertificateKeptNote v-if="resolverChanged" />
             <p
               v-if="noCertificateSources"
               class="text-muted-foreground text-sm"

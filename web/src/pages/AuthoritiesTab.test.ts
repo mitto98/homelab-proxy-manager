@@ -73,9 +73,8 @@ describe('Authorities tab', () => {
     expect(button('Create CA')).toBeUndefined()
     expect(button('Upload CA')).toBeUndefined()
     const row = wrapper.get('[data-testid=authority-row-1]')
-    expect(row.text()).not.toContain('Issue')
-    expect(row.text()).not.toContain('Delete')
-    expect(row.get('a').text()).toBe('Download')
+    const actions = row.findAll('a, button').map((el) => el.attributes('aria-label'))
+    expect(actions).toEqual(['Download the certificate of Home CA'])
   })
 
   it('creates an authority from the dialog', async () => {

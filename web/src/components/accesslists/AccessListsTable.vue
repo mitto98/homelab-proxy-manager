@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EditAction from '@/components/EditAction.vue'
 import { useCanWrite } from '@/composables/useCanWrite'
 import { isUnrestricted } from '@/accesslists/schema'
 import type { AccessList } from '@/api/client'
@@ -57,14 +58,7 @@ function plural(n: number, one: string, many: string) {
             <TableCell>{{ plural(l.rules.length, 'network', 'networks') }}</TableCell>
             <TableCell>{{ plural(l.hostCount, 'host', 'hosts') }}</TableCell>
             <TableCell class="text-right">
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-label="`${canWrite ? 'Edit' : 'View'} ${l.name}`"
-                @click="emit('edit', l)"
-              >
-                {{ canWrite ? 'Edit' : 'View' }}
-              </Button>
+              <EditAction :name="l.name" @open="emit('edit', l)" />
             </TableCell>
           </TableRow>
           <TableRow v-if="lists.length === 0">

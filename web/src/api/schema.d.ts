@@ -621,6 +621,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/custom-certificates/{id}/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Download the certificate chain (public PEM)
+         * @description The leaf followed by its chain, never the key. For a certificate an
+         *     authority signed (`authorityId` is set) the authority's certificate is
+         *     appended, so the file is the full chain that other systems (such as
+         *     Proxmox VE) ask for.
+         */
+        get: operations["downloadCustomCertificateChain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-certificates/{id}/private-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Download the private key of a certificate an authority signed
+         * @description The unencrypted PKCS #8 key, to install the certificate on another
+         *     system. Only for a certificate an authority signed (`authorityId` is
+         *     set; `400` with `field: authorityId` otherwise): the Panel generated
+         *     that key, so nobody else has it. An uploaded certificate's key is never
+         *     returned. A key that can no longer be decrypted (the encryption key was
+         *     replaced) is a `400` too. See `docs/adr/0002-download-keys-of-locally-issued-certificates.md`.
+         */
+        get: operations["downloadCustomCertificatePrivateKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certificates/issued": {
         parameters: {
             query?: never;
@@ -630,8 +682,7 @@ export interface paths {
         };
         /**
          * Certificates Traefik has issued, read from acme.json
-         * @description Best effort and read-only: the Panel never writes `acme.json`, and its
-         *     format is Traefik's own. This never fails because of the file. A missing
+         * @description Best effort: `acme.json` and its format are Traefik's own. This never fails because of the file. A missing
          *     file is `status: missing`, one that cannot be read or parsed is
          *     `status: unreadable`, and both give an empty list. A certificate whose
          *     leaf cannot be decoded is listed with `notAfter: null` (unknown). The list
@@ -641,6 +692,30 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificates/issued/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a certificate Traefik has issued, and restart Traefik
+         * @description Removes the certificate from `acme.json`. Traefik then requests a new
+         *     one from the resolver of the enabled host that needs it, if any. It has
+         *     to restart for this, because it keeps its certificates in memory.
+         */
+        delete: operations["deleteIssuedCertificate"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1337,6 +1412,8 @@ export interface components {
             certificates: components["schemas"]["IssuedCertificate"][];
         };
         IssuedCertificate: {
+            /** @description Identifies this very certificate; a renewed one has another id */
+            id: string;
             /** @description The resolver's key in acme.json (`resolver-<id>` for the Panel's resolvers) */
             resolver: string;
             /** @description The name of the ACME Resolver with that id, or null if it no longer exists */
@@ -2835,6 +2912,61 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
+    downloadCustomCertificateChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PEM chain */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-pem-file": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    downloadCustomCertificatePrivateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PEM private key */
+            200: {
+                headers: {
+                    /** @description Always `no-store`, so no cache keeps the key */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-pem-file": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
     listIssuedCertificates: {
         parameters: {
             query?: never;
@@ -2855,6 +2987,31 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteIssuedCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

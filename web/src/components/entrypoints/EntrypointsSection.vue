@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EditAction from '@/components/EditAction.vue'
 import { computed, ref } from 'vue'
 import type { Entrypoint } from '@/api/client'
 import EntrypointForm from '@/components/entrypoints/EntrypointForm.vue'
@@ -85,14 +86,7 @@ const list = computed(() => entrypoints.data.value ?? [])
               <TableCell>{{ ports(ep) }}</TableCell>
               <TableCell>{{ publicPort(ep) }}</TableCell>
               <TableCell class="text-right">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  :aria-label="`${canWrite ? 'Edit' : 'View'} ${ep.name}`"
-                  @click="openSheet(ep)"
-                >
-                  {{ canWrite ? 'Edit' : 'View' }}
-                </Button>
+                <EditAction :name="ep.name" @open="openSheet(ep)" />
               </TableCell>
             </TableRow>
             <TableRow v-if="list.length === 0">

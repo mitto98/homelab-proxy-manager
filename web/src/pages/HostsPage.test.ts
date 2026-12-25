@@ -35,12 +35,19 @@ describe('HostsPage', () => {
     await settle()
     expect(wrapper.get('[role=alert]').text()).toContain('internal error')
   })
+
+  it('names the entrypoints once they are loaded', async () => {
+    mockApi({ ...signedIn, 'GET /api/hosts': () => json(200, [host({ id: 1 })]) })
+    const { wrapper } = await mountApp('/hosts')
+    await settle()
+    expect(wrapper.get('[data-testid=entrypoint-name]').text()).toBe('default')
+  })
 })
 
 // The sheet renders in a portal, so drive it through the document.
 function click(text: string) {
   const el = [...document.body.querySelectorAll('button')].find(
-    (b) => b.textContent?.trim() === text,
+    (b) => (b.textContent?.trim() || b.getAttribute('aria-label')) === text,
   )
   if (!el) throw new Error(`no button ${text}`)
   el.click()
@@ -103,7 +110,7 @@ describe('HostsPage management', () => {
     })
     const { wrapper } = await mountApp('/hosts')
     await settle()
-    click('Edit')
+    click('Edit app.example.com')
     await settle()
     expect(document.body.textContent).toContain('Edit Proxy Host')
     fill('Port', '9090')

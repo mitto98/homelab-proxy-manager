@@ -1,5 +1,5 @@
 // Package update looks for newer releases of the Panel and of Traefik on GitHub,
-// so the UI can say that one exists (docs/adr/0003-update-notices.md). It only
+// so the UI can say that one exists (docs/adr/0004-update-notices.md). It only
 // reads the public release lists: nothing is downloaded or installed.
 //
 // A background loop does the asking, once a day while the setting is on; the

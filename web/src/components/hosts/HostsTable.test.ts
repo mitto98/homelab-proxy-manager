@@ -23,16 +23,17 @@ const rowTexts = (w: ReturnType<typeof mountTable>) =>
   w.findAll('tbody tr').map((r) => r.text().replace(/\s+/g, ' '))
 
 describe('HostsTable', () => {
-  it('has the Domains, Upstream and Status columns and an Edit action', () => {
+  it('has the Domains, Upstream, Entrypoints and Status columns and an Edit action', () => {
     const w = mountTable()
     expect(w.findAll('thead th').map((h) => h.text())).toEqual([
       'Domains',
       'Upstream',
+      'Entrypoints',
       'Status',
       'Actions',
     ])
     expect(w.findAll('tbody tr')).toHaveLength(2)
-    expect(w.findAll('button').filter((b) => b.text() === 'Edit')).toHaveLength(2)
+    expect(w.findAll('button[aria-label^="Edit "]')).toHaveLength(2)
   })
 
   it('shows the first domain with a +n badge listing all domains', () => {
@@ -47,16 +48,20 @@ describe('HostsTable', () => {
     expect(badge.attributes('title')).toBe('nas.example.com\nfiles.example.com\ndav.example.com')
   })
 
-  it('names the entrypoints a host is on only when there is more than one', () => {
+  it('names the entrypoints a host is served on in their own column', () => {
     const external = { ...defaultEntrypoint, id: 2, name: 'external' }
-    const list = [host({ id: 1, entrypointIds: [1, 2] })]
-    const badge = (entrypoints: (typeof defaultEntrypoint)[]) =>
+    const cell = (ids: number[], entrypoints?: (typeof defaultEntrypoint)[]) =>
       mount(HostsTable, {
-        props: { hosts: list, entrypoints },
+        props: { hosts: [host({ id: 1, entrypointIds: ids })], entrypoints },
         global: { plugins: [signedInPinia()] },
-      }).find('[data-testid=entrypoint-badge]')
-    expect(badge([defaultEntrypoint]).exists()).toBe(false)
-    expect(badge([defaultEntrypoint, external]).text()).toBe('default, external')
+      }).findAll('tbody td')[2]!
+    const names = (c: ReturnType<typeof cell>) =>
+      c.findAll('[data-testid=entrypoint-name]').map((n) => n.text())
+
+    expect(names(cell([1], [defaultEntrypoint]))).toEqual(['default'])
+    expect(names(cell([1, 2], [defaultEntrypoint, external]))).toEqual(['default', 'external'])
+    expect(names(cell([9], [defaultEntrypoint]))).toEqual(['Entrypoint 9'])
+    expect(cell([1]).text()).toBe('—')
   })
 
   it('shows the upstream as scheme://host:port in monospace', () => {
@@ -67,8 +72,8 @@ describe('HostsTable', () => {
 
   it('without a status answer shows disabled for a disabled host and unknown for the rest', () => {
     const rows = mountTable().findAll('tbody tr')
-    expect(rows[0]!.findAll('td')[2]!.text()).toBe('unknown')
-    expect(rows[1]!.findAll('td')[2]!.text()).toBe('disabled')
+    expect(rows[0]!.findAll('td')[3]!.text()).toBe('unknown')
+    expect(rows[1]!.findAll('td')[3]!.text()).toBe('disabled')
   })
 
   describe('status from the server', () => {
@@ -129,10 +134,7 @@ describe('HostsTable', () => {
 
   it('emits edit with the host and add from the buttons', async () => {
     const w = mountTable()
-    await w
-      .findAll('button')
-      .find((b) => b.text() === 'Edit')!
-      .trigger('click')
+    await w.get('button[aria-label^="Edit "]').trigger('click')
     expect(w.emitted('edit')?.[0]).toEqual([hosts[0]])
     await w
       .findAll('button')

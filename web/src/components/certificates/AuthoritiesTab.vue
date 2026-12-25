@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { FileBadge, FilePlus, Trash2 } from '@lucide/vue'
+import ActionTooltip from '@/components/ActionTooltip.vue'
 import { ref } from 'vue'
 import { ApiError, type CertificateAuthority } from '@/api/client'
 import { expiryDate } from '@/certificates/schema'
@@ -70,7 +72,7 @@ function doDelete() {
   />
   <LoadingSkeleton v-else-if="!authorities.data.value" label="Loading authorities" />
   <div v-else class="space-y-4">
-    <div class="flex items-center justify-between gap-4">
+    <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
       <p class="text-muted-foreground text-sm">
         A certificate authority signs certificates for your own network. Install its certificate on
         each device that should trust them.
@@ -107,33 +109,38 @@ function doDelete() {
             </TableCell>
             <TableCell class="text-right">
               <div class="flex justify-end gap-1">
-                <Button variant="ghost" size="sm" as-child>
-                  <a
-                    :href="`/api/certificate-authorities/${a.id}/certificate`"
-                    :download="`${a.name}.crt`"
-                    :aria-label="`Download the certificate of ${a.name}`"
-                    >Download</a
+                <ActionTooltip label="Download the certificate">
+                  <Button variant="ghost" size="icon-sm" as-child>
+                    <a
+                      :href="`/api/certificate-authorities/${a.id}/certificate`"
+                      :download="`${a.name}.crt`"
+                      :aria-label="`Download the certificate of ${a.name}`"
+                    >
+                      <FileBadge aria-hidden="true" />
+                    </a>
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip v-if="canWrite" label="Issue a certificate">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    :aria-label="`Issue a certificate from ${a.name}`"
+                    @click="show('issue', a)"
                   >
-                </Button>
-                <Button
-                  v-if="canWrite"
-                  variant="ghost"
-                  size="sm"
-                  :aria-label="`Issue a certificate from ${a.name}`"
-                  @click="show('issue', a)"
-                >
-                  Issue
-                </Button>
-                <Button
-                  v-if="canWrite"
-                  variant="ghost"
-                  size="sm"
-                  class="text-destructive hover:text-destructive"
-                  :aria-label="`Delete ${a.name}`"
-                  @click="askDelete(a)"
-                >
-                  Delete
-                </Button>
+                    <FilePlus aria-hidden="true" />
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip v-if="canWrite" label="Delete">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="text-destructive hover:text-destructive"
+                    :aria-label="`Delete ${a.name}`"
+                    @click="askDelete(a)"
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </ActionTooltip>
               </div>
             </TableCell>
           </TableRow>

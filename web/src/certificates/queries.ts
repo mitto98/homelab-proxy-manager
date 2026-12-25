@@ -15,6 +15,17 @@ export function useIssuedCertificatesQuery() {
   return useQuery({ queryKey: issuedCertificatesKey, queryFn: api.listIssuedCertificates })
 }
 
+/** The list is refetched after a failure too: a 404 means it is out of date. */
+export function useDeleteIssuedCertificate() {
+  const qc = useQueryClient()
+  const notices = useNoticesStore()
+  return useMutation({
+    mutationFn: (id: string) => api.deleteIssuedCertificate(id),
+    onSuccess: (applied) => notices.traefikRestarted(applied.traefikRestarted),
+    onSettled: () => qc.invalidateQueries({ queryKey: issuedCertificatesKey }),
+  })
+}
+
 /** All custom certificates, oldest first (the server's order). */
 export function useCertificatesQuery() {
   return useQuery({ queryKey: certificatesKey, queryFn: api.listCertificates })

@@ -54,8 +54,8 @@ const (
 	// Panel's Logs page. Traefik rotates traefik.log itself; the Panel caps
 	// access.log.
 	LogsDir = "logs"
-	// ACMEFile is written by Traefik, never by the Panel; the static config only
-	// points at it.
+	// ACMEFile is written by Traefik; the static config only points at it. The
+	// Panel's one write to it is DeleteIssuedCertificate.
 	ACMEFile = "acme.json"
 )
 
@@ -187,8 +187,7 @@ func (a *Applier) DynamicDir() string { return a.dynDir }
 // LogsDir is the directory Traefik writes its log files into.
 func (a *Applier) LogsDir() string { return a.logsDir }
 
-// ACMEPath is the absolute path of acme.json. Traefik writes it; the Panel only
-// ever reads it, to list issued certificates.
+// ACMEPath is the absolute path of acme.json, for listing issued certificates.
 func (a *Applier) ACMEPath() string { return a.acmeP }
 
 func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result, error) {

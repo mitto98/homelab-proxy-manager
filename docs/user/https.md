@@ -37,6 +37,19 @@ resolver, **restarts Traefik** (the page tells you so). Sites are unreachable fo
 moment. Renaming a resolver does not. A resolver that a host uses cannot be deleted; the
 message lists the hosts.
 
+### Replacing a certificate
+
+Traefik keeps using a certificate it already has, even after you choose another resolver
+for the host or turn the staging option off. To get a new one, for example when moving
+from staging to production, make that change first, then open the **Issued** tab and
+delete the old certificate (administrators only). Traefik restarts, so sites are
+unreachable for a moment, and requests a new certificate from the host's current
+resolver. Until it arrives browsers show a warning. If the old certificate is still
+listed afterwards, delete it again: Traefik was saving another one at that moment.
+
+Let's Encrypt issues at most 5 certificates a week for the same domains, so do not delete
+production certificates repeatedly.
+
 ### The three challenges
 
 | Challenge | What Let's Encrypt does | What you need | Wildcards |
@@ -157,10 +170,11 @@ certificates for those names, and every device that trusts the CA trusts them to
    key, or **Upload CA** takes an existing CA certificate and its unencrypted private key
    in PEM. An uploaded certificate must be a single CA certificate, not expired, and the
    key must match it.
-2. **Download** gives the CA's public certificate (never the key). Install it on every
+2. **Download the certificate** (the icons at the end of a row show their name on hover)
+   gives the CA's public certificate (never the key). Install it on every
    device that should trust the certificates: import it into the operating system or
    browser as a trusted root authority.
-3. **Issue** signs a certificate: a name, one or more domains (wildcards such as
+3. **Issue a certificate** signs a certificate: a name, one or more domains (wildcards such as
    `*.home.lan` are allowed) and the validity in days (at most 825, and never past the
    CA's own expiry). It is saved as a custom certificate, marked "own CA" in the
    **Custom** tab, and a host picks it in its SSL section like any other.

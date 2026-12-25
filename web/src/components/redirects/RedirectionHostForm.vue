@@ -19,7 +19,14 @@ import DomainsInput from '@/components/hosts/DomainsInput.vue'
 import StatusBox from '@/components/hosts/StatusBox.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import {
   NativeSelect,
@@ -345,7 +352,7 @@ defineExpose({ dirty })
         </FormField>
 
         <FormField v-slot="{ value, handleChange }" name="forceHttps">
-          <FormItem class="flex items-center gap-3">
+          <FormItem class="flex items-start gap-3">
             <FormControl>
               <Switch
                 :model-value="value"
@@ -353,7 +360,12 @@ defineExpose({ dirty })
                 @update:model-value="handleChange"
               />
             </FormControl>
-            <FormLabel>Force HTTPS</FormLabel>
+            <div class="space-y-1">
+              <FormLabel>Force HTTPS</FormLabel>
+              <FormDescription>
+                Redirects every HTTP request to the HTTPS address.
+              </FormDescription>
+            </div>
           </FormItem>
           <FormMessage />
         </FormField>

@@ -23,7 +23,14 @@ import FormSection from '@/components/FormSection.vue'
 import DomainsInput from '@/components/hosts/DomainsInput.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import {
   NativeSelect,
@@ -443,7 +450,7 @@ defineExpose({ dirty })
         </FormField>
 
         <FormField v-slot="{ value, handleChange }" name="forceHttps">
-          <FormItem class="flex items-center gap-3">
+          <FormItem class="flex items-start gap-3">
             <FormControl>
               <Switch
                 :model-value="value"
@@ -451,13 +458,18 @@ defineExpose({ dirty })
                 @update:model-value="handleChange"
               />
             </FormControl>
-            <FormLabel>Force HTTPS</FormLabel>
+            <div class="space-y-1">
+              <FormLabel>Force HTTPS</FormLabel>
+              <FormDescription>
+                Redirects every HTTP request to the HTTPS address.
+              </FormDescription>
+            </div>
           </FormItem>
           <FormMessage />
         </FormField>
 
         <FormField v-slot="{ value }" name="hstsEnabled">
-          <FormItem class="flex items-center gap-3">
+          <FormItem class="flex items-start gap-3">
             <FormControl>
               <Switch
                 :model-value="value"
@@ -465,13 +477,19 @@ defineExpose({ dirty })
                 @update:model-value="setHsts"
               />
             </FormControl>
-            <FormLabel>HSTS</FormLabel>
+            <div class="space-y-1">
+              <FormLabel>HSTS</FormLabel>
+              <FormDescription>
+                Tells browsers to use only HTTPS for this host for one year. Browsers remember it
+                even if you turn it off, so check that HTTPS works first.
+              </FormDescription>
+            </div>
           </FormItem>
           <FormMessage />
         </FormField>
 
         <FormField v-slot="{ value, handleChange }" name="hstsIncludeSubdomains">
-          <FormItem class="flex items-center gap-3">
+          <FormItem class="flex items-start gap-3">
             <FormControl>
               <Switch
                 :model-value="value"
@@ -479,7 +497,13 @@ defineExpose({ dirty })
                 @update:model-value="handleChange"
               />
             </FormControl>
-            <FormLabel>Include subdomains</FormLabel>
+            <div class="space-y-1">
+              <FormLabel>Include subdomains</FormLabel>
+              <FormDescription>
+                Applies HSTS to every subdomain of this host's domains too, including ones not
+                managed here. Turn it on only if they all work over HTTPS.
+              </FormDescription>
+            </div>
           </FormItem>
           <FormMessage />
         </FormField>

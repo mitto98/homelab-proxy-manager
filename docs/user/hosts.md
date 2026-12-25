@@ -27,7 +27,8 @@ the form stands.
 
 ![Editing a Proxy Host](../images/host-edit.png)
 
-The list's **Entrypoints** column names the entrypoints each host is served on.
+The list is sorted by each host's first domain name. Its **Entrypoints** column
+names the entrypoints each host is served on.
 
 | Field | Meaning |
 |---|---|

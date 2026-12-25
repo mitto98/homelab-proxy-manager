@@ -47,11 +47,12 @@ describe('host status on the Hosts page', () => {
     })
     const { wrapper } = await mountApp('/hosts')
     await settle()
-    expect(badges(document.body)).toEqual(['active', 'warning', 'failed', 'disabled'])
+    // In the table's order: broken, down, off, ok.
+    expect(badges(document.body)).toEqual(['failed', 'warning', 'disabled', 'active'])
     const iconRows = [...document.querySelectorAll('tbody tr')]
       .filter((r) => r.querySelector('[data-testid=status-icon]'))
       .map((r) => r.getAttribute('data-testid'))
-    expect(iconRows).toEqual(['host-row-2', 'host-row-3'])
+    expect(iconRows).toEqual(['host-row-3', 'host-row-2'])
     wrapper.unmount()
   })
 
@@ -146,7 +147,7 @@ describe('host status on the Hosts page', () => {
     })
     const { wrapper } = await mountApp('/hosts')
     await settle()
-    expect(badges(document.body)).toEqual(['unknown', 'unknown', 'unknown', 'disabled'])
+    expect(badges(document.body)).toEqual(['unknown', 'unknown', 'disabled', 'unknown'])
     expect(document.body.textContent).toContain('ok.example.com')
     wrapper.unmount()
   })

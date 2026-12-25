@@ -48,6 +48,20 @@ describe('HostsTable', () => {
     expect(badge.attributes('title')).toBe('nas.example.com\nfiles.example.com\ndav.example.com')
   })
 
+  it('sorts by the first domain, ascending, also when the hosts change', async () => {
+    const w = mountTable([
+      host({ id: 1, domains: ['c.example.com', 'a.example.com'] }),
+      host({ id: 2, domains: ['b.example.com'] }),
+      host({ id: 3, domains: ['d.example.com'] }),
+    ])
+    const ids = () => w.findAll('tbody tr').map((r) => r.attributes('data-testid'))
+    expect(ids()).toEqual(['host-row-2', 'host-row-1', 'host-row-3'])
+    await w.setProps({
+      hosts: [host({ id: 3, domains: ['d.example.com'] }), host({ id: 4, domains: ['a.test'] })],
+    })
+    expect(ids()).toEqual(['host-row-4', 'host-row-3'])
+  })
+
   it('names the entrypoints a host is served on in their own column', () => {
     const external = { ...defaultEntrypoint, id: 2, name: 'external' }
     const cell = (ids: number[], entrypoints?: (typeof defaultEntrypoint)[]) =>

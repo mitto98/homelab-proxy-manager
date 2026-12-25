@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs homelab-proxy-manager and Traefik on a Debian, Ubuntu, Fedora, AlmaLinux or
+# Installs or updates homelab-proxy-manager and Traefik on a Debian, Ubuntu, Fedora, AlmaLinux or
 # Rocky Linux host or container with systemd (for example a Proxmox LXC container).
 # One command, as root (it installs the newest release; read the script first if you
 # like, it is short):
@@ -14,8 +14,11 @@
 #      cosign is installed),
 #   2. installs the package,
 #   3. downloads Traefik, checks it against the sha256 pinned below, installs it at
-#      /usr/local/bin/traefik (skipped when a Traefik v3 is already there),
-#   4. starts the Panel and Traefik.
+#      /usr/local/bin/traefik, or where TRAEFIK_BIN in the settings file says. An older
+#      Traefik is updated (the old binary stays beside it as traefik.old); the same or
+#      a newer v3 is left alone,
+#   4. starts the Panel and Traefik. If an updated Traefik does not stay up, the old
+#      binary is put back.
 #
 # Settings, as environment variables:
 #   HPM_VERSION      release to install, without the "v" (default: the newest release on
@@ -24,7 +27,8 @@
 #                    curl -fsSL URL | HPM_VERSION=0.0.2-rc.1 sh
 #   TRAEFIK_VERSION  Traefik version (default below). Any other value than the pinned
 #                    one needs TRAEFIK_SHA256, the sha256 of the tarball for this
-#                    architecture, which you take from Traefik's release page.
+#                    architecture, which you take from Traefik's release page. A version
+#                    you name is installed even when it is older than the present one.
 #   HPM_PACKAGE_FORMAT  deb or rpm; by default Debian and Ubuntu get the .deb and
 #                    everything else the .rpm
 #   HPM_DRY_RUN=1    download and verify everything, but install and start nothing
@@ -40,6 +44,7 @@ set -eu
 
 HPM_VERSION=${HPM_VERSION:-}
 FALLBACK_VERSION=0.0.2-rc.1
+TRAEFIK_REQUESTED=${TRAEFIK_VERSION:-} # empty: the user named no version
 TRAEFIK_VERSION=${TRAEFIK_VERSION:-3.7.19}
 HPM_DRY_RUN=${HPM_DRY_RUN:-0}
 REPO=mitto98/homelab-proxy-manager
@@ -60,6 +65,12 @@ run() {
 	else
 		"$@"
 	fi
+}
+
+# older <a> <b>: version a comes before b. "~" makes 3.8.0-rc.1 come before 3.8.0.
+older() {
+	[ "$1" != "$2" ] &&
+		[ "$(printf '%s\n' "$1" "$2" | tr - '~' | sort -V | head -n 1)" = "$(printf '%s' "$1" | tr - '~')" ]
 }
 
 main() {
@@ -150,16 +161,40 @@ main() {
 		run dpkg --force-confold -i "$pkg"
 	else
 		if rpm -q homelab-proxy-manager >/dev/null 2>&1; then
-			run rpm -U --nosignature --define '_pkgverify_level none' "$pkg"
+			# --replacepkgs: running this again for the same release is not an error.
+			run rpm -U --replacepkgs --nosignature --define '_pkgverify_level none' "$pkg"
 		else
 			run rpm -i --nosignature --define '_pkgverify_level none' "$pkg"
 		fi
 	fi
 
 	# --- 2. Traefik -----------------------------------------------------------------
-	traefik_bin=${TRAEFIK_BIN:-/usr/local/bin/traefik}
-	if [ -x "$traefik_bin" ] && "$traefik_bin" version 2>/dev/null | grep -q '^Version:[[:space:]]*3\.'; then
-		say "Traefik v3 is already installed at $traefik_bin: leaving it"
+	# The unit runs the binary that the settings file names, so that is the one to update.
+	env_file=/etc/homelab-proxy-manager/homelab-proxy-manager.env
+	traefik_bin=${TRAEFIK_BIN:-}
+	if [ -z "$traefik_bin" ] && [ -r "$env_file" ]; then
+		traefik_bin=$(sed -n 's/^TRAEFIK_BIN=//p' "$env_file" | tail -n 1 | tr -d "\"'")
+	fi
+	traefik_bin=${traefik_bin:-/usr/local/bin/traefik}
+
+	installed=
+	if [ -x "$traefik_bin" ]; then
+		installed=$("$traefik_bin" version 2>/dev/null | sed -n 's/^Version:[[:space:]]*v\{0,1\}//p') || installed=
+	fi
+	# Keep what is there when it is the wanted version, or a v3 newer than the pinned
+	# one and no version was asked for.
+	keep=0
+	if [ "$installed" = "$TRAEFIK_VERSION" ]; then
+		keep=1
+	elif [ -z "$TRAEFIK_REQUESTED" ]; then
+		case $installed in
+		3.*) older "$installed" "$TRAEFIK_VERSION" || keep=1 ;;
+		esac
+	fi
+
+	replaced=0
+	if [ "$keep" = 1 ]; then
+		say "Traefik $installed is already installed at $traefik_bin: leaving it"
 	else
 		tarball="traefik_v${TRAEFIK_VERSION}_linux_${tr_arch}.tar.gz"
 		if [ -n "${TRAEFIK_SHA256:-}" ]; then
@@ -173,6 +208,11 @@ main() {
 		fetch "https://github.com/traefik/traefik/releases/download/v${TRAEFIK_VERSION}/$tarball" "$tarball"
 		printf '%s  %s\n' "$want" "$tarball" | sha256sum -c - || fail "the checksum of $tarball does not match"
 		tar -xzf "$tarball" traefik
+		if [ -e "$traefik_bin" ]; then
+			say "replacing Traefik ${installed:-(unknown version)} with $TRAEFIK_VERSION (the old one is kept as $traefik_bin.old)"
+			run cp -p "$traefik_bin" "$traefik_bin.old"
+			replaced=1
+		fi
 		run install -m 0755 traefik "$traefik_bin"
 	fi
 
@@ -199,8 +239,23 @@ main() {
 		done
 		[ -s /var/lib/homelab-proxy-manager/traefik.yml ] || fail "the Panel did not write traefik.yml: see journalctl -u homelab-proxy-manager"
 	fi
-	# The path unit only restarts a Traefik that is already running, so start it once.
-	run systemctl start homelab-proxy-manager-traefik
+	if [ "$replaced" = 1 ]; then
+		# A running Traefik is still the old binary.
+		run systemctl restart homelab-proxy-manager-traefik
+		if [ "$HPM_DRY_RUN" != 1 ]; then
+			# systemd reports success as soon as the process exists; one that cannot run
+			# exits within moments.
+			sleep 3
+			if ! systemctl is-active --quiet homelab-proxy-manager-traefik; then
+				install -m 0755 "$traefik_bin.old" "$traefik_bin"
+				systemctl restart homelab-proxy-manager-traefik || true
+				fail "Traefik $TRAEFIK_VERSION did not stay up, so the old one was put back: see journalctl -u homelab-proxy-manager-traefik"
+			fi
+		fi
+	else
+		# The path unit only restarts a Traefik that is already running, so start it once.
+		run systemctl start homelab-proxy-manager-traefik
+	fi
 
 	if [ "$HPM_DRY_RUN" = 1 ]; then
 		say "dry run finished: the downloads and checksums are fine, nothing was installed"

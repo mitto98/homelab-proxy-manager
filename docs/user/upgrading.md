@@ -46,6 +46,32 @@ recommends it. To check a new image first, see [verifying releases](../verifying
 
 ## Packages
 
+### The quick way: the install script
+
+The [install script](install-packages.md#the-quick-way-one-command) also upgrades. Run it
+again, as root:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/linux/install.sh | sh
+```
+
+It installs the newest release of the Panel (prereleases included; `HPM_VERSION` picks
+another) and then looks at Traefik:
+
+- An older Traefik is replaced with the version the project tests. The old binary stays
+  beside it as `traefik.old`, and is put back if the new one does not stay up.
+- The same version, or a newer v3, is left alone.
+
+For a Traefik version of your choice, give the version and the sha256 of its
+`linux_amd64` or `linux_arm64` tarball, from `traefik_v<version>_checksums.txt` on
+[Traefik's release page](https://github.com/traefik/traefik/releases):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/linux/install.sh | TRAEFIK_VERSION=3.X.Y TRAEFIK_SHA256=... sh
+```
+
+### By hand
+
 Verify the new package like the first one, then install it over the old one:
 
 ```sh
@@ -76,9 +102,9 @@ The package does not contain Traefik and does not upgrade it: see the next secti
 **In Docker** there is nothing to do: Traefik is part of the image and is upgraded with
 it ([Docker](#docker)). A newer Traefik arrives with a later release of the image.
 
-**With the packages** you upgrade Traefik yourself, whenever you like; the Panel does not
-need an upgrade at the same time. Running the install script again does not do it: the
-script leaves an installed Traefik v3 alone.
+**With the packages**, the [install script](#the-quick-way-the-install-script) upgrades
+Traefik together with the Panel. To upgrade only Traefik, follow the steps below; the
+Panel does not need an upgrade at the same time.
 
 Any Traefik v3.x is accepted. The project tests one exact version per release, named in
 [the install guide](install-packages.md#3-install-traefik), and that is the safest choice.

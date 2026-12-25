@@ -39,8 +39,9 @@ sh install.sh
 ```
 
 To install another release, set `HPM_VERSION` (`curl ... | HPM_VERSION=X.Y.Z sh`). The script
-does not open ports and does not touch your data; on an existing installation it is an
-upgrade that keeps your settings file. If the installed Panel unit cannot bind port 81 as a
+does not open ports and does not touch your data; on an existing installation it
+[upgrades the Panel and Traefik](upgrading.md#the-quick-way-the-install-script) and keeps
+your settings file. If the installed Panel unit cannot bind port 81 as a
 normal user (packages released before the fix; see [troubleshooting](troubleshooting.md)),
 it adds a systemd drop-in. The sections below are the same steps by hand.
 

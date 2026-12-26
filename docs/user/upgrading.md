@@ -26,8 +26,9 @@ An administrator turns the check off in **Settings**, **Updates**. See
 
 ## Docker
 
-Change the tag in `compose.yaml` (`ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z`, where
-`X.Y.Z` is the new release), then:
+With the tag `latest` (or `X.Y`) this fetches the newest release of that tag. With an exact
+tag, first change it in `compose.yaml` (`ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z`,
+where `X.Y.Z` is the new release).
 
 ```sh
 docker compose pull
@@ -40,9 +41,7 @@ tests one Traefik version per release), so you do not upgrade Traefik separately
 start the Panel rewrites every generated file from its database; if Traefik's static
 configuration changed, it restarts Traefik.
 
-If you use `latest` or `X.Y`, `docker compose pull` fetches the newest release of that
-tag. An exact tag makes the moment of upgrade your decision, which is why the guide
-recommends it. To check a new image first, see [verifying releases](../verifying-releases.md).
+To check a new image first, see [verifying releases](../verifying-releases.md).
 
 ## Packages
 

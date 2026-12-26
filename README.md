@@ -5,12 +5,10 @@ You describe your sites in a browser; the Panel writes the Traefik configuration
 keeps it up to date. Traefik does the routing, SQLite stores the state, and the whole
 thing is one small Go binary with the web interface built in.
 
-> **Status: release candidate.** The newest published version is
-> [`0.0.2-rc.2`](https://github.com/mitto98/homelab-proxy-manager/releases/tag/v0.0.2-rc.2),
-> a GitHub prerelease. There is no stable release yet, so the Docker tag `latest` does
-> not exist: use an exact tag such as `0.0.2-rc.2`. In the guides, `X.Y.Z` stands for
-> the version you install (for now `0.0.2-rc.2`, and `v0.0.2-rc.2` where the guide
-> says `vX.Y.Z`).
+> All versions are on the
+> [releases page](https://github.com/mitto98/homelab-proxy-manager/releases). In the guides,
+> `X.Y.Z` stands for the version you install. The Docker tag `latest` is the newest stable
+> release; until there is one, use the tag of the newest prerelease.
 
 ![Proxy Hosts page of the Panel](docs/images/hosts.png)
 
@@ -52,15 +50,13 @@ you proxy and port 81 for the Panel.
 ### Docker Compose in short
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/vX.Y.Z/packaging/docker-compose.example.yml
+curl -fLO https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/docker-compose.example.yml
 mv docker-compose.example.yml compose.yaml
-# edit compose.yaml: set the image tag to X.Y.Z (see the Docker guide)
 docker compose up -d
 ```
 
 Then open `http://<this host>:81` and create the administrator account. The
-[Docker guide](docs/user/install-docker.md) explains each line, including the
-placeholder `X.Y.Z`.
+[Docker guide](docs/user/install-docker.md) explains each line and the image tags.
 
 ### Packages in short: one command
 

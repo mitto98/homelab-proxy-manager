@@ -10,8 +10,7 @@ You need Docker with the Compose plugin and the ability to publish ports 80, 443
 ## 1. The image tag
 
 The image is published to the GitHub Container Registry as
-`ghcr.io/mitto98/homelab-proxy-manager`. The newest version today is the release
-candidate `0.0.2-rc.2` (tag `v0.0.2-rc.2` in git). A release `vX.Y.Z` has these image tags:
+`ghcr.io/mitto98/homelab-proxy-manager`. A release `vX.Y.Z` has these image tags:
 
 | Tag | Meaning |
 |---|---|
@@ -20,17 +19,20 @@ candidate `0.0.2-rc.2` (tag `v0.0.2-rc.2` in git). A release `vX.Y.Z` has these 
 | `latest` | the newest stable release |
 
 A prerelease (`X.Y.Z-rc.1`) gets only its own tag and never moves `X.Y` or `latest`.
-Use an exact tag, `X.Y.Z`, so an upgrade happens when you decide it. Everywhere below,
-replace `X.Y.Z` with the release you install. To pin even more strongly, verify the
+The example below uses `latest`. It exists once there is a stable release; until then use
+the tag of the newest prerelease from the
+[releases page](https://github.com/mitto98/homelab-proxy-manager/releases), without the `v`.
+
+With `latest`, `docker compose pull` moves you to the newest stable release. To choose the
+version yourself, use an exact tag. To pin even more strongly, verify the
 image and use its digest ([verifying releases](../verifying-releases.md)).
 
 ## 2. The compose file
 
-Download the example that belongs to your release (replace `vX.Y.Z` with the release
-tag, with the `v`):
+Download the example:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/vX.Y.Z/packaging/docker-compose.example.yml
+curl -fLO https://raw.githubusercontent.com/mitto98/homelab-proxy-manager/main/packaging/docker-compose.example.yml
 mv docker-compose.example.yml compose.yaml
 ```
 
@@ -39,7 +41,7 @@ It contains this (comments trimmed):
 ```yaml
 services:
   homelab-proxy-manager:
-    image: ghcr.io/mitto98/homelab-proxy-manager:0.0.2-rc.2
+    image: ghcr.io/mitto98/homelab-proxy-manager:latest
     restart: unless-stopped
     ports:
       - "80:80"
@@ -52,8 +54,7 @@ volumes:
   hpm-data:
 ```
 
-The example already names `0.0.2-rc.2`, the newest release; for another release change the
-`image:` line to `ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z`. Then:
+For an exact version, change the `image:` line to `ghcr.io/mitto98/homelab-proxy-manager:X.Y.Z`. Then:
 
 ```sh
 docker compose up -d

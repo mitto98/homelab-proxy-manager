@@ -22,9 +22,8 @@
 #
 # Settings, as environment variables:
 #   HPM_VERSION      release to install, without the "v" (default: the newest release on
-#                    GitHub, prereleases included, or the fallback version below if
-#                    GitHub's API cannot be reached). With a pipe:
-#                    curl -fsSL URL | HPM_VERSION=0.0.2-rc.1 sh
+#                    GitHub, prereleases included; needed when GitHub's API cannot be
+#                    reached). With a pipe: curl -fsSL URL | HPM_VERSION=X.Y.Z sh
 #   TRAEFIK_VERSION  Traefik version (default below). Any other value than the pinned
 #                    one needs TRAEFIK_SHA256, the sha256 of the tarball for this
 #                    architecture, which you take from Traefik's release page. A version
@@ -43,7 +42,6 @@
 set -eu
 
 HPM_VERSION=${HPM_VERSION:-}
-FALLBACK_VERSION=0.0.2-rc.1
 TRAEFIK_REQUESTED=${TRAEFIK_VERSION:-} # empty: the user named no version
 TRAEFIK_VERSION=${TRAEFIK_VERSION:-3.7.19}
 HPM_DRY_RUN=${HPM_DRY_RUN:-0}
@@ -88,16 +86,14 @@ main() {
 	fi
 
 	# No version given: the newest release on GitHub, prereleases included (the API
-	# lists releases newest first). Offline or rate-limited: the fallback version.
+	# lists releases newest first).
 	if [ -z "$HPM_VERSION" ]; then
 		HPM_VERSION=$(curl -fsSL --retry 2 "https://api.github.com/repos/$REPO/releases?per_page=5" 2>/dev/null |
 			sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\([0-9][^"]*\)".*/\1/p' | head -n 1) || HPM_VERSION=
 		if [ -z "$HPM_VERSION" ]; then
-			HPM_VERSION=$FALLBACK_VERSION
-			say "cannot read the newest release from GitHub: using $HPM_VERSION"
-		else
-			say "newest release: $HPM_VERSION"
+			fail "cannot read the newest release from GitHub (offline, or too many requests): try again later, or set HPM_VERSION to a version from https://github.com/$REPO/releases"
 		fi
+		say "newest release: $HPM_VERSION"
 	fi
 
 	case $(uname -m) in

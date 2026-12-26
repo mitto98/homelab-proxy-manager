@@ -67,7 +67,7 @@ case $url in
 	chmod +x "$d/traefik"
 	tar -czf "$out" -C "$d" traefik
 	rm -r "$d" ;;
-*) echo stub >"$out" ;;
+*) echo stub >"${out:-/dev/stdout}" ;;
 esac
 EOF
 chmod +x "$tmp"/bin/*
@@ -168,5 +168,10 @@ t "says that a newer Traefik from the Panel keeps running" download
 setup 3.6.2; run HPM_DRY_RUN=1
 dry() { [ $status = 0 ] && is "$bin" 3.6.2 && [ ! -e "$bin.old" ] && ! grep -qE '^(systemctl|dpkg)' "$FAKE/log" && grep -q 'dry run) install -m 0755' "$FAKE/out"; }
 t "a dry run changes nothing" dry
+
+# The stub's answer names no release, like an error page of the API.
+setup 3.6.2; run HPM_VERSION=
+unknown() { [ $status != 0 ] && is "$bin" 3.6.2 && ! grep -q '^dpkg' "$FAKE/log" && grep -q 'set HPM_VERSION' "$FAKE/out"; }
+t "without a version from GitHub it stops and says what to set" unknown
 
 if [ $fails = 0 ]; then echo "install-script_test: ok"; else echo "install-script_test: $fails failed" >&2; exit 1; fi

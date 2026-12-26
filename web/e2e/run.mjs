@@ -2,7 +2,7 @@
 // builds the Go binary (which embeds web/dist), starts it with an empty data
 // directory on a free port, runs the tests, and cleans up.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
@@ -68,6 +68,11 @@ try {
   })
   await waitFor(`${traefikUrl}/api/version`, 'the fake Traefik API')
 
+  // The "installed" Traefik, which the Panel only asks for its version. With it,
+  // the Panel offers to update Traefik (15-traefik-update.spec.ts).
+  const installed = join(tmp, 'traefik')
+  writeFileSync(installed, '#!/bin/sh\necho "Version:      3.7.19"\n', { mode: 0o755 })
+
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const env = {
@@ -75,6 +80,9 @@ try {
     HPM_DATA_DIR: join(tmp, 'data'),
     HPM_LISTEN: `127.0.0.1:${port}`,
     HPM_UPDATE_API: `${traefikUrl}/github`, // never the real GitHub
+    HPM_TRAEFIK_UPDATE: '1',
+    TRAEFIK_BIN: installed,
+    HPM_TRAEFIK_DOWNLOAD: `${traefikUrl}/traefik-download`, // nor the real releases
   }
   delete env.HPM_TRAEFIK_CONTROLLER
   panel = spawn(bin, [], { env, stdio: ['ignore', 'inherit', 'inherit'] })

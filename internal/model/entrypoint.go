@@ -37,7 +37,8 @@ type Entrypoint struct {
 	UpdatedAt             time.Time
 }
 
-// Normalize trims the name and the bind address.
+// Normalize trims the text fields, defaults the catch-all to none, and clears
+// the catch-all fields that mean nothing for the chosen answer.
 func (e *Entrypoint) Normalize() {
 	e.Name = strings.TrimSpace(e.Name)
 	e.BindIP = strings.TrimSpace(e.BindIP)

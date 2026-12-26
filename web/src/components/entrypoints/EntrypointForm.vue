@@ -289,6 +289,10 @@ defineExpose({ dirty })
         >
           On HTTPS, a browser shows a certificate warning first for a name no certificate covers.
         </p>
+        <p v-if="values.catchAll !== 'none'" class="text-muted-foreground text-sm">
+          A host without a certificate is served on HTTP only, so on HTTPS its domains count as
+          unknown.
+        </p>
       </FormSection>
 
       <div v-if="formError" role="alert" class="text-destructive space-y-2 text-sm">

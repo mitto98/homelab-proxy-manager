@@ -790,11 +790,9 @@ first time with the tag `v0.0.1-rc.2` (both jobs green); checking the signatures
 cosign is still a manual step (the Sigstore services are not reachable from the
 authoring sandbox).
 
-Before you tag a release, update the version in the places that name the newest one:
-the `image:` tag in `packaging/docker-compose.example.yml` and in the compose excerpt of
-`docs/user/install-docker.md`, and the status paragraph of `README.md`. The example is
-read from the tag (`.../vX.Y.Z/packaging/docker-compose.example.yml`), so it has to
-name that release before the tag is created.
+Nothing in the repository names the newest version, so a release needs no commit: tag
+`main` and push the tag. Keep it that way: the compose example uses `latest`, the guides
+say `X.Y.Z`, and `install.sh` asks GitHub for the newest release.
 
 ## Linux packages (slice 7.3)
 

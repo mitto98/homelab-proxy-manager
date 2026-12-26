@@ -165,7 +165,7 @@ type TLSCertificate struct {
 }
 
 // HTTP is Traefik's "http" section. Empty maps are omitted, and with no enabled
-// host and no catch-all the whole section is, so the file is "{}". That form
+// host and no HTTP catch-all the whole section is, so the file is "{}". That form
 // was checked against Traefik 3.7.19: an empty section ("http: {}", or
 // "routers: {}") is rejected with "http cannot be a standalone element", which
 // would freeze every other file in the watched directory.
@@ -604,7 +604,8 @@ func Build(in Input) Model {
 		http.Services[serviceName(h.ID)] = Service{LoadBalancer: lb}
 	}
 
-	addCatchAll(&http, in)
+	var tcp TCP
+	addCatchAll(&http, &tcp, in)
 
 	tlsSection, certFiles, missing := customCertificates(in, usedCerts)
 
@@ -630,7 +631,7 @@ func Build(in Input) Model {
 		missingLists:       missingLists,
 		missingEntrypoints: missingEntrypoints,
 		CertFiles:          certFiles,
-		Dynamic:            Dynamic{HTTP: http, TLS: tlsSection},
+		Dynamic:            Dynamic{HTTP: http, TCP: tcp, TLS: tlsSection},
 		Static: Static{
 			Global:      Global{},
 			EntryPoints: entryPoints,
@@ -769,8 +770,9 @@ const fallbackPageName = "fallback-page"
 // addCatchAll adds the routers that answer for domains no enabled host serves
 // on an entrypoint. Traefik routes by rule and priority, so these routers never
 // take a request a host router matches. An entrypoint with CatchAllNone adds
-// nothing, and the maps stay nil so the file keeps its "{}" form.
-func addCatchAll(http *HTTP, in Input) {
+// nothing, and the maps stay nil so the file keeps its "{}" form. A passthrough
+// catch-all adds its TCP router and service to tcp instead.
+func addCatchAll(http *HTTP, tcp *TCP, in Input) {
 	for _, e := range in.Entrypoints {
 		var service string
 		var middlewares []string
@@ -803,6 +805,10 @@ func addCatchAll(http *HTTP, in Input) {
 				http.ServersTransports[SkipTLSVerifyTransport] = Transport{InsecureSkipVerify: true}
 			}
 			http.Services[service] = Service{LoadBalancer: lb}
+		case model.CatchAllPassthrough:
+			addPassthrough(http, tcp, e)
+			// No HTTP router on HTTPS: Traefik would prefer it over the TCP one.
+			continue
 		default:
 			continue
 		}
@@ -819,6 +825,46 @@ func addCatchAll(http *HTTP, in Input) {
 		http.Routers[stem+"-https"] = Router{Rule: catchAllRule, EntryPoints: []string{entryPointName(e.ID, "websecure")},
 			Service: service, Priority: catchAllPriority, Middlewares: slices.Clone(middlewares), TLS: &RouterTLS{}}
 	}
+}
+
+// addPassthrough hands TLS connections no host claims to the entrypoint's
+// upstream, and redirects unknown domains on plain HTTP to HTTPS.
+func addPassthrough(http *HTTP, tcp *TCP, e model.Entrypoint) {
+	name := catchAllServiceName(e.ID)
+	if tcp.Routers == nil {
+		tcp.Routers = map[string]TCPRouter{}
+		tcp.Services = map[string]TCPService{}
+	}
+	tcp.Routers[name+"-tls"] = TCPRouter{Rule: "HostSNI(`*`)", EntryPoints: []string{entryPointName(e.ID, "websecure")},
+		Service: name, TLS: TCPRouterTLS{Passthrough: true}}
+	lb := TCPLoadBalancer{Servers: []TCPServer{{Address: net.JoinHostPort(e.CatchAllHost, strconv.Itoa(e.CatchAllPort))}}}
+	if e.CatchAllProxyProtocol {
+		lb.ServersTransport = ProxyProtocolTransport
+		if tcp.ServersTransports == nil {
+			tcp.ServersTransports = map[string]TCPTransport{}
+		}
+		tcp.ServersTransports[ProxyProtocolTransport] = TCPTransport{ProxyProtocol: ProxyProtocol{Version: 2}}
+	}
+	tcp.Services[name] = TCPService{LoadBalancer: lb}
+	if e.HTTPPort == nil {
+		return
+	}
+	port := e.HTTPSPort
+	if e.PublicHTTPSPort != 0 {
+		port = e.PublicHTTPSPort
+	}
+	redirect := redirectToHTTPS(port)
+	// Temporary, so a browser forgets it once a host is added.
+	redirect.RedirectScheme.Permanent = false
+	if http.Routers == nil {
+		http.Routers = map[string]Router{}
+	}
+	if http.Middlewares == nil {
+		http.Middlewares = map[string]Middleware{}
+	}
+	http.Middlewares[name+"-redirect"] = redirect
+	http.Routers[name+"-http"] = Router{Rule: catchAllRule, EntryPoints: []string{entryPointName(e.ID, "web")},
+		Service: NoopService, Priority: catchAllPriority, Middlewares: []string{name + "-redirect"}}
 }
 
 // catchAllRule matches every request path on the entrypoint.
@@ -1066,6 +1112,9 @@ func (m Model) Validate() error {
 			}
 		}
 	}
+	if err := m.Dynamic.TCP.validate(); err != nil {
+		return err
+	}
 	if !filepath.IsAbs(m.Static.Providers.File.Directory) {
 		return fmt.Errorf("file provider directory %q is not an absolute path", m.Static.Providers.File.Directory)
 	}
@@ -1098,6 +1147,39 @@ func (m Model) Validate() error {
 		}
 		if n != 1 {
 			return fmt.Errorf("certificate resolver %q must have exactly one challenge, has %d", name, n)
+		}
+	}
+	return nil
+}
+
+// validate checks the "tcp" section the way Validate checks the "http" one.
+func (c TCP) validate() error {
+	for _, name := range sortedKeys(c.Routers) {
+		r := c.Routers[name]
+		if strings.TrimSpace(r.Rule) == "" {
+			return fmt.Errorf("TCP router %q has an empty rule", name)
+		}
+		if _, ok := c.Services[r.Service]; !ok {
+			return fmt.Errorf("TCP router %q refers to service %q, which does not exist", name, r.Service)
+		}
+		if len(r.EntryPoints) == 0 {
+			return fmt.Errorf("TCP router %q has no entry points", name)
+		}
+	}
+	for _, name := range sortedKeys(c.Services) {
+		lb := c.Services[name].LoadBalancer
+		if len(lb.Servers) == 0 {
+			return fmt.Errorf("TCP service %q has no servers", name)
+		}
+		for _, s := range lb.Servers {
+			if strings.TrimSpace(s.Address) == "" {
+				return fmt.Errorf("TCP service %q has a server with no address", name)
+			}
+		}
+		if lb.ServersTransport != "" {
+			if _, ok := c.ServersTransports[lb.ServersTransport]; !ok {
+				return fmt.Errorf("TCP service %q refers to serversTransport %q, which does not exist", name, lb.ServersTransport)
+			}
 		}
 	}
 	return nil

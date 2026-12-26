@@ -59,6 +59,7 @@ type Server struct {
 	updates UpdateChecker
 	// traefikBundled is whether Traefik ships with the Panel (the Docker image).
 	traefikBundled bool
+	traefikUpdater TraefikUpdater
 	// dummyHash is compared against when a username is unknown, so login timing
 	// does not reveal which usernames exist.
 	dummyHash string

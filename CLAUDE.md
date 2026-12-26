@@ -2,6 +2,10 @@
 
 A Traefik-backed proxy manager (Nginx Proxy Manager equivalent): Go backend, SQLite, Vue frontend. Start with `docs/architecture.md`; vocabulary is in `GLOSSARY.md`.
 
+## New features
+
+Every new feature follows `docs/agents/feature-workflow.md`: plan the behaviour and get the user's confirmation interactively, `sonnet` agents write the tests per subtask, `haiku` agents implement until they pass, a new `sonnet` agent verifies. Read it before you start one.
+
 ## Agent skills
 
 ### Issue tracker

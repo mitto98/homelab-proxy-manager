@@ -52,11 +52,20 @@ func (e *Entrypoint) Normalize() {
 	}
 	e.CatchAllScheme = strings.ToLower(strings.TrimSpace(e.CatchAllScheme))
 	e.CatchAllHost = strings.ToLower(strings.TrimSpace(e.CatchAllHost))
-	// Only forward has an upstream. Clear the others so stale values do not
-	// reach the database.
+	// Only passthrough speaks the PROXY protocol.
+	if e.CatchAll != CatchAllPassthrough {
+		e.CatchAllProxyProtocol = false
+	}
+	// Only forward and passthrough have an upstream. Clear the others so stale
+	// values do not reach the database.
 	if e.CatchAll == CatchAllNone || e.CatchAll == CatchAllPage {
 		e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort = SchemeHTTP, "", 0
 		e.CatchAllSkipTLSVerify = false
+		return
+	}
+	// The upstream does its own TLS, so there is nothing to choose.
+	if e.CatchAll == CatchAllPassthrough {
+		e.CatchAllScheme, e.CatchAllSkipTLSVerify = SchemeHTTP, false
 		return
 	}
 	if e.CatchAllScheme == "" {
@@ -66,6 +75,19 @@ func (e *Entrypoint) Normalize() {
 	if e.CatchAllScheme != SchemeHTTPS {
 		e.CatchAllSkipTLSVerify = false
 	}
+}
+
+// validateCatchAllUpstream checks the host and port of the catch-all upstream.
+func (e *Entrypoint) validateCatchAllUpstream() error {
+	// validateUpstreamHost returns a typed pointer, so check it before returning.
+	if err := validateUpstreamHost(e.CatchAllHost); err != nil {
+		err.Field = "catchAllHost"
+		return err
+	}
+	if !validPort(e.CatchAllPort) {
+		return invalid("catchAllPort", "catch-all port must be between 1 and 65535")
+	}
+	return nil
 }
 
 // Validate checks a normalized entrypoint. Name uniqueness is the store's job,
@@ -103,16 +125,12 @@ func (e *Entrypoint) Validate() error {
 		if e.CatchAllScheme != SchemeHTTP && e.CatchAllScheme != SchemeHTTPS {
 			return invalid("catchAllScheme", "catch-all scheme must be %q or %q", SchemeHTTP, SchemeHTTPS)
 		}
-		// validateUpstreamHost returns a typed pointer, so check it before returning.
-		if err := validateUpstreamHost(e.CatchAllHost); err != nil {
-			err.Field = "catchAllHost"
-			return err
-		}
-		if !validPort(e.CatchAllPort) {
-			return invalid("catchAllPort", "catch-all port must be between 1 and 65535")
-		}
+		return e.validateCatchAllUpstream()
+	case CatchAllPassthrough:
+		return e.validateCatchAllUpstream()
 	default:
-		return invalid("catchAll", "catch-all must be %q, %q or %q", CatchAllNone, CatchAllPage, CatchAllForward)
+		return invalid("catchAll", "catch-all must be %q, %q, %q or %q",
+			CatchAllNone, CatchAllPage, CatchAllForward, CatchAllPassthrough)
 	}
 	return nil
 }

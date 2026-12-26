@@ -21,6 +21,7 @@ func toEntrypoint(e model.Entrypoint) Entrypoint {
 		CatchAllHost:          e.CatchAllHost,
 		CatchAllPort:          e.CatchAllPort,
 		CatchAllSkipTlsVerify: e.CatchAllSkipTLSVerify,
+		CatchAllProxyProtocol: e.CatchAllProxyProtocol,
 		CreatedAt:             e.CreatedAt,
 		UpdatedAt:             e.UpdatedAt,
 	}
@@ -52,6 +53,9 @@ func entrypointFromInput(id int64, in EntrypointInput) (model.Entrypoint, error)
 	}
 	if in.CatchAllSkipTlsVerify != nil {
 		e.CatchAllSkipTLSVerify = *in.CatchAllSkipTlsVerify
+	}
+	if in.CatchAllProxyProtocol != nil {
+		e.CatchAllProxyProtocol = *in.CatchAllProxyProtocol
 	}
 	e.Normalize()
 	return e, e.Validate()

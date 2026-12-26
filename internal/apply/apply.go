@@ -89,6 +89,7 @@ type Applier struct {
 	dynDir   string // <data>/dynamic
 	certsDir string // <data>/certs
 	logsDir  string // <data>/logs
+	panelURL string // where Traefik reaches the Panel, for the fallback page
 	log      *slog.Logger
 
 	// validate checks the rendered model; tests replace it to force failures.
@@ -106,6 +107,13 @@ type Applier struct {
 
 // Option customises an Applier.
 type Option func(*Applier)
+
+// DefaultPanelURL is the Panel's address when it listens on the default port.
+const DefaultPanelURL = "http://127.0.0.1:81"
+
+// WithPanelURL sets where Traefik reaches the Panel's HTTP server; the default is
+// [DefaultPanelURL].
+func WithPanelURL(u string) Option { return func(a *Applier) { a.panelURL = u } }
 
 // WithLogger sets the logger; the default is slog.Default().
 func WithLogger(l *slog.Logger) Option { return func(a *Applier) { a.log = l } }
@@ -131,6 +139,7 @@ func New(st *store.Store, ctrl traefik.Controller, dataDir string, opts ...Optio
 		dynDir:   filepath.Join(abs, DynamicDir),
 		certsDir: filepath.Join(abs, CertsDir),
 		logsDir:  filepath.Join(abs, LogsDir),
+		panelURL: DefaultPanelURL,
 		log:      slog.Default(),
 		validate: render.Model.Validate,
 		now:      time.Now,
@@ -235,7 +244,7 @@ func (a *Applier) run(ctx context.Context, change func(*store.Tx) error) (Result
 			Settings: settings, Hosts: hosts, Resolvers: resolvers, Entrypoints: entrypoints, DNSProvider: dnsProvider,
 			DynamicDir: a.dynDir, ACMEStorage: a.acmeP,
 			Certificates: certs, AccessLists: accessLists, CertsDir: a.certsDir,
-			LogsDir: a.logsDir,
+			LogsDir: a.logsDir, PanelURL: a.panelURL,
 		})
 		// 3. Validate; returning an error rolls the transaction back.
 		if err := a.validate(m); err != nil {

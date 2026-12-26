@@ -7,6 +7,13 @@ import (
 	"unicode/utf8"
 )
 
+// What an entrypoint answers for a domain no enabled host serves.
+const (
+	CatchAllNone    = "none"    // Traefik's plain 404
+	CatchAllPage    = "page"    // the Panel's fallback page (internal/fallback)
+	CatchAllForward = "forward" // the entrypoint's catch-all upstream
+)
+
 // Entrypoint is an extra listening address, besides the default web/websecure
 // pair from [Settings]. A host chooses which entrypoints serve it. PublicHTTPSPort
 // is the port clients connect to when a router NATs it onto HTTPSPort; redirects
@@ -18,8 +25,16 @@ type Entrypoint struct {
 	HTTPPort        *int
 	HTTPSPort       int
 	PublicHTTPSPort int
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// CatchAll is what the entrypoint answers for a domain no enabled host
+	// serves: CatchAllNone, CatchAllPage or CatchAllForward. The other
+	// CatchAll fields are the upstream of CatchAllForward.
+	CatchAll              string
+	CatchAllScheme        string
+	CatchAllHost          string
+	CatchAllPort          int
+	CatchAllSkipTLSVerify bool
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 // Normalize trims the name and the bind address.

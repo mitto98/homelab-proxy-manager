@@ -1210,6 +1210,15 @@ export interface components {
          *     interface clashes with every address. The API port counts too (`400`,
          *     field `httpPort` or `httpsPort`). Removing the last HTTP port while a
          *     resolver uses the `http` challenge is refused (`400`, field `httpPort`).
+         *
+         *     `catchAll` is what the entrypoint answers, on HTTP and HTTPS, to a
+         *     request whose domain no enabled host serves. `none` (the default) leaves
+         *     Traefik's plain 404, `page` shows the Panel's fallback page (status 404),
+         *     and `forward` proxies the request to the `catchAll*` upstream, which
+         *     needs `catchAllHost` and `catchAllPort`. The upstream fields are cleared
+         *     when `catchAll` is not `forward`. No certificate is requested for unknown
+         *     domains, so HTTPS uses one that already covers the name or Traefik's
+         *     default certificate.
          */
         EntrypointInput: {
             name: string;
@@ -1223,7 +1232,33 @@ export interface components {
             httpsPort: number;
             /** @default 0 */
             publicHttpsPort: number | null;
+            catchAll?: components["schemas"]["CatchAll"];
+            /**
+             * @default http
+             * @enum {string}
+             */
+            catchAllScheme: "http" | "https";
+            /**
+             * @description Host name or IP address unknown domains are forwarded to
+             * @default
+             */
+            catchAllHost: string;
+            /**
+             * @description 1 to 65535 with `forward`; 0 means unset
+             * @default 0
+             */
+            catchAllPort: number;
+            /**
+             * @description Accept any certificate from an https upstream; cleared for http
+             * @default false
+             */
+            catchAllSkipTlsVerify: boolean;
         };
+        /**
+         * @description What an Entrypoint answers for a domain no enabled host serves
+         * @enum {string}
+         */
+        CatchAll: "none" | "page" | "forward";
         Entrypoint: {
             /** Format: int64 */
             id: number;
@@ -1235,6 +1270,14 @@ export interface components {
             httpsPort: number;
             /** @description 0 means the same as httpsPort */
             publicHttpsPort: number;
+            catchAll: components["schemas"]["CatchAll"];
+            /** @enum {string} */
+            catchAllScheme: "http" | "https";
+            /** @description Empty unless catchAll is forward */
+            catchAllHost: string;
+            /** @description 0 unless catchAll is forward */
+            catchAllPort: number;
+            catchAllSkipTlsVerify: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

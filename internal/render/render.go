@@ -77,6 +77,10 @@ type Input struct {
 	// LogsDir is the absolute path of the directory Traefik writes its log files
 	// to. Empty means Traefik logs to stdout.
 	LogsDir string
+	// PanelURL is where Traefik reaches the Panel's own HTTP server, such as
+	// "http://127.0.0.1:81". Entrypoints whose catch-all is the fallback page
+	// forward there.
+	PanelURL string
 }
 
 // Certificate is a custom certificate as the renderer needs it. Combined is the
@@ -168,9 +172,12 @@ type HTTP struct {
 
 // Router routes requests matching Rule to Service.
 type Router struct {
-	Rule        string     `yaml:"rule"`
-	EntryPoints []string   `yaml:"entryPoints"`
-	Service     string     `yaml:"service"`
+	Rule        string   `yaml:"rule"`
+	EntryPoints []string `yaml:"entryPoints"`
+	Service     string   `yaml:"service"`
+	// Priority orders overlapping rules, higher first. 0 leaves Traefik's
+	// default, the length of the rule.
+	Priority    int        `yaml:"priority,omitempty"`
 	Middlewares []string   `yaml:"middlewares,omitempty"`
 	TLS         *RouterTLS `yaml:"tls,omitempty"`
 }
@@ -203,6 +210,12 @@ type Middleware struct {
 	Headers        *Headers        `yaml:"headers,omitempty"`
 	IPAllowList    *IPAllowList    `yaml:"ipAllowList,omitempty"`
 	BasicAuth      *BasicAuth      `yaml:"basicAuth,omitempty"`
+	ReplacePath    *ReplacePath    `yaml:"replacePath,omitempty"`
+}
+
+// ReplacePath replaces the whole request path.
+type ReplacePath struct {
+	Path string `yaml:"path"`
 }
 
 // IPAllowList lets only the listed networks through (allow-only: Traefik has

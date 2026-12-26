@@ -8,6 +8,11 @@ export const defaultEntrypoint: Entrypoint = {
   httpPort: 80,
   httpsPort: 443,
   publicHttpsPort: 0,
+  catchAll: 'none',
+  catchAllScheme: 'http',
+  catchAllHost: '',
+  catchAllPort: 0,
+  catchAllSkipTlsVerify: false,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
 }

@@ -15,3 +15,7 @@ Default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, 
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### New features
+
+Every new feature follows `docs/agents/feature-workflow.md`: confirm the behaviour with the user interactively, Sonnet agents write subtask plans and tests, Haiku agents implement until the tests pass, a Sonnet agent verifies.

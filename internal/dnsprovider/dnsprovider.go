@@ -65,7 +65,7 @@ var nameRE = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
 // ValidateName checks an environment variable name: upper-case letters, digits
 // and underscore, and none of the names that change how Traefik starts or loads
-// code (PATH, LD_*, TRAEFIK_*).
+// code (PATH, LD_*, TRAEFIK_*, and HPM_* because run-traefik reads them).
 func ValidateName(name string) error {
 	switch {
 	case name == "":
@@ -74,7 +74,7 @@ func ValidateName(name string) error {
 		return fmt.Errorf("a variable name is at most %d characters", MaxNameLen)
 	case !nameRE.MatchString(name):
 		return fmt.Errorf("%q is not a valid variable name: use upper-case letters, digits and underscores, not starting with a digit", name)
-	case name == "PATH" || strings.HasPrefix(name, "LD_") || strings.HasPrefix(name, "TRAEFIK_"):
+	case name == "PATH" || strings.HasPrefix(name, "LD_") || strings.HasPrefix(name, "TRAEFIK_") || strings.HasPrefix(name, "HPM_"):
 		return fmt.Errorf("the variable %s may not be set here", name)
 	}
 	return nil

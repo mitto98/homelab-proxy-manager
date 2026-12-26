@@ -123,6 +123,7 @@ in **Settings** and choose under "Requests for unknown domains":
 | Traefik's 404 | a plain `404 page not found` (the default) |
 | Show a fallback page | a neutral page saying that nothing is configured at the address, with status 404. The Panel serves it, so it needs the Panel to be running (`502 Bad Gateway` otherwise) |
 | Forward to a service | the answer of a service of yours, given as scheme, host and port like a Proxy Host's upstream. The service sees the name and path the visitor asked for |
+| Pass TLS through to a service | the service's own answer, with **its own certificate**. HTTPS connections reach the service still encrypted; HTTP is redirected to HTTPS. Use it for a second proxy that manages its own domains |
 
 Notes:
 
@@ -133,10 +134,26 @@ Notes:
   unknown and gets this answer.
 - It answers on HTTP and HTTPS. No certificate is requested for unknown names: over HTTPS
   a name that none of the certificates in use covers shows the browser's certificate
-  warning first.
-- With "Forward to a service", **anyone who reaches the entrypoint reaches that service**,
+  warning first. With "Pass TLS through", the visitor sees the service's certificate instead.
+- With "Forward" and "Pass TLS through", **anyone who reaches the entrypoint reaches that service**,
   under any name and without an Access List. Some applications refuse names they do not
   know.
+
+### Passing TLS through
+
+The Panel only reads the server name of the connection, so it cannot restrict the traffic,
+and the access log does not show it. Check these points on the service behind:
+
+- **Visitor's address.** The service sees Traefik's address. Turn on "Send the visitor's
+  address (PROXY protocol)" to pass on the real one (version 2), after setting up the
+  service to accept it from this machine. If it does not expect it, every connection fails.
+- **Its certificates.** The DNS challenge always works. The HTTP challenge works unless one
+  of this Panel's Certificate Resolvers uses the HTTP challenge on the same entrypoint. The
+  TLS-ALPN challenge does not work: Traefik answers it itself.
+- **Shared wildcard certificates.** If the service's certificate also covers one of this
+  Panel's hosts (both use `*.example.com`), a browser may reuse its connection to the
+  service for that host and get the wrong site. Give the service a certificate for its own
+  names only.
 
 ## Deleting
 

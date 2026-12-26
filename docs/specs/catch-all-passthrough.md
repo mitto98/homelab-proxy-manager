@@ -12,8 +12,8 @@ A fourth catch-all answer, `passthrough`, next to those of [catch-all.md](catch-
 
 ## Limits (documented, not enforced)
 
-- Traefik answers TLS-ALPN-01 challenges itself on every TLS entrypoint, so the upstream cannot use that challenge. HTTP-01 reaches it through the redirect, unless a Certificate Resolver of the Panel uses HTTP-01 on the same entrypoint. DNS-01 always works.
-- A browser may reuse a connection to the upstream for a host of the Panel when the upstream's certificate covers that host's name too (a shared wildcard certificate, same IP address). The upstream should answer 421 for names it does not serve, or not hold a certificate for them.
+- Traefik answers TLS-ALPN-01 challenges itself on every TLS entrypoint, so the upstream cannot use that challenge. HTTP-01 reaches it only through the redirect to HTTPS, so the upstream must answer the challenge on HTTPS (Traefik does not), the public port must be 443, and no Certificate Resolver of the Panel may use HTTP-01 on the same entrypoint. DNS-01 always works.
+- A browser may reuse a connection for every name its certificate covers. When the upstream and a host of the Panel share a wildcard certificate, requests can reach the wrong side, in both directions.
 - Nothing is read from the traffic: no access log entry, Access List or headers.
 
 ## Subtask A: model, store, API

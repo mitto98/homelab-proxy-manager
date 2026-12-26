@@ -147,13 +147,16 @@ and the access log does not show it. Check these points on the service behind:
 - **Visitor's address.** The service sees Traefik's address. Turn on "Send the visitor's
   address (PROXY protocol)" to pass on the real one (version 2), after setting up the
   service to accept it from this machine. If it does not expect it, every connection fails.
-- **Its certificates.** The DNS challenge always works. The HTTP challenge works unless one
-  of this Panel's Certificate Resolvers uses the HTTP challenge on the same entrypoint. The
-  TLS-ALPN challenge does not work: Traefik answers it itself.
-- **Shared wildcard certificates.** If the service's certificate also covers one of this
-  Panel's hosts (both use `*.example.com`), a browser may reuse its connection to the
-  service for that host and get the wrong site. Give the service a certificate for its own
-  names only.
+- **Its certificates.** Use the DNS challenge; it always works. The TLS-ALPN challenge does
+  not: Traefik answers it itself. The HTTP challenge is redirected to HTTPS like every
+  other request, so it works only if the service also answers it on HTTPS (a second Traefik
+  does not), visitors use port 443, and none of this Panel's Certificate Resolvers uses
+  the HTTP challenge on the same entrypoint.
+- **Shared wildcard certificates.** Browsers may reuse one connection for every name its
+  certificate covers. If the service and this Panel's hosts both use a certificate for
+  `*.example.com`, a request for one side can arrive at the other and get the wrong site or
+  a 404. Keep the names apart: for example `*.lab.example.com` for the service, or
+  certificates that list only the names each side serves.
 
 ## Deleting
 

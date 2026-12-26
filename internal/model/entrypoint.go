@@ -12,6 +12,8 @@ const (
 	CatchAllNone    = "none"    // Traefik's plain 404
 	CatchAllPage    = "page"    // the Panel's fallback page (internal/fallback)
 	CatchAllForward = "forward" // the entrypoint's catch-all upstream
+	// CatchAllPassthrough hands the TLS connection to the upstream undecrypted.
+	CatchAllPassthrough = "passthrough"
 )
 
 // Entrypoint is an extra listening address, besides the default web/websecure
@@ -26,13 +28,16 @@ type Entrypoint struct {
 	HTTPSPort       int
 	PublicHTTPSPort int
 	// CatchAll is what the entrypoint answers for a domain no enabled host
-	// serves: CatchAllNone, CatchAllPage or CatchAllForward. The other
-	// CatchAll fields are the upstream of CatchAllForward.
+	// serves: CatchAllNone, CatchAllPage, CatchAllForward or
+	// CatchAllPassthrough. The other CatchAll fields are the upstream of the
+	// last two; CatchAllPassthrough uses only the host, the port and
+	// CatchAllProxyProtocol.
 	CatchAll              string
 	CatchAllScheme        string
 	CatchAllHost          string
 	CatchAllPort          int
 	CatchAllSkipTLSVerify bool
+	CatchAllProxyProtocol bool
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }

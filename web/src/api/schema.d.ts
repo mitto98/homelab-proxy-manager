@@ -1291,11 +1291,14 @@ export interface components {
          *     `catchAll` is what the entrypoint answers, on HTTP and HTTPS, to a
          *     request whose domain no enabled host serves. `none` (the default) leaves
          *     Traefik's plain 404, `page` shows the Panel's fallback page (status 404),
-         *     and `forward` proxies the request to the `catchAll*` upstream, which
-         *     needs `catchAllHost` and `catchAllPort`. The upstream fields are cleared
-         *     when `catchAll` is not `forward`. No certificate is requested for unknown
-         *     domains, so HTTPS uses one that already covers the name or Traefik's
-         *     default certificate.
+         *     and `forward` proxies the request to the `catchAll*` upstream.
+         *     `passthrough` hands the TLS connection to `catchAllHost` and
+         *     `catchAllPort` without decrypting it, so the upstream presents its own
+         *     certificate, and redirects plain HTTP to HTTPS. `forward` and
+         *     `passthrough` need `catchAllHost` and `catchAllPort`; fields the chosen
+         *     answer does not use are cleared. No certificate is requested for unknown
+         *     domains, so except with `passthrough` HTTPS uses one that already covers
+         *     the name or Traefik's default certificate.
          */
         EntrypointInput: {
             name: string;
@@ -1321,21 +1324,26 @@ export interface components {
              */
             catchAllHost: string;
             /**
-             * @description 1 to 65535 with `forward`; 0 means unset
+             * @description 1 to 65535 with `forward` and `passthrough`; 0 means unset
              * @default 0
              */
             catchAllPort: number;
             /**
-             * @description Accept any certificate from an https upstream; cleared for http
+             * @description Accept any certificate from an https upstream; cleared for http and `passthrough`
              * @default false
              */
             catchAllSkipTlsVerify: boolean;
+            /**
+             * @description Send the visitor's address to the `passthrough` upstream with the PROXY protocol, version 2. The upstream must expect it; cleared unless `passthrough`
+             * @default false
+             */
+            catchAllProxyProtocol: boolean;
         };
         /**
          * @description What an Entrypoint answers for a domain no enabled host serves
          * @enum {string}
          */
-        CatchAll: "none" | "page" | "forward";
+        CatchAll: "none" | "page" | "forward" | "passthrough";
         Entrypoint: {
             /** Format: int64 */
             id: number;
@@ -1350,11 +1358,12 @@ export interface components {
             catchAll: components["schemas"]["CatchAll"];
             /** @enum {string} */
             catchAllScheme: "http" | "https";
-            /** @description Empty unless catchAll is forward */
+            /** @description Empty unless catchAll is forward or passthrough */
             catchAllHost: string;
-            /** @description 0 unless catchAll is forward */
+            /** @description 0 unless catchAll is forward or passthrough */
             catchAllPort: number;
             catchAllSkipTlsVerify: boolean;
+            catchAllProxyProtocol: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

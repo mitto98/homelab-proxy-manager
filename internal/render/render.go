@@ -38,6 +38,9 @@ const (
 	// SkipTLSVerifyTransport is the serversTransport for upstreams whose
 	// certificate is not verified.
 	SkipTLSVerifyTransport = "skip-tls-verify"
+	// ProxyProtocolTransport is the TCP serversTransport for upstreams that get
+	// the client's address with the PROXY protocol.
+	ProxyProtocolTransport = "proxy-protocol"
 	// TraefikLogFile and AccessLogFile are the names of the log files under
 	// Input.LogsDir.
 	TraefikLogFile = "traefik.log"
@@ -142,6 +145,8 @@ type Model struct {
 // Dynamic is the content of dynamic/panel.yml.
 type Dynamic struct {
 	HTTP HTTP `yaml:"http,omitempty"`
+	// TCP is omitted unless an entrypoint passes TLS through.
+	TCP TCP `yaml:"tcp,omitempty"`
 	// TLS lists the custom certificates. Omitted when there are none, so a
 	// Panel without custom certificates writes the same bytes as before.
 	TLS *TLS `yaml:"tls,omitempty"`
@@ -169,6 +174,52 @@ type HTTP struct {
 	Middlewares       map[string]Middleware `yaml:"middlewares,omitempty"`
 	Services          map[string]Service    `yaml:"services,omitempty"`
 	ServersTransports map[string]Transport  `yaml:"serversTransports,omitempty"`
+}
+
+// TCP is Traefik's "tcp" section. Like [HTTP], it must be omitted when empty.
+type TCP struct {
+	Routers           map[string]TCPRouter    `yaml:"routers,omitempty"`
+	Services          map[string]TCPService   `yaml:"services,omitempty"`
+	ServersTransports map[string]TCPTransport `yaml:"serversTransports,omitempty"`
+}
+
+// TCPRouter routes TLS connections matching Rule (by SNI) to Service.
+type TCPRouter struct {
+	Rule        string       `yaml:"rule"`
+	EntryPoints []string     `yaml:"entryPoints"`
+	Service     string       `yaml:"service"`
+	TLS         TCPRouterTLS `yaml:"tls"`
+}
+
+// TCPRouterTLS with Passthrough leaves the connection encrypted.
+type TCPRouterTLS struct {
+	Passthrough bool `yaml:"passthrough"`
+}
+
+// TCPService is a TCP load balancer with one server.
+type TCPService struct {
+	LoadBalancer TCPLoadBalancer `yaml:"loadBalancer"`
+}
+
+// TCPLoadBalancer lists the upstream servers.
+type TCPLoadBalancer struct {
+	Servers          []TCPServer `yaml:"servers"`
+	ServersTransport string      `yaml:"serversTransport,omitempty"`
+}
+
+// TCPServer is one upstream, as host:port.
+type TCPServer struct {
+	Address string `yaml:"address"`
+}
+
+// TCPTransport configures how Traefik connects to TCP upstreams.
+type TCPTransport struct {
+	ProxyProtocol ProxyProtocol `yaml:"proxyProtocol"`
+}
+
+// ProxyProtocol sends the client's address ahead of the connection's bytes.
+type ProxyProtocol struct {
+	Version int `yaml:"version"`
 }
 
 // Router routes requests matching Rule to Service.

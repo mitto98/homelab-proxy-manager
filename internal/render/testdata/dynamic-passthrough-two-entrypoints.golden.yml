@@ -1,0 +1,60 @@
+http:
+    routers:
+        ep-1-catchall-http:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-web
+            service: fallback-page
+            priority: 1
+            middlewares:
+                - fallback-page
+        ep-1-catchall-https:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-websecure
+            service: fallback-page
+            priority: 1
+            middlewares:
+                - fallback-page
+            tls: {}
+        ep-2-catchall-http:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-2-web
+            service: noop@internal
+            priority: 1
+            middlewares:
+                - ep-2-catchall-redirect
+    middlewares:
+        ep-2-catchall-redirect:
+            redirectScheme:
+                scheme: https
+                port: "8443"
+                permanent: false
+        fallback-page:
+            replacePath:
+                path: /fallback-page
+    services:
+        fallback-page:
+            loadBalancer:
+                servers:
+                    - url: http://127.0.0.1:81
+tcp:
+    routers:
+        ep-2-catchall-tls:
+            rule: HostSNI(`*`)
+            entryPoints:
+                - ep-2-websecure
+            service: ep-2-catchall
+            tls:
+                passthrough: true
+    services:
+        ep-2-catchall:
+            loadBalancer:
+                servers:
+                    - address: 10.0.0.30:443
+                serversTransport: proxy-protocol
+    serversTransports:
+        proxy-protocol:
+            proxyProtocol:
+                version: 2

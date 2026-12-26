@@ -1,0 +1,14 @@
+tcp:
+    routers:
+        ep-1-catchall-tls:
+            rule: HostSNI(`*`)
+            entryPoints:
+                - ep-1-websecure
+            service: ep-1-catchall
+            tls:
+                passthrough: true
+    services:
+        ep-1-catchall:
+            loadBalancer:
+                servers:
+                    - address: 10.0.0.20:8443

@@ -40,6 +40,7 @@ type cli struct {
 	stdout, stderr io.Writer
 	dataDir        func() string
 	serve          func(ctx context.Context) error
+	exec           func(path string, argv, env []string) error
 }
 
 // execute dispatches args (without the program name) and returns the exit code.

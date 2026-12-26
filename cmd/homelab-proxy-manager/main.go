@@ -161,3 +161,8 @@ func env(key, def string) string {
 	}
 	return def
 }
+
+// traefikUpdateSupported says whether this installation can update Traefik.
+func traefikUpdateSupported(getenv func(string) string, bundled bool, arch string) bool {
+	return false
+}

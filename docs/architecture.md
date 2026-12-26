@@ -384,6 +384,17 @@ Traefik supports one DNS challenge provider per instance, so the provider and it
 - **Failure** (offline, rate limit) logs a warning, is shown in Settings and keeps the last known answer.
 - `HPM_UPDATE_API` replaces `https://api.github.com`; the e2e run uses it.
 
+### 7.9 Updating Traefik
+
+On package installs (`HPM_TRAEFIK_UPDATE=1` in the Panel's unit) an admin can install the offered Traefik from the Panel and go back one step. Reasons and trust: `docs/adr/0005-update-traefik-from-the-panel.md`. The detailed behaviour: `docs/specs/traefik-update.md`.
+
+- **Files**, in `traefik-bin/` under the data directory: `<version>/traefik`, `active` (the version to run, empty for the installed one) and `update.json` (the journal). None is in a backup.
+- **`internal/traefikupdate`** does the work in one background loop: download, sha256, run the binary once, write `active`, wait until Traefik's API answers three times in a row with the expected version, otherwise restore the previous `active`. Each phase is persisted before it acts, so a restarted Panel finishes or cleans up.
+- **`run-traefik`**, the command the Traefik unit starts, chooses the binary with `traefikupdate.Select` and `exec`s it, keeping the unit's capability and environment. It opens no database. Anything wrong with a download means the installed binary.
+- **Restart**: the path unit watches `active`. The Traefik unit has `StartLimitIntervalSec=0`, because `try-restart` ignores a failed unit and a rollback could then not start Traefik.
+- **API**: `GET /system/traefik-update` (viewer), `POST` to start with the version the user confirmed, `POST .../revert` (admin). The work is asynchronous; the UI polls.
+- `HPM_TRAEFIK_DOWNLOAD` replaces the download location; the e2e run uses it.
+
 ## 8. HTTP API and authentication
 
 All routes are under `/api` and defined in `api/openapi.yaml`.
@@ -397,7 +408,7 @@ All routes are under `/api` and defined in `api/openapi.yaml`.
 | Access Lists | `/access-lists` (CRUD, with their users and rules) |
 | Users | `GET/POST /users`, `GET/PUT/DELETE /users/{id}` (admin only; `PUT` changes the role and optionally sets a password, the username is fixed), `POST /auth/password` (any signed-in user, needs the current password) |
 | Settings | `GET/PUT /settings` (stage 3: `defaultAcmeEmail`, `defaultResolverId` or `null`; the ports are not editable through the API yet), `GET/PUT /settings/dns` (provider and write-only variables, admin to change; see 7.6), `GET /dns-providers` (the accepted provider names) |
-| System | `GET /status` (public, minimal: `setupRequired`, `version`), `GET /system/status` (viewer: Traefik reachable, version, warnings), `GET/PUT /system/updates` (installed and newest versions, viewer; the switch of the daily check, admin; see 7.8) |
+| System | `GET /status` (public, minimal: `setupRequired`, `version`), `GET /system/status` (viewer: Traefik reachable, version, warnings), `GET/PUT /system/updates` (installed and newest versions, viewer; the switch of the daily check, admin; see 7.8), `GET/POST /system/traefik-update` and `POST /system/traefik-update/revert` (see 7.9) |
 | Logs | `GET/PUT /settings/logs` (`traefikLogLevel` `ERROR`/`WARN`/`INFO`/`DEBUG`, `accessLog`; viewer to read, admin to change, a change restarts Traefik; edited in two sections of the Settings page), `GET /logs/{source}` (`traefik` or `access`, admin only): without `after` the last lines and the offset `next`, with `after=<next>` the lines written since. The Logs page polls it every 2 seconds |
 
 A host in `GET/POST/PUT /hosts` carries `acmeResolverId` (nullable; absent or `null` means plain HTTP), `forceHttps`, `hstsEnabled` and `hstsIncludeSubdomains` (booleans, default false); the validation rules are in section 5 and every message names its field. Host mutations never restart Traefik.
@@ -438,8 +449,8 @@ Built by nfpm through GoReleaser's `nfpms:` block in `.goreleaser.yaml`; sources
 
 - **Four units** in `/usr/lib/systemd/system/`, binary in `/usr/bin`:
   - `homelab-proxy-manager.service`: the Panel as the dedicated user `homelab-proxy-manager`, with `StateDirectory=homelab-proxy-manager` and `StateDirectoryMode=0750`.
-  - `homelab-proxy-manager-traefik.service`: Traefik as the same user, `AmbientCapabilities=CAP_NET_BIND_SERVICE` (binds 80 and 443 without root), `ConditionPathExists` on `traefik.yml` (inactive, not failed, until the Panel has written it), `EnvironmentFile=` for the package env file and, optional, the DNS `traefik.env`. systemd forbids a variable as the program, so `ExecStart=/bin/sh -c 'exec "$TRAEFIK_BIN" ...'`; an `ExecStartPre` prints a clear message if `$TRAEFIK_BIN` is missing.
-  - `homelab-proxy-manager-traefik.path`: `PathChanged=` on `traefik.yml` and `traefik.env`. It activates the fourth unit, not Traefik: starting an already running service is a no-op, so a path unit pointing at it never restarts it.
+  - `homelab-proxy-manager-traefik.service`: Traefik as the same user, `AmbientCapabilities=CAP_NET_BIND_SERVICE` (binds 80 and 443 without root), `ConditionPathExists` on `traefik.yml` (inactive, not failed, until the Panel has written it), `EnvironmentFile=` for the package env file and, optional, the DNS `traefik.env`. `ExecStart` is `homelab-proxy-manager run-traefik`, which replaces itself with the newer of `$TRAEFIK_BIN` and the Traefik downloaded by the Panel (7.9); an `ExecStartPre` prints a clear message if `$TRAEFIK_BIN` is missing.
+  - `homelab-proxy-manager-traefik.path`: `PathChanged=` on `traefik.yml`, `traefik.env` and `traefik-bin/active` (7.9). It activates the fourth unit, not Traefik: starting an already running service is a no-op, so a path unit pointing at it never restarts it.
   - `homelab-proxy-manager-traefik-restart.service`: a oneshot running `systemctl try-restart homelab-proxy-manager-traefik.service` (a stopped Traefik stays stopped). The Panel's controller stays `none` under systemd.
 - **Env file** `/etc/homelab-proxy-manager/homelab-proxy-manager.env` (`HPM_DATA_DIR`, `HPM_LISTEN`, `TRAEFIK_BIN`, the last defaulting to `/usr/local/bin/traefik`) is `type: config|noreplace`. An upgrade can leave `.dpkg-dist` or `.rpmnew` files next to it, so **the Panel never globs `/etc/homelab-proxy-manager/*`**.
 - **The package does not own `/var/lib/homelab-proxy-manager`.** A packaged directory is removed by `dpkg -r` and, because the user is created in `postinstall` after unpacking, was created `root:root`. `StateDirectory=` creates it with the right owner. Removal (and purge) keeps `/var/lib`; `/etc` stays until purge; the system user is never deleted.

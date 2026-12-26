@@ -28,6 +28,9 @@ Where to look first:
   the Panel, then `sudo systemctl start homelab-proxy-manager-traefik`.
 - **"Traefik not found or not executable at /usr/local/bin/traefik"** in the journal:
   install Traefik ([guide](install-packages.md#3-install-traefik)) or set `TRAEFIK_BIN`.
+- **A Traefik update from the Panel failed**: **Settings**, **Updates** says why, and the
+  previous version keeps running. "Permission denied" during the check usually means that
+  `/var` is mounted `noexec`; [update by hand](upgrading.md#update-traefik-by-hand) then.
 - **Ports 80 or 443 in use** (a web server on the same machine): stop the other service
   or free the port; the log of Traefik shows `address already in use`.
 - **Docker: Traefik cannot bind 80/443 or the container fails to start after adding

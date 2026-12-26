@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/backup"
+	"github.com/mitto98/homelab-proxy-manager/internal/traefikupdate"
 	"github.com/mitto98/homelab-proxy-manager/internal/version"
 )
 
@@ -28,6 +29,8 @@ Commands:
   backup [--force] FILE  Write a backup (database, secret key, acme.json) to FILE.tar.gz
                          while the Panel runs; refuses to replace FILE without --force
   restore FILE           Restore a backup into the data directory; the Panel must be stopped
+  run-traefik [ARGS...]  Run Traefik with ARGS: the downloaded version when it is newer
+                         than $TRAEFIK_BIN, else $TRAEFIK_BIN itself
   version                Print the Panel version and the supported schema version
   help                   Print this text
 
@@ -60,6 +63,8 @@ func (c *cli) execute(args []string) int {
 		return c.report(c.serve(ctx))
 	case "backup":
 		return c.backup(args)
+	case "run-traefik":
+		return c.runTraefik(args)
 	case "restore":
 		return c.restore(args)
 	case "version":
@@ -75,6 +80,22 @@ func (c *cli) execute(args []string) int {
 	default:
 		return c.usageError(fmt.Sprintf("unknown command %q", cmd))
 	}
+}
+
+// runTraefik replaces this process with the Traefik that should run. It is what
+// the Traefik unit starts, so it opens neither the database nor the lock, and it
+// installs no signal handlers: the supervisor's signals reach Traefik directly.
+func (c *cli) runTraefik(args []string) int {
+	installed := os.Getenv("TRAEFIK_BIN")
+	if installed == "" {
+		fmt.Fprintln(c.stderr, "homelab-proxy-manager: run-traefik needs TRAEFIK_BIN, the path of the installed Traefik")
+		return exitError
+	}
+	path, _ := traefikupdate.Select(context.Background(), c.dataDir(), installed)
+	if err := c.exec(path, append([]string{path}, args...), os.Environ()); err != nil {
+		return c.report(err)
+	}
+	return exitOK
 }
 
 func (c *cli) backup(args []string) int {

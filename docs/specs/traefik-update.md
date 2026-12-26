@@ -38,7 +38,7 @@ Owns `internal/traefikupdate/` (tests in `*_test.go`).
 
 A failure in 1 or 2 goes straight to Failed with `active` untouched and `Restart` never called. An error from `Restart` in 3 counts as not coming up. Failed always has a non-empty `Error`; when the rollback did not come up either, `Error` says that Traefik is not answering. A failed update leaves no download of that version and no temporary file, and keeps an earlier revert target.
 
-**Revert.** `ErrBusy` first, then `ErrNothingToRevert`. The target's version is what Select would run with the target's `active`, so an installed Traefik that was upgraded since is waited for under its present version. Works while Traefik is unreachable. Same steps 3 and 4, back to the version reverted from on failure. After success there is no revert target. `RevertTo` survives a Panel restart.
+**Revert.** `ErrBusy` first, then `ErrNothingToRevert`. The target's version is what Select would run with the target's `active`, so an installed Traefik that was upgraded since is waited for under its present version. Works while Traefik is unreachable. Same steps 3 and 4, back to the version reverted from on failure. After success there is no revert target; after a failure it stays, so that the admin can try again. `RevertTo` survives a Panel restart.
 
 **Run** at start, from the journal: Downloading or Verifying becomes Failed ("interrupted by a restart of the Panel") and its files are removed; Restarting continues with step 3; RollingBack continues with step 4. A corrupt journal is logged and treated as Idle; it never stops the Panel. When ctx ends during step 3 or 4 the journal keeps its phase.
 

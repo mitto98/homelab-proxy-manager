@@ -56,7 +56,8 @@ again, or put the right key back ([backup and restore](backup-restore.md)).
 
 **Updates** shows the installed and the newest versions of the Panel and of Traefik, and
 turns the daily check on or off ([upgrading](upgrading.md#knowing-when-there-is-something-new)).
-Viewers can read it.
+Viewers can read it. On the Linux packages an administrator can also
+[update Traefik](upgrading.md#update-traefik-from-the-panel) here and go back.
 
 ## Where other settings are
 

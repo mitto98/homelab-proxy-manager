@@ -41,6 +41,15 @@ const (
 	Failed      Phase = "failed"
 )
 
+// Running reports whether an update or revert is in progress.
+func (p Phase) Running() bool {
+	switch p {
+	case Downloading, Verifying, Restarting, RollingBack:
+		return true
+	}
+	return false
+}
+
 // Action is what is being done.
 type Action string
 

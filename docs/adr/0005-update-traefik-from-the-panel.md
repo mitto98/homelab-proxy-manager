@@ -14,7 +14,7 @@ Traefik signs nothing. The sha256 comes from the same GitHub release as the tarb
 
 - Starting Traefik now needs the Panel's binary, though not a running Panel. `run-traefik` opens no database and falls back to the installed binary whenever anything about the download is wrong.
 - A process that takes over the Panel's user could already change Traefik's configuration; now it can also change the Traefik binary that runs, as that same user.
-- Up to two extra binaries (about 200 MB each) stay in the data directory. They are not part of a backup.
+- Up to three extra binaries (about 200 MB each) stay in the data directory. They are not part of a backup.
 - The data directory must allow execution. On a `noexec` mount the check before the switch fails and nothing changes.
 
 ## Considered

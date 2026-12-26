@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/api"
@@ -20,6 +22,7 @@ import (
 	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
+	"github.com/mitto98/homelab-proxy-manager/internal/traefikupdate"
 	"github.com/mitto98/homelab-proxy-manager/internal/update"
 	"github.com/mitto98/homelab-proxy-manager/internal/version"
 	"github.com/mitto98/homelab-proxy-manager/web"
@@ -31,6 +34,7 @@ func main() {
 		stderr:  os.Stderr,
 		dataDir: func() string { return env("HPM_DATA_DIR", "./data") },
 		serve:   run,
+		exec:    syscall.Exec,
 	}
 	os.Exit(c.execute(os.Args[1:]))
 }
@@ -132,7 +136,33 @@ func run(ctx context.Context) error {
 
 	// Only the Docker image uses the s6 controller, and it brings its own Traefik.
 	_, bundled := ctrl.(*traefik.S6)
-	handler, err := api.New(st, applier, web.Dist(), api.WithUpstreamProbe(prober), api.WithUpdateChecker(updates, bundled))
+	opts := []api.Option{api.WithUpstreamProbe(prober), api.WithUpdateChecker(updates, bundled)}
+
+	// Download and switch Traefik versions in the background (ADR 0005). The
+	// Updater is only built where it is supported, so the API answers 409 elsewhere.
+	if traefikUpdateSupported(os.Getenv, bundled, runtime.GOARCH) {
+		updater := traefikupdate.New(traefikupdate.Config{
+			DataDir:   dataDir,
+			Installed: os.Getenv("TRAEFIK_BIN"),
+			// The API port is read on each call: the administrator may have changed it.
+			Running: func(ctx context.Context) (string, error) {
+				settings, err := st.GetSettings(ctx)
+				if err != nil {
+					return "", err
+				}
+				return traefik.NewClient(traefik.LoopbackURL(settings.APIPort)).Version(ctx)
+			},
+			Restart: ctrl.Restart,
+			BaseURL: os.Getenv(traefikupdate.BaseURLEnv),
+		})
+		updaterCtx, stopUpdater := context.WithCancel(ctx)
+		updaterDone := make(chan struct{})
+		go func() { defer close(updaterDone); updater.Run(updaterCtx) }()
+		defer func() { stopUpdater(); <-updaterDone }()
+		opts = append(opts, api.WithTraefikUpdater(updater))
+	}
+
+	handler, err := api.New(st, applier, web.Dist(), opts...)
 	if err != nil {
 		return err
 	}
@@ -162,7 +192,13 @@ func env(key, def string) string {
 	return def
 }
 
-// traefikUpdateSupported says whether this installation can update Traefik.
+// traefikUpdateSupported says whether this installation can update Traefik from
+// the Panel. The package install sets HPM_TRAEFIK_UPDATE and has an installed
+// Traefik to fall back to; the Docker image brings Traefik with it, so it is
+// not offered. Only the architectures the release downloads exist for.
 func traefikUpdateSupported(getenv func(string) string, bundled bool, arch string) bool {
-	return false
+	if getenv("HPM_TRAEFIK_UPDATE") != "1" || getenv("TRAEFIK_BIN") == "" || bundled {
+		return false
+	}
+	return arch == "amd64" || arch == "arm64"
 }

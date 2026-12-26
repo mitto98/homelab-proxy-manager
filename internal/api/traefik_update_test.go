@@ -419,3 +419,19 @@ func TestTraefikUpdateViewerOnlyReads(t *testing.T) {
 		t.Errorf("viewer reached the updater: %q %d", updates, reverts)
 	}
 }
+
+// While a job runs the target of a revert is hidden and Traefik may not answer;
+// the message must still be about the running job.
+func TestTraefikUpdateWhileRunningSaysSo(t *testing.T) {
+	for _, phase := range []traefikupdate.Phase{traefikupdate.Downloading, traefikupdate.Restarting, traefikupdate.RollingBack} {
+		u := idleUpdater()
+		e := newUpdateEnv(t, u, offering("3.8.0"))
+		u.set(func(f *fakeUpdater) { f.status.Phase = phase })
+		e.fake.set(func(f *fakeTraefik) { f.down = true })
+		for _, res := range []*http.Response{postUpdate(t, e, "3.8.0"), postRevert(t, e)} {
+			if msg := wantConflict(t, res); msg != msgBusy {
+				t.Errorf("%s: message %q, want %q", phase, msg, msgBusy)
+			}
+		}
+	}
+}

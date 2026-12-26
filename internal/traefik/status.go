@@ -111,11 +111,13 @@ type hostRouter struct {
 // routerNameRE matches the names the renderer gives routers, as listed by the
 // file provider: host-<id>-ep-<entrypoint id>-http@file and
 // host-<id>-ep-<entrypoint id>-https@file, one pair per entrypoint the host is
-// served on. Names without the -ep-<id> part, which older versions gave the
+// served on. A host with both exact and wildcard domains also has
+// host-<id>-ep-<entrypoint id>-wildcard-http@file and -wildcard-https@file.
+// Names without the -ep-<id> part, which older versions gave the
 // default pair's routers, are still accepted. Traefik renames
 // a router to <entrypoint>-conflicted-<name> when TLS options conflict
 // (docs/research/traefik-api-status.md, section 2), so that prefix is accepted.
-var routerNameRE = regexp.MustCompile(`^(?:[A-Za-z0-9_-]+-conflicted-)?host-([0-9]+)(?:-ep-[0-9]+)?-(http|https)@file$`)
+var routerNameRE = regexp.MustCompile(`^(?:[A-Za-z0-9_-]+-conflicted-)?host-([0-9]+)(?:-ep-[0-9]+(?:-wildcard)?)?-(http|https)@file$`)
 
 // ParseRouterName returns the host id and kind ("http" or "https") of a router
 // the renderer generated, tolerating the conflicted prefix.

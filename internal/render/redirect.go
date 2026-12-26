@@ -73,9 +73,8 @@ func buildRedirect(http *HTTP, ls []listener, h model.Host, usedCerts map[int64]
 	mw := targetRedirectName(h.ID)
 	http.Middlewares[mw] = redirectMiddleware(target, h.RedirectPreservePath, h.RedirectStatusCode == model.RedirectPermanent)
 
-	rule := hostRule(h.Domains)
 	for _, l := range ls {
-		addRouters(http, l, rule, NoopService, []string{mw}, []string{mw}, hostTLS(h, usedCerts), h.ForceHTTPS)
+		addHostRouters(http, l, h.Domains, NoopService, []string{mw}, []string{mw}, hostTLS(h, usedCerts), h.ForceHTTPS)
 	}
 }
 

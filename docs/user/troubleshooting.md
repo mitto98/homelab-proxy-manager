@@ -50,7 +50,8 @@ Where to look first:
 ## A site does not work
 
 1. Look at the host's **status** and its message ([hosts](hosts.md#status)).
-2. `404 page not found` from Traefik: no route matches the name. Check the spelling of
+2. `404 page not found` from Traefik, or the answer you chose for
+   [unknown domains](hosts.md#requests-for-unknown-domains): no route matches the name. Check the spelling of
    the domain, that the host is **Enabled**, and that DNS points at this machine. A host
    in status `failed` shows Traefik's error (for example a certificate or rule problem).
 3. `502 Bad Gateway` or `504`: Traefik could not reach the upstream. The host shows

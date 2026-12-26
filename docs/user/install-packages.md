@@ -199,7 +199,7 @@ Traefik writes its own log and the access log to `/var/lib/homelab-proxy-manager
 |---|---|---|
 | `HPM_DATA_DIR` | `/var/lib/homelab-proxy-manager` | Where the database, secret key, generated Traefik files and `acme.json` live. Change it only together with a systemd drop-in for the units (the unit's `StateDirectory=` creates the default). |
 | `HPM_LISTEN` | `:81` | Address and port of the Panel. For example `127.0.0.1:81` to listen on the machine only. |
-| `TRAEFIK_BIN` | `/usr/local/bin/traefik` | The Traefik binary. |
+| `TRAEFIK_BIN` | `/usr/local/bin/traefik` | The Traefik binary. A newer one [downloaded by the Panel](upgrading.md#update-traefik-from-the-panel) runs instead. |
 
 The file is kept on upgrade (see [upgrading](upgrading.md)). Ports 80 and 443 for the
 sites are not set here; they are fixed.

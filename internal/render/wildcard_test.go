@@ -114,8 +114,13 @@ func TestWildcardShapes(t *testing.T) {
 
 	t.Run("the rule matches the wildcard", func(t *testing.T) {
 		m := buildWildcard(t, "cloudflare", withTLS(proxy(1, true, "10.0.0.1", 80, "*.example.com", "example.com"), 3, false, false, false))
-		if got, want := m.Dynamic.HTTP.Routers["host-1-ep-1-https"].Rule, "Host(`*.example.com`) || Host(`example.com`)"; got != want {
-			t.Errorf("rule = %q, want %q", got, want)
+		for name, want := range map[string]string{
+			"host-1-ep-1-https":          "Host(`example.com`)",
+			"host-1-ep-1-wildcard-https": "Host(`*.example.com`)",
+		} {
+			if got := m.Dynamic.HTTP.Routers[name].Rule; got != want {
+				t.Errorf("%s rule = %q, want %q", name, got, want)
+			}
 		}
 	})
 

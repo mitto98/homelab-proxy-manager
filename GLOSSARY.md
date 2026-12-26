@@ -16,12 +16,20 @@
 
 **Entrypoint** — A listener Traefik accepts traffic on. An administrator adds as many as needed, each with an optional bind IP, an optional HTTP port, an HTTPS port and a public HTTPS port (the port visitors use when a router forwards to it, used in HTTPS redirects). A new installation has one, named `default` (ports 80 and 443 on every interface), which is an ordinary row: it can be edited or deleted. Nothing listens when there are none. Each host chooses at least one Entrypoint to serve it, and an Entrypoint a host uses cannot be deleted.
 
+**Catch-all** — What an Entrypoint answers for a domain no enabled host serves on it: `none` (the Proxy Engine's plain 404, the default), `page` (the Fallback Page) or `forward` (one upstream). A disabled host's domains count as unknown, and so do, over HTTPS, those of a host without a certificate. It always loses to a host, wildcard ones included.
+
+**Fallback Page** — The fixed, neutral page the Panel serves, with status 404, for an Entrypoint whose Catch-all is `page`.
+
 **Access List** — A named set of rules (allowed users or IP ranges) that can be attached to a Proxy Host to restrict who may reach it.
 
 **Traefik Log** — Traefik's own log of what it does (configuration loaded, certificates requested, errors), at the log level set in Settings. Shown on the Logs page.
 
 **Access Log** — Traefik's one-line-per-request log of the traffic it routes. Off by default; turned on in Settings, read on the Logs page. Not the same as an audit log of Panel changes, which v1 does not have.
 
-**Update Notice** — A message to administrators that a newer release of the Panel or of Traefik exists, from the Panel's daily check of GitHub. It only informs: the Panel never downloads or installs anything. On by default; turned off in Settings.
+**Update Notice** — A message to administrators that a newer release of the Panel or of Traefik exists, from the Panel's daily check of GitHub. It only informs. On by default; turned off in Settings.
+
+**Traefik Update** — Replacing the running Traefik with the newest 3.x release from the Panel, started by an administrator. Only on package installs; it returns to the previous Traefik by itself when the new one does not come up. Not an Update Notice, and never automatic.
+
+**Revert** — Returning to the Traefik that ran before the latest Traefik Update, on an administrator's request. One step only.
 
 **User** — A person who can sign in to the Panel. The first User is the administrator created at first run.

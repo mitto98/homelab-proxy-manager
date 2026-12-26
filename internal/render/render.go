@@ -28,6 +28,7 @@ import (
 	// declaration order and map keys sorted, which makes the output deterministic.
 	"go.yaml.in/yaml/v4"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/fallback"
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
 )
 
@@ -77,6 +78,10 @@ type Input struct {
 	// LogsDir is the absolute path of the directory Traefik writes its log files
 	// to. Empty means Traefik logs to stdout.
 	LogsDir string
+	// PanelURL is where Traefik reaches the Panel's own HTTP server, such as
+	// "http://127.0.0.1:81". Entrypoints whose catch-all is the fallback page
+	// forward there.
+	PanelURL string
 }
 
 // Certificate is a custom certificate as the renderer needs it. Combined is the
@@ -155,10 +160,10 @@ type TLSCertificate struct {
 }
 
 // HTTP is Traefik's "http" section. Empty maps are omitted, and with no enabled
-// host the whole section is, so the file is "{}". That form was checked against
-// Traefik 3.7.19: an empty section ("http: {}", or "routers: {}") is rejected with
-// "http cannot be a standalone element", which would freeze every other file in
-// the watched directory.
+// host and no catch-all the whole section is, so the file is "{}". That form
+// was checked against Traefik 3.7.19: an empty section ("http: {}", or
+// "routers: {}") is rejected with "http cannot be a standalone element", which
+// would freeze every other file in the watched directory.
 type HTTP struct {
 	Routers           map[string]Router     `yaml:"routers,omitempty"`
 	Middlewares       map[string]Middleware `yaml:"middlewares,omitempty"`
@@ -168,9 +173,12 @@ type HTTP struct {
 
 // Router routes requests matching Rule to Service.
 type Router struct {
-	Rule        string     `yaml:"rule"`
-	EntryPoints []string   `yaml:"entryPoints"`
-	Service     string     `yaml:"service"`
+	Rule        string   `yaml:"rule"`
+	EntryPoints []string `yaml:"entryPoints"`
+	Service     string   `yaml:"service"`
+	// Priority orders overlapping rules, higher first. 0 leaves Traefik's
+	// default, the length of the rule.
+	Priority    int        `yaml:"priority,omitempty"`
 	Middlewares []string   `yaml:"middlewares,omitempty"`
 	TLS         *RouterTLS `yaml:"tls,omitempty"`
 }
@@ -203,6 +211,12 @@ type Middleware struct {
 	Headers        *Headers        `yaml:"headers,omitempty"`
 	IPAllowList    *IPAllowList    `yaml:"ipAllowList,omitempty"`
 	BasicAuth      *BasicAuth      `yaml:"basicAuth,omitempty"`
+	ReplacePath    *ReplacePath    `yaml:"replacePath,omitempty"`
+}
+
+// ReplacePath replaces the whole request path.
+type ReplacePath struct {
+	Path string `yaml:"path"`
 }
 
 // IPAllowList lets only the listed networks through (allow-only: Traefik has
@@ -503,7 +517,6 @@ func Build(in Input) Model {
 			buildRedirect(&http, ls, h, usedCerts, &badTargets)
 			continue
 		}
-		rule := hostRule(h.Domains)
 		// The Access List middlewares come first, so a request is refused
 		// before anything else (HSTS headers, the upstream) happens.
 		var access []string
@@ -527,7 +540,7 @@ func Build(in Input) Model {
 			secure = append(secure, hstsName(h.ID))
 		}
 		for _, l := range ls {
-			addRouters(&http, l, rule, serviceName(h.ID), plain, secure, tls, h.ForceHTTPS)
+			addHostRouters(&http, l, h.Domains, serviceName(h.ID), plain, secure, tls, h.ForceHTTPS)
 		}
 		lb := LoadBalancer{Servers: []Server{{URL: upstreamURL(h)}}}
 		if h.UpstreamSkipTLSVerify {
@@ -539,6 +552,8 @@ func Build(in Input) Model {
 		}
 		http.Services[serviceName(h.ID)] = Service{LoadBalancer: lb}
 	}
+
+	addCatchAll(&http, in)
 
 	tlsSection, certFiles, missing := customCertificates(in, usedCerts)
 
@@ -635,15 +650,50 @@ func hostTLS(h model.Host, used map[int64]bool) *RouterTLS {
 	return tls
 }
 
+// Router priorities. The higher one wins. Exact routers set none, and
+// Traefik then uses the length of the rule, which is always at least 9: above
+// the wildcards, which in turn are above the catch-all.
+const (
+	wildcardPriority = 2
+	catchAllPriority = 1
+)
+
+// addHostRouters adds the routers of one host on one listener. A host with
+// both exact and wildcard domains gets two routers per listener: the exact ones
+// under the listener's stem, the wildcard ones under stem+"-wildcard" with a
+// lower priority, so an exact name always wins. Both share everything else,
+// including the one certificate request in tls.
+func addHostRouters(http *HTTP, l listener, domains []string, service string, plain, secure []string, tls *RouterTLS, force bool) {
+	var exact, wild []string
+	for _, d := range domains {
+		if model.IsWildcard(d) {
+			wild = append(wild, d)
+		} else {
+			exact = append(exact, d)
+		}
+	}
+	switch {
+	case len(wild) == 0:
+		addRouters(http, l, hostRule(exact), service, plain, secure, tls, force, 0)
+	case len(exact) == 0:
+		addRouters(http, l, hostRule(wild), service, plain, secure, tls, force, wildcardPriority)
+	default:
+		addRouters(http, l, hostRule(exact), service, plain, secure, tls, force, 0)
+		// l is a copy, so the suffix does not leak into the other hosts.
+		l.stem += "-wildcard"
+		addRouters(http, l, hostRule(wild), service, plain, secure, tls, force, wildcardPriority)
+	}
+}
+
 // addRouters adds the routers of one host on one listener: an HTTP router when
 // the listener has a plain-HTTP entrypoint, and an HTTPS router when the host has
 // a certificate (tls non-nil). Proxy and Redirection Hosts both use it, with plain
 // and secure carrying their middlewares and service their service. With force the
 // HTTP router only redirects, through the listener's redirect middleware, and so
-// needs no service.
-func addRouters(http *HTTP, l listener, rule, service string, plain, secure []string, tls *RouterTLS, force bool) {
+// needs no service. priority is 0 for the default.
+func addRouters(http *HTTP, l listener, rule, service string, plain, secure []string, tls *RouterTLS, force bool, priority int) {
 	if l.web != "" {
-		r := Router{Rule: rule, EntryPoints: []string{l.web}, Service: service, Middlewares: slices.Clone(plain)}
+		r := Router{Rule: rule, EntryPoints: []string{l.web}, Service: service, Priority: priority, Middlewares: slices.Clone(plain)}
 		// Only with a certificate: forcing HTTPS without one has nowhere to go.
 		if force && tls != nil {
 			if http.Middlewares == nil {
@@ -657,9 +707,74 @@ func addRouters(http *HTTP, l listener, rule, service string, plain, secure []st
 	}
 	if tls != nil {
 		http.Routers[l.stem+"-https"] = Router{Rule: rule, EntryPoints: []string{l.websecure}, Service: service,
-			TLS: tls, Middlewares: slices.Clone(secure)}
+			Priority: priority, TLS: tls, Middlewares: slices.Clone(secure)}
 	}
 }
+
+// fallbackPageName names the service and middleware of the Panel's fallback
+// page. Every entrypoint whose catch-all is the page shares them.
+const fallbackPageName = "fallback-page"
+
+// addCatchAll adds the routers that answer for domains no enabled host serves
+// on an entrypoint. Traefik routes by rule and priority, so these routers never
+// take a request a host router matches. An entrypoint with CatchAllNone adds
+// nothing, and the maps stay nil so the file keeps its "{}" form.
+func addCatchAll(http *HTTP, in Input) {
+	for _, e := range in.Entrypoints {
+		var service string
+		var middlewares []string
+		switch e.CatchAll {
+		case model.CatchAllPage:
+			service = fallbackPageName
+			middlewares = []string{fallbackPageName}
+			if http.Services == nil {
+				http.Services = map[string]Service{}
+			}
+			http.Services[fallbackPageName] = Service{LoadBalancer: LoadBalancer{Servers: []Server{{URL: in.PanelURL}}}}
+			if http.Middlewares == nil {
+				http.Middlewares = map[string]Middleware{}
+			}
+			// The path is replaced so nothing else of the Panel can be reached
+			// through the catch-all.
+			http.Middlewares[fallbackPageName] = Middleware{ReplacePath: &ReplacePath{Path: fallback.Path}}
+		case model.CatchAllForward:
+			service = catchAllServiceName(e.ID)
+			if http.Services == nil {
+				http.Services = map[string]Service{}
+			}
+			upstream := e.CatchAllScheme + "://" + net.JoinHostPort(e.CatchAllHost, strconv.Itoa(e.CatchAllPort))
+			lb := LoadBalancer{Servers: []Server{{URL: upstream}}}
+			if e.CatchAllSkipTLSVerify {
+				lb.ServersTransport = SkipTLSVerifyTransport
+				if http.ServersTransports == nil {
+					http.ServersTransports = map[string]Transport{}
+				}
+				http.ServersTransports[SkipTLSVerifyTransport] = Transport{InsecureSkipVerify: true}
+			}
+			http.Services[service] = Service{LoadBalancer: lb}
+		default:
+			continue
+		}
+		if http.Routers == nil {
+			http.Routers = map[string]Router{}
+		}
+		// The HTTPS router has no certificate resolver, so Traefik never asks
+		// for a certificate. The empty block still turns TLS on.
+		stem := "ep-" + strconv.FormatInt(e.ID, 10) + "-catchall"
+		if e.HTTPPort != nil {
+			http.Routers[stem+"-http"] = Router{Rule: catchAllRule, EntryPoints: []string{entryPointName(e.ID, "web")},
+				Service: service, Priority: catchAllPriority, Middlewares: slices.Clone(middlewares)}
+		}
+		http.Routers[stem+"-https"] = Router{Rule: catchAllRule, EntryPoints: []string{entryPointName(e.ID, "websecure")},
+			Service: service, Priority: catchAllPriority, Middlewares: slices.Clone(middlewares), TLS: &RouterTLS{}}
+	}
+}
+
+// catchAllRule matches every request path on the entrypoint.
+const catchAllRule = "PathPrefix(`/`)"
+
+// catchAllServiceName names the forward service of an entrypoint's catch-all.
+func catchAllServiceName(id int64) string { return "ep-" + strconv.FormatInt(id, 10) + "-catchall" }
 
 // redirectToHTTPS sends plain HTTP to HTTPS. Traefik drops the port when none is
 // configured, and also when it is 443; send the user to the real port otherwise.
@@ -886,6 +1001,13 @@ func (m Model) Validate() error {
 		lb := h.Services[name].LoadBalancer
 		if len(lb.Servers) == 0 {
 			return fmt.Errorf("service %q has no servers", name)
+		}
+		for _, s := range lb.Servers {
+			// An empty URL would make Traefik reject the file and freeze the
+			// other files in the watched directory.
+			if strings.TrimSpace(s.URL) == "" {
+				return fmt.Errorf("service %q has a server with no URL", name)
+			}
 		}
 		if lb.ServersTransport != "" {
 			if _, ok := h.ServersTransports[lb.ServersTransport]; !ok {

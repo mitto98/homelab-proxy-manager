@@ -12,8 +12,8 @@ The installed version: `homelab-proxy-manager version` (in Docker:
 ## Knowing when there is something new
 
 Once a day the Panel asks GitHub which versions of itself and of Traefik are released, and
-shows administrators a notice with a link to the release notes. It never downloads or
-installs anything. A dismissed notice stays away, in that browser, until a newer version.
+shows administrators a notice with a link to the release notes. Nothing is installed
+unless an administrator asks for it. A dismissed notice stays away, in that browser, until a newer version.
 
 - Stable installations hear about stable releases only; a pre-release also hears about
   newer pre-releases.
@@ -61,6 +61,8 @@ another) and then looks at Traefik:
 - An older Traefik is replaced with the version the project tests. The old binary stays
   beside it as `traefik.old`, and is put back if the new one does not stay up.
 - The same version, or a newer v3, is left alone.
+- A Traefik that [the Panel downloaded](#update-traefik-from-the-panel) is not touched, and
+  keeps running while it is the newer of the two.
 
 For a Traefik version of your choice, give the version and the sha256 of its
 `linux_amd64` or `linux_arm64` tarball, from `traefik_v<version>_checksums.txt` on
@@ -102,15 +104,41 @@ The package does not contain Traefik and does not upgrade it: see the next secti
 **In Docker** there is nothing to do: Traefik is part of the image and is upgraded with
 it ([Docker](#docker)). A newer Traefik arrives with a later release of the image.
 
-**With the packages**, the [install script](#the-quick-way-the-install-script) upgrades
-Traefik together with the Panel. To upgrade only Traefik, follow the steps below; the
-Panel does not need an upgrade at the same time.
+**With the packages** there are three ways, and none needs an upgrade of the Panel at the
+same time: [from the Panel](#update-traefik-from-the-panel), with the
+[install script](#the-quick-way-the-install-script), which upgrades the Panel too, or
+[by hand](#update-traefik-by-hand).
 
 Any Traefik v3.x is accepted. The project tests one exact version per release, named in
 [the install guide](install-packages.md#3-install-traefik), and that is the safest choice.
 Outside 3.x (for example a future v4) the Panel logs a warning and shows a banner: it
 "may work, but is untested". Read the
 [release notes](https://github.com/traefik/traefik/releases) of the version you move to.
+
+### Update Traefik from the Panel
+
+When a newer Traefik 3.x is out, an administrator sees **Update Traefik** in the notice and
+in **Settings**, **Updates**. The Panel downloads the release from GitHub, checks it
+against Traefik's published sha256, runs it once to see that it works, and then restarts
+Traefik with it. The proxied sites are interrupted for a few seconds.
+
+- If the new version does not come up within a minute, the Panel returns to the previous
+  one and says why.
+- **Revert** in the same place goes back to the version that ran before the update, one
+  step.
+- The download is kept in `/var/lib/homelab-proxy-manager/traefik-bin/`.
+  `/usr/local/bin/traefik` is not changed, and whichever of the two is newer runs. So a
+  newer Traefik that you install by hand is used after the next restart.
+- The button needs the daily check to be on. It is not available in Docker.
+- To stop using the download altogether, empty the file that selects it and restart
+  Traefik, which then runs `/usr/local/bin/traefik`:
+
+```sh
+sudo truncate -s 0 /var/lib/homelab-proxy-manager/traefik-bin/active
+sudo systemctl restart homelab-proxy-manager-traefik
+```
+
+### Update Traefik by hand
 
 1. Download the new version and its checksums, in an empty directory:
 

@@ -1,0 +1,37 @@
+http:
+    routers:
+        ep-1-catchall-http:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-web
+            service: fallback-page
+            priority: 1
+            middlewares:
+                - fallback-page
+        ep-1-catchall-https:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-websecure
+            service: fallback-page
+            priority: 1
+            middlewares:
+                - fallback-page
+            tls: {}
+        host-1-ep-1-http:
+            rule: Host(`on.example.com`)
+            entryPoints:
+                - ep-1-web
+            service: host-1
+    middlewares:
+        fallback-page:
+            replacePath:
+                path: /fallback-page
+    services:
+        fallback-page:
+            loadBalancer:
+                servers:
+                    - url: http://127.0.0.1:81
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.1:80

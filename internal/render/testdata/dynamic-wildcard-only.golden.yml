@@ -5,11 +5,13 @@ http:
             entryPoints:
                 - ep-1-web
             service: host-1
+            priority: 2
         host-1-ep-1-https:
             rule: Host(`*.example.com`)
             entryPoints:
                 - ep-1-websecure
             service: host-1
+            priority: 2
             tls:
                 certResolver: resolver-3
                 domains:

@@ -1,0 +1,24 @@
+http:
+    routers:
+        ep-1-catchall-http:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-web
+            service: ep-1-catchall
+            priority: 1
+        ep-1-catchall-https:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-websecure
+            service: ep-1-catchall
+            priority: 1
+            tls: {}
+    services:
+        ep-1-catchall:
+            loadBalancer:
+                servers:
+                    - url: https://10.0.0.20:8443
+                serversTransport: skip-tls-verify
+    serversTransports:
+        skip-tls-verify:
+            insecureSkipVerify: true

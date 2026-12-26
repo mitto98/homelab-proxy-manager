@@ -214,6 +214,11 @@ main() {
 			replaced=1
 		fi
 		run install -m 0755 traefik "$traefik_bin"
+		# The unit runs the newer of this binary and one the Panel downloaded.
+		active=$(cat /var/lib/homelab-proxy-manager/traefik-bin/active 2>/dev/null) || active=
+		if [ -n "$active" ] && older "$TRAEFIK_VERSION" "$active"; then
+			say "note: the Panel downloaded Traefik $active, which is newer and keeps running (docs/user/upgrading.md says how to stop using it)"
+		fi
 	fi
 
 	# --- 3. start -------------------------------------------------------------------
@@ -244,9 +249,12 @@ main() {
 		run systemctl restart homelab-proxy-manager-traefik
 		if [ "$HPM_DRY_RUN" != 1 ]; then
 			# systemd reports success as soon as the process exists; one that cannot run
-			# exits within moments.
-			sleep 3
-			if ! systemctl is-active --quiet homelab-proxy-manager-traefik; then
+			# exits within moments and is started again every 2 seconds, so look a few times.
+			n=0
+			while [ "$n" -lt 5 ] && sleep 1 && systemctl is-active --quiet homelab-proxy-manager-traefik; do
+				n=$((n + 1))
+			done
+			if [ "$n" -lt 5 ]; then
 				install -m 0755 "$traefik_bin.old" "$traefik_bin"
 				systemctl restart homelab-proxy-manager-traefik || true
 				fail "Traefik $TRAEFIK_VERSION did not stay up, so the old one was put back: see journalctl -u homelab-proxy-manager-traefik"

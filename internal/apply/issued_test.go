@@ -48,3 +48,23 @@ func TestDeleteIssuedCertificate(t *testing.T) {
 		t.Errorf("traefik.yml changed:\n%s", got)
 	}
 }
+
+func TestRestartTraefik(t *testing.T) {
+	e := setup(t)
+	e.create(t, "app.example.com")
+	before, content := e.ctrl.count(), e.read(t, e.staticPath())
+	static, err := os.Stat(e.staticPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.RestartTraefik(context.Background()); err != nil || e.ctrl.count() != before+1 {
+		t.Fatalf("error %v, %d restarts", err, e.ctrl.count()-before)
+	}
+	// The systemd path unit only sees traefik.yml: it must have been replaced.
+	if after, err := os.Stat(e.staticPath()); err != nil || os.SameFile(static, after) {
+		t.Errorf("traefik.yml was not replaced (%v), so systemd would not restart Traefik", err)
+	}
+	if got := e.read(t, e.staticPath()); got != content {
+		t.Errorf("traefik.yml changed:\n%s", got)
+	}
+}

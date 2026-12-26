@@ -324,6 +324,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/traefik-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of updating Traefik from the Panel
+         * @description The running or the latest update or revert. Poll it while `phase` is
+         *     `downloading`, `verifying`, `restarting` or `rolling_back`.
+         */
+        get: operations["getTraefikUpdate"];
+        put?: never;
+        /**
+         * Update Traefik to the newest release
+         * @description Starts the update in the background and answers at once. `version` must be
+         *     the version `GET /system/updates` offers, so that what is installed is what
+         *     the user confirmed. `409` when it is not, when an update is already running,
+         *     when Traefik is unreachable, or when this installation does not support it.
+         *     `X-Traefik-Restarted` is `false`: the restart comes later.
+         */
+        post: operations["startTraefikUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/traefik-update/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return to the Traefik that ran before the latest update
+         * @description Starts in the background and answers at once. `409` when there is nothing
+         *     to return to, when an update is running, or when this installation does
+         *     not support it. `X-Traefik-Restarted` is `false`: the restart comes later.
+         */
+        post: operations["revertTraefikUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acme-resolvers": {
         parameters: {
             query?: never;
@@ -1147,6 +1198,32 @@ export interface components {
             /** @description Traefik is part of the Docker image, so it is upgraded with the Panel and not on its own. */
             traefikBundled: boolean;
         };
+        TraefikUpdateRequest: {
+            /** @description The offered version, without a leading `v` */
+            version: string;
+        };
+        TraefikUpdate: {
+            /** @description Whether this installation can update Traefik from the Panel (the Linux packages can, the Docker image cannot) */
+            supported: boolean;
+            /**
+             * @description `idle` when there was no update yet; `done` and `failed` describe the latest one
+             * @enum {string}
+             */
+            phase: "idle" | "downloading" | "verifying" | "restarting" | "rolling_back" | "done" | "failed";
+            /**
+             * @description What `phase` is about; `update` when idle
+             * @enum {string}
+             */
+            action: "update" | "revert";
+            /** @description The version that ran before; empty when idle */
+            from: string;
+            /** @description The version being installed; empty when idle */
+            to: string;
+            /** @description Why it failed; empty otherwise */
+            error: string;
+            /** @description The version a revert returns to; empty when there is none */
+            revertTo: string;
+        };
         ComponentVersion: {
             /** @description The installed version without a leading `v`; empty when Traefik is unreachable */
             current: string;
@@ -1210,6 +1287,15 @@ export interface components {
          *     interface clashes with every address. The API port counts too (`400`,
          *     field `httpPort` or `httpsPort`). Removing the last HTTP port while a
          *     resolver uses the `http` challenge is refused (`400`, field `httpPort`).
+         *
+         *     `catchAll` is what the entrypoint answers, on HTTP and HTTPS, to a
+         *     request whose domain no enabled host serves. `none` (the default) leaves
+         *     Traefik's plain 404, `page` shows the Panel's fallback page (status 404),
+         *     and `forward` proxies the request to the `catchAll*` upstream, which
+         *     needs `catchAllHost` and `catchAllPort`. The upstream fields are cleared
+         *     when `catchAll` is not `forward`. No certificate is requested for unknown
+         *     domains, so HTTPS uses one that already covers the name or Traefik's
+         *     default certificate.
          */
         EntrypointInput: {
             name: string;
@@ -1223,7 +1309,33 @@ export interface components {
             httpsPort: number;
             /** @default 0 */
             publicHttpsPort: number | null;
+            catchAll?: components["schemas"]["CatchAll"];
+            /**
+             * @default http
+             * @enum {string}
+             */
+            catchAllScheme: "http" | "https";
+            /**
+             * @description Host name or IP address unknown domains are forwarded to
+             * @default
+             */
+            catchAllHost: string;
+            /**
+             * @description 1 to 65535 with `forward`; 0 means unset
+             * @default 0
+             */
+            catchAllPort: number;
+            /**
+             * @description Accept any certificate from an https upstream; cleared for http
+             * @default false
+             */
+            catchAllSkipTlsVerify: boolean;
         };
+        /**
+         * @description What an Entrypoint answers for a domain no enabled host serves
+         * @enum {string}
+         */
+        CatchAll: "none" | "page" | "forward";
         Entrypoint: {
             /** Format: int64 */
             id: number;
@@ -1235,6 +1347,14 @@ export interface components {
             httpsPort: number;
             /** @description 0 means the same as httpsPort */
             publicHttpsPort: number;
+            catchAll: components["schemas"]["CatchAll"];
+            /** @enum {string} */
+            catchAllScheme: "http" | "https";
+            /** @description Empty unless catchAll is forward */
+            catchAllHost: string;
+            /** @description 0 unless catchAll is forward */
+            catchAllPort: number;
+            catchAllSkipTlsVerify: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2197,6 +2317,84 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getTraefikUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraefikUpdate"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    startTraefikUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraefikUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraefikUpdate"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    revertTraefikUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraefikUpdate"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

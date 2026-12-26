@@ -536,6 +536,75 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /system/traefik-update:
+    get:
+      operationId: getTraefikUpdate
+      summary: The state of updating Traefik from the Panel
+      description: |
+        The running or the latest update or revert. Poll it while `phase` is
+        `downloading`, `verifying`, `restarting` or `rolling_back`.
+      security: [{ session: [] }]
+      x-role: viewer
+      responses:
+        "200":
+          description: The state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TraefikUpdate" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: startTraefikUpdate
+      summary: Update Traefik to the newest release
+      description: |
+        Starts the update in the background and answers at once. `version` must be
+        the version `GET /system/updates` offers, so that what is installed is what
+        the user confirmed. `409` when it is not, when an update is already running,
+        when Traefik is unreachable, or when this installation does not support it.
+        `X-Traefik-Restarted` is `false`: the restart comes later.
+      security: [{ session: [] }]
+      x-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TraefikUpdateRequest" }
+      responses:
+        "202":
+          description: Started
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TraefikUpdate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /system/traefik-update/revert:
+    post:
+      operationId: revertTraefikUpdate
+      summary: Return to the Traefik that ran before the latest update
+      description: |
+        Starts in the background and answers at once. `409` when there is nothing
+        to return to, when an update is running, or when this installation does
+        not support it. `X-Traefik-Restarted` is `false`: the restart comes later.
+      security: [{ session: [] }]
+      x-role: admin
+      responses:
+        "202":
+          description: Started
+          headers:
+            X-Traefik-Restarted: { $ref: "#/components/headers/TraefikRestarted" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TraefikUpdate" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /acme-resolvers:
     get:
       operationId: listAcmeResolvers
@@ -1801,6 +1870,32 @@ components:
         traefikBundled:
           type: boolean
           description: Traefik is part of the Docker image, so it is upgraded with the Panel and not on its own.
+    TraefikUpdateRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string, description: "The offered version, without a leading `v`" }
+    TraefikUpdate:
+      type: object
+      required: [supported, phase, action, from, to, error, revertTo]
+      properties:
+        supported:
+          type: boolean
+          description: Whether this installation can update Traefik from the Panel (the Linux packages can, the Docker image cannot)
+        phase:
+          type: string
+          enum: [idle, downloading, verifying, restarting, rolling_back, done, failed]
+          x-enum-varnames: [UpdateIdle, UpdateDownloading, UpdateVerifying, UpdateRestarting, UpdateRollingBack, UpdateDone, UpdateFailed]
+          description: "`idle` when there was no update yet; `done` and `failed` describe the latest one"
+        action:
+          type: string
+          enum: [update, revert]
+          x-enum-varnames: [ActionUpdate, ActionRevert]
+          description: What `phase` is about; `update` when idle
+        from: { type: string, description: The version that ran before; empty when idle }
+        to: { type: string, description: The version being installed; empty when idle }
+        error: { type: string, description: Why it failed; empty otherwise }
+        revertTo: { type: string, description: The version a revert returns to; empty when there is none }
     ComponentVersion:
       type: object
       required: [current, latest, updateAvailable, url]
@@ -1867,6 +1962,15 @@ components:
         interface clashes with every address. The API port counts too (`400`,
         field `httpPort` or `httpsPort`). Removing the last HTTP port while a
         resolver uses the `http` challenge is refused (`400`, field `httpPort`).
+
+        `catchAll` is what the entrypoint answers, on HTTP and HTTPS, to a
+        request whose domain no enabled host serves. `none` (the default) leaves
+        Traefik's plain 404, `page` shows the Panel's fallback page (status 404),
+        and `forward` proxies the request to the `catchAll*` upstream, which
+        needs `catchAllHost` and `catchAllPort`. The upstream fields are cleared
+        when `catchAll` is not `forward`. No certificate is requested for unknown
+        domains, so HTTPS uses one that already covers the name or Traefik's
+        default certificate.
       type: object
       required: [name, httpsPort]
       properties:
@@ -1888,9 +1992,29 @@ components:
           maximum: 65535
           nullable: true
           default: 0
+        catchAll: { $ref: '#/components/schemas/CatchAll' }
+        catchAllScheme: { type: string, enum: [http, https], default: http }
+        catchAllHost:
+          type: string
+          default: ""
+          description: Host name or IP address unknown domains are forwarded to
+        catchAllPort:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          default: 0
+          description: 1 to 65535 with `forward`; 0 means unset
+        catchAllSkipTlsVerify:
+          type: boolean
+          default: false
+          description: Accept any certificate from an https upstream; cleared for http
+    CatchAll:
+      type: string
+      enum: [none, page, forward]
+      description: What an Entrypoint answers for a domain no enabled host serves
     Entrypoint:
       type: object
-      required: [id, name, bindIp, httpPort, httpsPort, publicHttpsPort, createdAt, updatedAt]
+      required: [id, name, bindIp, httpPort, httpsPort, publicHttpsPort, catchAll, catchAllScheme, catchAllHost, catchAllPort, catchAllSkipTlsVerify, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -1898,6 +2022,11 @@ components:
         httpPort: { type: integer, nullable: true, description: "Null when the entrypoint has no plain-HTTP listener" }
         httpsPort: { type: integer }
         publicHttpsPort: { type: integer, description: "0 means the same as httpsPort" }
+        catchAll: { $ref: '#/components/schemas/CatchAll' }
+        catchAllScheme: { type: string, enum: [http, https] }
+        catchAllHost: { type: string, description: "Empty unless catchAll is forward" }
+        catchAllPort: { type: integer, description: "0 unless catchAll is forward" }
+        catchAllSkipTlsVerify: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     EntrypointInUse:

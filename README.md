@@ -29,7 +29,7 @@ thing is one small Go binary with the web interface built in.
   password (basic authentication), or both.
 - **Users with roles**: `admin` can change everything, `viewer` can only look.
 - **Update notices** when a newer version of the Panel or of Traefik is released (can be
-  turned off).
+  turned off), and on the Linux packages a button that updates Traefik, with a way back.
 - **Backup and restore** from the command line.
 - Routing keeps working while the Panel is stopped or crashed: Traefik runs as its
   own process and reads the files the Panel wrote.

@@ -92,7 +92,7 @@ Rules the Panel enforces:
   They are stored encrypted with `secret.key` and written, in the clear and readable by
   the service user only, to `traefik.env` in the data directory, where Traefik reads them.
 - A variable name is upper-case letters, digits and underscore, not starting with a
-  digit, and may not be `PATH`, `LD_...` or `TRAEFIK_...`; at most 32 variables. A value
+  digit, and may not be `PATH`, `LD_...`, `HPM_...` or `TRAEFIK_...`; at most 32 variables. A value
   is 1 to 4096 characters, without control characters, leading or trailing spaces, and
   without `"`, `'` and `\`.
 - The providers `exec` and `manual` are refused.

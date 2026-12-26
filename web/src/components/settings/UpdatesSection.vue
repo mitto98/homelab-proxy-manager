@@ -4,6 +4,7 @@ import { ApiError, type ComponentVersion } from '@/api/client'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingSkeleton from '@/components/feedback/LoadingSkeleton.vue'
 import FormSection from '@/components/FormSection.vue'
+import TraefikUpdateDialog from '@/components/updates/TraefikUpdateDialog.vue'
 import ReadOnlyFieldset from '@/components/ReadOnlyFieldset.vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -11,10 +12,13 @@ import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/composables/useCanWrite'
 import { notifyNetworkError } from '@/toasts'
 import { useSetUpdateCheck, useUpdatesQuery } from '@/updates/queries'
+import { useTraefikUpdateControls } from '@/updates/traefikControls'
 
 const id = useId()
 const canWrite = useCanWrite()
 const updates = useUpdatesQuery()
+const { progress, outcome, failure, offer, revertTo, dialogOpen, dialogAction, dialog, ask } =
+  useTraefikUpdateControls()
 
 const stored = computed(() => updates.data.value?.enabled ?? false)
 const enabled = ref(stored.value)
@@ -68,7 +72,7 @@ function onSubmit() {
 <template>
   <FormSection
     title="Updates"
-    description="Once a day the Panel asks GitHub for the released versions of itself and of Traefik, and tells admins about newer ones. It sends nothing about this installation, and installs nothing."
+    description="Once a day the Panel asks GitHub for the released versions of itself and of Traefik, and tells admins about newer ones. It sends nothing about this installation. Nothing is installed without an admin."
   >
     <ErrorState
       v-if="updates.error.value && !updates.data.value"
@@ -99,6 +103,29 @@ function onSubmit() {
       <p v-if="updates.data.value.traefikBundled" class="text-muted-foreground text-sm">
         Traefik is part of the Docker image: a newer one arrives with a new Proxy Manager release.
       </p>
+
+      <!-- Always mounted: a screen reader announces changes in a live region, not a new one. -->
+      <div role="status" class="text-sm">
+        <p v-if="progress" class="flex items-center gap-2">
+          <span class="size-2 animate-pulse rounded-full bg-sky-600" aria-hidden="true" />
+          {{ progress }}
+        </p>
+        <p v-else-if="outcome">{{ outcome }}</p>
+      </div>
+      <p v-if="failure" role="alert" class="text-destructive text-sm break-words">{{ failure }}</p>
+      <div v-if="offer || revertTo" class="flex flex-wrap gap-2">
+        <Button v-if="offer" type="button" size="sm" @click="ask('update')">Update Traefik</Button>
+        <Button v-if="revertTo" type="button" variant="outline" size="sm" @click="ask('revert')"
+          >Revert to {{ revertTo }}</Button
+        >
+      </div>
+      <TraefikUpdateDialog
+        v-model:open="dialogOpen"
+        :action="dialogAction"
+        :from="dialog.from"
+        :to="dialog.to"
+        :notes-url="dialog.notesUrl"
+      />
       <p v-if="checked" class="text-muted-foreground text-sm break-words">{{ checked }}</p>
 
       <ReadOnlyFieldset>

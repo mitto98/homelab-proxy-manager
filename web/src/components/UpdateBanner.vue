@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { CircleArrowUp, X } from '@lucide/vue'
+import { CircleArrowUp, LoaderCircle, X } from '@lucide/vue'
 import { computed } from 'vue'
 import type { ComponentVersion } from '@/api/client'
+import TraefikUpdateDialog from '@/components/updates/TraefikUpdateDialog.vue'
 import { Button } from '@/components/ui/button'
 import { useDismissedUpdates, type Component } from '@/updates/dismissed'
 import { useUpdatesQuery } from '@/updates/queries'
+import { useTraefikUpdateControls } from '@/updates/traefikControls'
 
 const UPGRADE_GUIDE =
   'https://github.com/mitto98/homelab-proxy-manager/blob/main/docs/user/upgrading.md'
@@ -12,6 +14,8 @@ const UPGRADE_GUIDE =
 // A failed request says nothing about updates, so it shows nothing.
 const { data } = useUpdatesQuery()
 const { dismissed, dismiss } = useDismissedUpdates()
+const { progress, offer, supported, dialogOpen, dialogAction, dialog, ask } =
+  useTraefikUpdateControls()
 
 const notices = computed(() => {
   const u = data.value
@@ -34,6 +38,14 @@ const notices = computed(() => {
 
 <template>
   <div role="status" aria-live="polite" data-testid="update-banner">
+    <!-- Shown whatever the versions say and even when the notice was dismissed: Traefik may be restarting. -->
+    <p
+      v-if="progress"
+      class="mb-6 flex items-center gap-2 rounded-lg border border-sky-600/40 bg-sky-600/10 px-4 py-3 text-sm text-sky-800 dark:text-sky-300"
+    >
+      <LoaderCircle class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+      {{ progress }}
+    </p>
     <ul v-if="notices.length" class="mb-6 space-y-2">
       <li
         v-for="n in notices"
@@ -47,9 +59,19 @@ const notices = computed(() => {
             <a class="underline" :href="n.version.url" target="_blank" rel="noopener noreferrer"
               >{{ n.name }} release notes</a
             >,
-            <a class="underline" :href="n.guide" target="_blank" rel="noopener noreferrer"
+            <a
+              v-if="n.id === 'panel' || !supported"
+              class="underline"
+              :href="n.guide"
+              target="_blank"
+              rel="noopener noreferrer"
               >how to upgrade</a
             >
+            <template v-if="n.id === 'traefik' && offer">
+              <Button size="sm" class="ml-2 align-middle" @click="ask('update')"
+                >Update Traefik</Button
+              >
+            </template>
           </span>
         </span>
         <Button
@@ -62,5 +84,12 @@ const notices = computed(() => {
         </Button>
       </li>
     </ul>
+    <TraefikUpdateDialog
+      v-model:open="dialogOpen"
+      :action="dialogAction"
+      :from="dialog.from"
+      :to="dialog.to"
+      :notes-url="dialog.notesUrl"
+    />
   </div>
 </template>

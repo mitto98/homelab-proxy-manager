@@ -9,7 +9,26 @@ import {
 } from './schema'
 import type { Entrypoint } from '@/api/client'
 
+/** The catch-all fields of a stored entrypoint without one, and of its request. */
+const noCatchAll = {
+  catchAll: 'none' as const,
+  catchAllScheme: 'http' as const,
+  catchAllHost: '',
+  catchAllPort: 0,
+  catchAllSkipTlsVerify: false,
+}
+/** The same in the form, where an unset port is an empty input (null). */
+const noCatchAllForm = { ...noCatchAll, catchAllPort: null }
+const forward = {
+  catchAll: 'forward' as const,
+  catchAllScheme: 'https' as const,
+  catchAllHost: 'nas.lan',
+  catchAllPort: 8081,
+  catchAllSkipTlsVerify: true,
+}
+
 const valid = {
+  ...noCatchAllForm,
   name: 'external',
   bindIp: '192.168.1.5',
   httpPort: null,
@@ -97,6 +116,51 @@ describe('entrypointFormSchema', () => {
   })
 })
 
+describe('the catch-all of entrypointFormSchema', () => {
+  const fwd = { ...valid, ...forward }
+
+  it('accepts a forward with a host and a port, also from a number input string', () => {
+    expect(messages(fwd)).toEqual([])
+    expect(entrypointFormSchema.parse({ ...fwd, catchAllPort: '8081' })).toMatchObject(forward)
+    expect(entrypointFormSchema.parse({ ...fwd, catchAllHost: ' nas.lan ' }).catchAllHost).toBe(
+      'nas.lan',
+    )
+  })
+
+  it('needs a host for forward', () => {
+    for (const catchAllHost of ['', '   ']) {
+      expect(messages({ ...fwd, catchAllHost })).toEqual(['catchAllHost: Enter the upstream host'])
+    }
+  })
+
+  it('needs a port from 1 to 65535 for forward', () => {
+    for (const catchAllPort of ['', null]) {
+      expect(messages({ ...fwd, catchAllPort })).toEqual(['catchAllPort: Enter a port number'])
+    }
+    for (const catchAllPort of [0, -1, 65536]) {
+      expect(messages({ ...fwd, catchAllPort })).toEqual([
+        'catchAllPort: The port must be between 1 and 65535',
+      ])
+    }
+    expect(messages({ ...fwd, catchAllPort: 1.5 })).toEqual([
+      'catchAllPort: The port must be a whole number',
+    ])
+    for (const catchAllPort of [1, 65535]) expect(messages({ ...fwd, catchAllPort })).toEqual([])
+  })
+
+  it('does not check the hidden upstream fields unless forwarding', () => {
+    for (const catchAll of ['none', 'page']) {
+      for (const catchAllPort of ['', null, 0, 99999]) {
+        expect(messages({ ...valid, catchAll, catchAllHost: '', catchAllPort })).toEqual([])
+      }
+    }
+  })
+
+  it('accepts only the three answers', () => {
+    expect(messages({ ...valid, catchAll: 'redirect' })).toHaveLength(1)
+  })
+})
+
 describe('entrypoint form values', () => {
   const stored: Entrypoint = {
     id: 4,
@@ -105,6 +169,7 @@ describe('entrypoint form values', () => {
     httpPort: 8080,
     httpsPort: 8443,
     publicHttpsPort: 443,
+    ...noCatchAll,
     createdAt: '',
     updatedAt: '',
   }
@@ -116,6 +181,7 @@ describe('entrypoint form values', () => {
       httpPort: null,
       httpsPort: 8443,
       publicHttpsPort: 0,
+      ...noCatchAllForm,
     })
   })
 
@@ -127,6 +193,7 @@ describe('entrypoint form values', () => {
       httpPort: 8080,
       httpsPort: 8443,
       publicHttpsPort: 443,
+      ...noCatchAllForm,
     })
     expect(entrypointValuesToInput(values)).toEqual({
       name: 'external',
@@ -134,7 +201,40 @@ describe('entrypoint form values', () => {
       httpPort: 8080,
       httpsPort: 8443,
       publicHttpsPort: 443,
+      ...noCatchAll,
     })
+  })
+
+  it('copies a stored forward into the form and back into the request', () => {
+    const values = entrypointToFormValues({ ...stored, ...forward })
+    expect(values).toMatchObject(forward)
+    expect(entrypointValuesToInput(values)).toMatchObject(forward)
+  })
+
+  it('copies a stored fallback page both ways', () => {
+    const values = entrypointToFormValues({ ...stored, catchAll: 'page' })
+    expect(values).toMatchObject({ ...noCatchAllForm, catchAll: 'page' })
+    expect(entrypointValuesToInput(values)).toMatchObject({ ...noCatchAll, catchAll: 'page' })
+  })
+
+  it('does not send stale upstream fields unless forwarding', () => {
+    for (const catchAll of ['none', 'page'] as const) {
+      expect(entrypointValuesToInput({ ...valid, ...forward, catchAll })).toMatchObject({
+        ...noCatchAll,
+        catchAll,
+      })
+    }
+  })
+
+  it('skips TLS verification only for an https forward, and trims its host', () => {
+    expect(
+      entrypointValuesToInput({
+        ...valid,
+        ...forward,
+        catchAllScheme: 'http',
+        catchAllHost: ' nas.lan ',
+      }),
+    ).toMatchObject({ catchAllHost: 'nas.lan', catchAllSkipTlsVerify: false })
   })
 
   it('trims the name and bind address of the request', () => {
@@ -145,6 +245,7 @@ describe('entrypoint form values', () => {
         httpPort: null,
         httpsPort: 8443,
         publicHttpsPort: 0,
+        ...noCatchAllForm,
       }),
     ).toEqual({
       name: 'external',
@@ -152,6 +253,7 @@ describe('entrypoint form values', () => {
       httpPort: null,
       httpsPort: 8443,
       publicHttpsPort: 0,
+      ...noCatchAll,
     })
   })
 })
@@ -165,6 +267,7 @@ describe('host entrypoint helpers', () => {
       httpPort: null,
       httpsPort: 9443,
       publicHttpsPort: 0,
+      ...noCatchAll,
       createdAt: '',
       updatedAt: '',
     },
@@ -175,6 +278,7 @@ describe('host entrypoint helpers', () => {
       httpPort: null,
       httpsPort: 8443,
       publicHttpsPort: 443,
+      ...noCatchAll,
       createdAt: '',
       updatedAt: '',
     },

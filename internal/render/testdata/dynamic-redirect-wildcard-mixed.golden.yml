@@ -1,0 +1,23 @@
+http:
+    routers:
+        host-7-ep-1-http:
+            rule: Host(`old.example`)
+            entryPoints:
+                - ep-1-web
+            service: noop@internal
+            middlewares:
+                - host-7-redirect
+        host-7-ep-1-wildcard-http:
+            rule: Host(`*.old.example`)
+            entryPoints:
+                - ep-1-web
+            service: noop@internal
+            priority: 2
+            middlewares:
+                - host-7-redirect
+    middlewares:
+        host-7-redirect:
+            redirectRegex:
+                regex: ^https?://[^/]+(.*)$
+                replacement: https://new.example${1}
+                permanent: true

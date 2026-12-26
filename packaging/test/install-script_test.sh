@@ -37,7 +37,11 @@ done
 cat >"$tmp/bin/systemctl" <<'EOF'
 #!/bin/sh
 echo "systemctl $*" >>"$FAKE/log"
-[ "$1" = is-active ] && [ -e "$FAKE/traefik-fails" ] && exit 3
+# A crash loop: up at the first look, down at the next.
+if [ "$1" = is-active ] && [ -e "$FAKE/traefik-fails" ]; then
+	[ -e "$FAKE/looked" ] && exit 3
+	: >"$FAKE/looked"
+fi
 exit 0
 EOF
 # The pinned checksums are for the real files; the stub accepts only "want" values that
@@ -153,6 +157,13 @@ t "TRAEFIK_BIN in the settings file is the binary that is updated" elsewhere
 setup 3.6.2; : >"$FAKE/traefik-fails"; run
 restored() { [ $status != 0 ] && is "$bin" 3.6.2 && [ "$(grep -cxF "$restart" "$FAKE/log")" = 2 ] && grep -q 'put back' "$FAKE/out"; }
 t "a Traefik that does not stay up is put back" restored
+
+setup 3.6.2
+mkdir "$FAKE/var/lib/homelab-proxy-manager/traefik-bin"
+echo 3.99.0 >"$FAKE/var/lib/homelab-proxy-manager/traefik-bin/active"
+run
+download() { updated 3.6.2 "$pinned" && grep -q 'downloaded Traefik 3.99.0' "$FAKE/out"; }
+t "says that a newer Traefik from the Panel keeps running" download
 
 setup 3.6.2; run HPM_DRY_RUN=1
 dry() { [ $status = 0 ] && is "$bin" 3.6.2 && [ ! -e "$bin.old" ] && ! grep -qE '^(systemctl|dpkg)' "$FAKE/log" && grep -q 'dry run) install -m 0755' "$FAKE/out"; }

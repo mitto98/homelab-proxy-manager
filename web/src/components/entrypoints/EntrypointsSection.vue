@@ -51,10 +51,10 @@ const publicPort = (ep: Entrypoint) => ep.publicHttpsPort || ep.httpsPort
 // What the entrypoint answers for an unknown domain. An IPv6 host needs brackets in a URL.
 function catchAll(ep: Entrypoint): string {
   if (ep.catchAll === 'page') return 'Fallback page'
-  if (ep.catchAll === 'forward') {
-    const host = ep.catchAllHost.includes(':') ? `[${ep.catchAllHost}]` : ep.catchAllHost
+  const host = ep.catchAllHost.includes(':') ? `[${ep.catchAllHost}]` : ep.catchAllHost
+  if (ep.catchAll === 'forward')
     return `Forward to ${ep.catchAllScheme}://${host}:${ep.catchAllPort}`
-  }
+  if (ep.catchAll === 'passthrough') return `Pass TLS to ${host}:${ep.catchAllPort}`
   return "Traefik's 404"
 }
 const list = computed(() => entrypoints.data.value ?? [])

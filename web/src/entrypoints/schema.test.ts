@@ -16,6 +16,7 @@ const noCatchAll = {
   catchAllHost: '',
   catchAllPort: 0,
   catchAllSkipTlsVerify: false,
+  catchAllProxyProtocol: false,
 }
 /** The same in the form, where an unset port is an empty input (null). */
 const noCatchAllForm = { ...noCatchAll, catchAllPort: null }
@@ -25,6 +26,14 @@ const forward = {
   catchAllHost: 'nas.lan',
   catchAllPort: 8081,
   catchAllSkipTlsVerify: true,
+}
+const passthrough = {
+  catchAll: 'passthrough' as const,
+  catchAllScheme: 'http' as const,
+  catchAllHost: 'nas.lan',
+  catchAllPort: 8443,
+  catchAllSkipTlsVerify: false,
+  catchAllProxyProtocol: true,
 }
 
 const valid = {
@@ -148,6 +157,22 @@ describe('the catch-all of entrypointFormSchema', () => {
     for (const catchAllPort of [1, 65535]) expect(messages({ ...fwd, catchAllPort })).toEqual([])
   })
 
+  it('checks the host and port of a passthrough like those of a forward', () => {
+    const pass = { ...valid, ...passthrough }
+    expect(messages(pass)).toEqual([])
+    expect(entrypointFormSchema.parse({ ...pass, catchAllPort: '8443' })).toMatchObject(passthrough)
+    expect(messages({ ...pass, catchAllHost: '  ', catchAllPort: '' })).toEqual([
+      'catchAllHost: Enter the upstream host',
+      'catchAllPort: Enter a port number',
+    ])
+    expect(messages({ ...pass, catchAllPort: 65536 })).toEqual([
+      'catchAllPort: The port must be between 1 and 65535',
+    ])
+    expect(messages({ ...pass, catchAllPort: 1.5 })).toEqual([
+      'catchAllPort: The port must be a whole number',
+    ])
+  })
+
   it('does not check the hidden upstream fields unless forwarding', () => {
     for (const catchAll of ['none', 'page']) {
       for (const catchAllPort of ['', null, 0, 99999]) {
@@ -156,7 +181,7 @@ describe('the catch-all of entrypointFormSchema', () => {
     }
   })
 
-  it('accepts only the three answers', () => {
+  it('accepts no other answer', () => {
     expect(messages({ ...valid, catchAll: 'redirect' })).toHaveLength(1)
   })
 })
@@ -217,9 +242,39 @@ describe('entrypoint form values', () => {
     expect(entrypointValuesToInput(values)).toMatchObject({ ...noCatchAll, catchAll: 'page' })
   })
 
+  it('copies a stored passthrough into the form and back into the request', () => {
+    const values = entrypointToFormValues({ ...stored, ...passthrough })
+    expect(values).toMatchObject(passthrough)
+    expect(entrypointValuesToInput(values)).toMatchObject(passthrough)
+  })
+
+  it('sends a passthrough without the scheme and skip verify of a forward', () => {
+    expect(
+      entrypointValuesToInput({
+        ...valid,
+        ...forward,
+        catchAll: 'passthrough',
+        catchAllHost: ' nas.lan ',
+        catchAllProxyProtocol: true,
+      }),
+    ).toMatchObject({ ...passthrough, catchAllPort: 8081 })
+  })
+
+  it('sends the PROXY protocol only for a passthrough', () => {
+    expect(
+      entrypointValuesToInput({ ...valid, ...forward, catchAllProxyProtocol: true }),
+    ).toMatchObject({ ...forward, catchAllProxyProtocol: false })
+  })
+
   it('does not send stale upstream fields unless forwarding', () => {
     for (const catchAll of ['none', 'page'] as const) {
-      expect(entrypointValuesToInput({ ...valid, ...forward, catchAll })).toMatchObject({
+      const input = entrypointValuesToInput({
+        ...valid,
+        ...forward,
+        catchAllProxyProtocol: true,
+        catchAll,
+      })
+      expect(input).toMatchObject({
         ...noCatchAll,
         catchAll,
       })

@@ -64,7 +64,7 @@ func (t *Tx) checkHTTPChallengeListener(ctx context.Context) error {
 }
 
 const entrypointColumns = `id, name, bind_ip, http_port, https_port, public_https_port,
-	catch_all, catch_all_scheme, catch_all_host, catch_all_port, catch_all_skip_tls_verify, created_at, updated_at`
+	catch_all, catch_all_scheme, catch_all_host, catch_all_port, catch_all_skip_tls_verify, catch_all_proxy_protocol, created_at, updated_at`
 
 // CreateEntrypoint stores a new entrypoint and returns it as stored. A name
 // taken, or a listener that clashes, is a *model.ValidationError.
@@ -75,10 +75,10 @@ func (t *Tx) CreateEntrypoint(ctx context.Context, e model.Entrypoint) (model.En
 	}
 	res, err := t.q.ExecContext(ctx,
 		`INSERT INTO entrypoints (name, bind_ip, http_port, https_port, public_https_port,
-		        catch_all, catch_all_scheme, catch_all_host, catch_all_port, catch_all_skip_tls_verify)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		        catch_all, catch_all_scheme, catch_all_host, catch_all_port, catch_all_skip_tls_verify, catch_all_proxy_protocol)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.Name, e.BindIP, e.HTTPPort, e.HTTPSPort, e.PublicHTTPSPort,
-		e.CatchAll, e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort, e.CatchAllSkipTLSVerify)
+		e.CatchAll, e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort, e.CatchAllSkipTLSVerify, e.CatchAllProxyProtocol)
 	if err != nil {
 		return model.Entrypoint{}, entrypointNameTaken(err, e.Name)
 	}
@@ -99,10 +99,11 @@ func (t *Tx) UpdateEntrypoint(ctx context.Context, e model.Entrypoint) (model.En
 	res, err := t.q.ExecContext(ctx,
 		`UPDATE entrypoints SET name = ?, bind_ip = ?, http_port = ?, https_port = ?, public_https_port = ?,
 		        catch_all = ?, catch_all_scheme = ?, catch_all_host = ?, catch_all_port = ?, catch_all_skip_tls_verify = ?,
+		        catch_all_proxy_protocol = ?,
 		        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ?`,
 		e.Name, e.BindIP, e.HTTPPort, e.HTTPSPort, e.PublicHTTPSPort,
-		e.CatchAll, e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort, e.CatchAllSkipTLSVerify, e.ID)
+		e.CatchAll, e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort, e.CatchAllSkipTLSVerify, e.CatchAllProxyProtocol, e.ID)
 	if err != nil {
 		return model.Entrypoint{}, entrypointNameTaken(err, e.Name)
 	}
@@ -246,7 +247,7 @@ func (t *Tx) listEntrypoints(ctx context.Context, where string, args ...any) ([]
 		var created, updated string
 		if err := rows.Scan(&e.ID, &e.Name, &e.BindIP, &e.HTTPPort, &e.HTTPSPort, &e.PublicHTTPSPort,
 			&e.CatchAll, &e.CatchAllScheme, &e.CatchAllHost, &e.CatchAllPort, &e.CatchAllSkipTLSVerify,
-			&created, &updated); err != nil {
+			&e.CatchAllProxyProtocol, &created, &updated); err != nil {
 			return nil, err
 		}
 		if e.CreatedAt, err = time.Parse(timeLayout, created); err != nil {

@@ -4,6 +4,7 @@ Decision and alternatives: [ADR 0006](../adr/0006-catch-all-without-redirect.md)
 
 ## Behaviour
 
+- `passthrough` was added later: see [catch-all-passthrough.md](catch-all-passthrough.md).
 - Each entrypoint has catchAll: none (default, Traefik's 404) | page | forward. No redirect option.
 - It answers domains no ENABLED host serves on that entrypoint, over HTTP (if it has an HTTP port) and HTTPS. A disabled host's names count as unknown. A host on another entrypoint only also counts as unknown here.
 - Precedence: exact domain > wildcard domain > catch-all, always, whatever the rule lengths.

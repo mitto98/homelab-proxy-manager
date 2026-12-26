@@ -12,6 +12,8 @@ const (
 	CatchAllNone    = "none"    // Traefik's plain 404
 	CatchAllPage    = "page"    // the Panel's fallback page (internal/fallback)
 	CatchAllForward = "forward" // the entrypoint's catch-all upstream
+	// CatchAllPassthrough hands the TLS connection to the upstream undecrypted.
+	CatchAllPassthrough = "passthrough"
 )
 
 // Entrypoint is an extra listening address, besides the default web/websecure
@@ -26,13 +28,16 @@ type Entrypoint struct {
 	HTTPSPort       int
 	PublicHTTPSPort int
 	// CatchAll is what the entrypoint answers for a domain no enabled host
-	// serves: CatchAllNone, CatchAllPage or CatchAllForward. The other
-	// CatchAll fields are the upstream of CatchAllForward.
+	// serves: CatchAllNone, CatchAllPage, CatchAllForward or
+	// CatchAllPassthrough. The other CatchAll fields are the upstream of the
+	// last two; CatchAllPassthrough uses only the host, the port and
+	// CatchAllProxyProtocol.
 	CatchAll              string
 	CatchAllScheme        string
 	CatchAllHost          string
 	CatchAllPort          int
 	CatchAllSkipTLSVerify bool
+	CatchAllProxyProtocol bool
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }
@@ -47,11 +52,20 @@ func (e *Entrypoint) Normalize() {
 	}
 	e.CatchAllScheme = strings.ToLower(strings.TrimSpace(e.CatchAllScheme))
 	e.CatchAllHost = strings.ToLower(strings.TrimSpace(e.CatchAllHost))
-	// Only forward has an upstream. Clear the others so stale values do not
-	// reach the database.
+	// Only passthrough speaks the PROXY protocol.
+	if e.CatchAll != CatchAllPassthrough {
+		e.CatchAllProxyProtocol = false
+	}
+	// Only forward and passthrough have an upstream. Clear the others so stale
+	// values do not reach the database.
 	if e.CatchAll == CatchAllNone || e.CatchAll == CatchAllPage {
 		e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort = SchemeHTTP, "", 0
 		e.CatchAllSkipTLSVerify = false
+		return
+	}
+	// The upstream does its own TLS, so there is nothing to choose.
+	if e.CatchAll == CatchAllPassthrough {
+		e.CatchAllScheme, e.CatchAllSkipTLSVerify = SchemeHTTP, false
 		return
 	}
 	if e.CatchAllScheme == "" {
@@ -61,6 +75,19 @@ func (e *Entrypoint) Normalize() {
 	if e.CatchAllScheme != SchemeHTTPS {
 		e.CatchAllSkipTLSVerify = false
 	}
+}
+
+// validateCatchAllUpstream checks the host and port of the catch-all upstream.
+func (e *Entrypoint) validateCatchAllUpstream() error {
+	// validateUpstreamHost returns a typed pointer, so check it before returning.
+	if err := validateUpstreamHost(e.CatchAllHost); err != nil {
+		err.Field = "catchAllHost"
+		return err
+	}
+	if !validPort(e.CatchAllPort) {
+		return invalid("catchAllPort", "catch-all port must be between 1 and 65535")
+	}
+	return nil
 }
 
 // Validate checks a normalized entrypoint. Name uniqueness is the store's job,
@@ -98,16 +125,12 @@ func (e *Entrypoint) Validate() error {
 		if e.CatchAllScheme != SchemeHTTP && e.CatchAllScheme != SchemeHTTPS {
 			return invalid("catchAllScheme", "catch-all scheme must be %q or %q", SchemeHTTP, SchemeHTTPS)
 		}
-		// validateUpstreamHost returns a typed pointer, so check it before returning.
-		if err := validateUpstreamHost(e.CatchAllHost); err != nil {
-			err.Field = "catchAllHost"
-			return err
-		}
-		if !validPort(e.CatchAllPort) {
-			return invalid("catchAllPort", "catch-all port must be between 1 and 65535")
-		}
+		return e.validateCatchAllUpstream()
+	case CatchAllPassthrough:
+		return e.validateCatchAllUpstream()
 	default:
-		return invalid("catchAll", "catch-all must be %q, %q or %q", CatchAllNone, CatchAllPage, CatchAllForward)
+		return invalid("catchAll", "catch-all must be %q, %q, %q or %q",
+			CatchAllNone, CatchAllPage, CatchAllForward, CatchAllPassthrough)
 	}
 	return nil
 }

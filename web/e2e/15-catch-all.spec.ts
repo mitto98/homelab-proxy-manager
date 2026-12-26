@@ -61,6 +61,27 @@ test('set what an entrypoint answers for unknown domains', async ({ page }) => {
   await expect(port).toHaveValue('8081')
   await expect(sheet.getByLabel('Skip upstream TLS verification')).toBeChecked()
 
+  // Pass TLS through instead: host and port stay, the rest of the forward goes.
+  const proxy = sheet.getByLabel("Send the visitor's address (PROXY protocol)")
+  await answer.selectOption({ label: 'Pass TLS through to a service' })
+  await expect(sheet.getByTestId('catch-all-passthrough-note')).toBeVisible()
+  await expect(sheet.getByTestId('catch-all-warning')).toBeVisible()
+  await expect(sheet.getByTestId('catch-all-https-note')).toBeHidden()
+  await expect(sheet.getByLabel('Scheme')).toBeHidden()
+  await expect(host).toHaveValue('192.168.1.50')
+  await expect(port).toHaveValue('8081')
+  await proxy.click()
+  await save.click()
+  await expect(sheet).toBeHidden()
+  await expect(summary).toHaveText('Pass TLS to 192.168.1.50:8081')
+
+  await page.reload()
+  await edit()
+  await expect(answer).toHaveValue('passthrough')
+  await expect(host).toHaveValue('192.168.1.50')
+  await expect(port).toHaveValue('8081')
+  await expect(proxy).toBeChecked()
+
   // Back to Traefik's 404: the upstream is cleared on the server too.
   await answer.selectOption({ label: "Traefik's 404" })
   await expect(host).toBeHidden()
@@ -74,6 +95,7 @@ test('set what an entrypoint answers for unknown domains', async ({ page }) => {
     catchAllHost: '',
     catchAllPort: 0,
     catchAllSkipTlsVerify: false,
+    catchAllProxyProtocol: false,
   })
 
   // Leave the database as it was.

@@ -1,0 +1,61 @@
+http:
+    routers:
+        ep-1-catchall-http:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-web
+            service: noop@internal
+            priority: 1
+            middlewares:
+                - ep-1-catchall-redirect
+        host-1-ep-1-http:
+            rule: Host(`plain.example.com`)
+            entryPoints:
+                - ep-1-web
+            service: host-1
+        host-2-ep-1-http:
+            rule: Host(`secure.example.com`)
+            entryPoints:
+                - ep-1-web
+            service: noop@internal
+            middlewares:
+                - ep-1-redirect-https
+        host-2-ep-1-https:
+            rule: Host(`secure.example.com`)
+            entryPoints:
+                - ep-1-websecure
+            service: host-2
+            tls:
+                certResolver: resolver-2
+    middlewares:
+        ep-1-catchall-redirect:
+            redirectScheme:
+                scheme: https
+                permanent: false
+        ep-1-redirect-https:
+            redirectScheme:
+                scheme: https
+                permanent: true
+    services:
+        host-1:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.1:80
+        host-2:
+            loadBalancer:
+                servers:
+                    - url: http://10.0.0.2:80
+tcp:
+    routers:
+        ep-1-catchall-tls:
+            rule: HostSNI(`*`)
+            entryPoints:
+                - ep-1-websecure
+            service: ep-1-catchall
+            tls:
+                passthrough: true
+    services:
+        ep-1-catchall:
+            loadBalancer:
+                servers:
+                    - address: 10.0.0.20:8443

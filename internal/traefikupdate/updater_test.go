@@ -679,3 +679,50 @@ func TestRunStopsDuringDownload(t *testing.T) {
 	r.stop() // bounded: fails when Run does not return
 	e.wantActive("")
 }
+
+// A full disk or a damaged journal must not keep a broken Traefik running.
+func TestRollbackWithoutJournal(t *testing.T) {
+	e := newEnv(t, "3.7.19")
+	e.cfg.Timeout = failTimeout
+	r := e.start()
+	e.publish("3.8.0")
+	journal := filepath.Join(e.cfg.DataDir, tu.Dir, tu.JournalFile)
+	e.set(func() {
+		e.broken["3.8.0"] = true
+		e.onRestart = func(_ context.Context, n int) error {
+			if n == 1 { // a directory in the way: every later write of the journal fails
+				if err := os.Remove(journal); err != nil {
+					return err
+				}
+				return os.MkdirAll(filepath.Join(journal, "x"), 0o755)
+			}
+			return nil
+		}
+	})
+	r.update("3.8.0")
+	r.finish(tu.Failed)
+	e.wantActive("")
+}
+
+// active names a download that does not run, so the installed Traefik does. A
+// failed update must return to what ran, not to what active said.
+func TestRollbackReturnsToWhatRan(t *testing.T) {
+	e := newEnv(t, "3.7.19")
+	e.cfg.Timeout = failTimeout
+	dir := filepath.Join(e.cfg.DataDir, tu.Dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, tu.ActiveFile), []byte("3.8.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := e.start()
+	e.publish("3.8.0")
+	e.set(func() { e.broken["3.8.0"] = true })
+	r.update("3.8.0")
+	s := r.finish(tu.Failed)
+	e.wantActive("")
+	if strings.Contains(strings.ToLower(s.Error), "not answering") {
+		t.Errorf("the rollback did not come up: %s", s.Error)
+	}
+}

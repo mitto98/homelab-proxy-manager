@@ -33,7 +33,7 @@ const (
 // then verifies the binary runs as that version. On success the journal says
 // Verifying (set by the caller's commit) and the binary is in place.
 func (u *Updater) download(ctx context.Context, j *journal) error {
-	u.prune(j.Previous, j.RevertActive)
+	u.prune(readActive(u.cfg.DataDir), j.RevertActive)
 	dir := filepath.Dir(BinaryPath(u.cfg.DataDir, j.To))
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return err

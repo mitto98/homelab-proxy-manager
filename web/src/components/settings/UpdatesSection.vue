@@ -104,23 +104,20 @@ function onSubmit() {
         Traefik is part of the Docker image: a newer one arrives with a new Proxy Manager release.
       </p>
 
-      <div v-if="progress || outcome || failure || offer || revertTo" class="space-y-3">
-        <p v-if="progress" aria-live="polite" class="flex items-center gap-2 text-sm">
+      <!-- Always mounted: a screen reader announces changes in a live region, not a new one. -->
+      <div role="status" class="text-sm">
+        <p v-if="progress" class="flex items-center gap-2">
           <span class="size-2 animate-pulse rounded-full bg-sky-600" aria-hidden="true" />
           {{ progress }}
         </p>
-        <p v-if="outcome" role="status" class="text-sm">{{ outcome }}</p>
-        <p v-if="failure" role="alert" class="text-destructive text-sm break-words">
-          {{ failure }}
-        </p>
-        <div v-if="offer || revertTo" class="flex flex-wrap gap-2">
-          <Button v-if="offer" type="button" size="sm" @click="ask('update')"
-            >Update Traefik</Button
-          >
-          <Button v-if="revertTo" type="button" variant="outline" size="sm" @click="ask('revert')"
-            >Revert to {{ revertTo }}</Button
-          >
-        </div>
+        <p v-else-if="outcome">{{ outcome }}</p>
+      </div>
+      <p v-if="failure" role="alert" class="text-destructive text-sm break-words">{{ failure }}</p>
+      <div v-if="offer || revertTo" class="flex flex-wrap gap-2">
+        <Button v-if="offer" type="button" size="sm" @click="ask('update')">Update Traefik</Button>
+        <Button v-if="revertTo" type="button" variant="outline" size="sm" @click="ask('revert')"
+          >Revert to {{ revertTo }}</Button
+        >
       </div>
       <TraefikUpdateDialog
         v-model:open="dialogOpen"

@@ -34,11 +34,11 @@ Owns `internal/traefikupdate/` (tests in `*_test.go`).
 1. *Downloading.* Remove `<version>/` directories that are neither active nor the revert target. Get `<BaseURL>/v<V>/traefik_v<V>_checksums.txt` (at most 1 MiB) and `.../traefik_v<V>_linux_<arch>.tar.gz` (at most 300 MiB), user agent `homelab-proxy-manager`, bounded to 15 minutes in total. A status other than 200, a missing checksum line for exactly that file name, or a different sha256 fails. Extract only the regular file `traefik` (at most 600 MiB), only after the checksum matched.
 2. *Verifying.* `BinaryVersion` of the new file must equal V.
 3. *Restarting.* Persist the phase **before** writing `active`, write `active`, call `Restart`, then poll `Running` every `PollInterval`. Success is 3 polls in a row that answer the expected version, within `Timeout`.
-4. *Done*, or *RollingBack*: restore the previous `active`, call `Restart`, wait the same way for the version that ran before, then *Failed*.
+4. *Done*, or *RollingBack*: restore the previous `active`, call `Restart`, wait the same way for the version that this starts (the one that ran before, unless the installed Traefik was replaced meanwhile), then *Failed*.
 
 A failure in 1 or 2 goes straight to Failed with `active` untouched and `Restart` never called. An error from `Restart` in 3 counts as not coming up. Failed always has a non-empty `Error`; when the rollback did not come up either, `Error` says that Traefik is not answering. A failed update leaves no download of that version and no temporary file, and keeps an earlier revert target.
 
-**Revert.** `ErrBusy` first, then `ErrNothingToRevert`. The target's version is what Select would run with the target's `active`, so an installed Traefik that was upgraded since is waited for under its present version. Works while Traefik is unreachable. Same steps 3 and 4, back to the version reverted from on failure. After success there is no revert target; after a failure it stays, so that the admin can try again. `RevertTo` survives a Panel restart.
+**Revert.** `RevertTo` is what the revert would run now, and empty when that is not older than `RevertFrom` (the installed Traefik was replaced since). `ErrBusy` first, then `ErrNothingToRevert`. The target's version is what Select would run with the target's `active`, so an installed Traefik that was upgraded since is waited for under its present version. Works while Traefik is unreachable. Same steps 3 and 4, back to the version reverted from on failure. After success there is no revert target; after a failure it stays, so that the admin can try again. `RevertTo` survives a Panel restart.
 
 **Run** at start, from the journal: Downloading or Verifying becomes Failed ("interrupted by a restart of the Panel") and its files are removed; Restarting continues with step 3; RollingBack continues with step 4. A corrupt journal is logged and treated as Idle; it never stops the Panel. When ctx ends during step 3 or 4 the journal keeps its phase.
 
@@ -69,7 +69,7 @@ Owns `packaging/linux/`, `packaging/test/`, `scripts/check-packages.sh`.
 
 Owns `web/`.
 
-- `client.ts`: `getTraefikUpdate`, `startTraefikUpdate(version)`, `revertTraefikUpdate`; queries and mutations in `web/src/updates/queries.ts`; poll every second while a phase is running, also when a poll fails, because the Panel may be reached through the Traefik that is restarting. When it ends, refresh the updates query.
+- `client.ts`: `getTraefikUpdate`, `startTraefikUpdate(version)`, `revertTraefikUpdate`; queries and mutations in `web/src/updates/queries.ts`; poll every second while a phase is running, also when a poll fails, because the Panel may be reached through the Traefik that is restarting; every 15 seconds otherwise, so that other admins and viewers see an update they did not start. When it ends, refresh the updates query.
 - Banner: **Update Traefik** beside the release notes when `supported`; "how to upgrade" stays for the Panel and for unsupported installations. While running, the banner shows the progress instead of the button.
 - Settings, Updates: **Update Traefik** (admin, supported, update available, nothing running), the progress ("Downloading Traefik 3.8.0…", "Checking the download…", "Restarting Traefik…", "Traefik did not start, returning to 3.7.19…"), the outcome (`role="status"`; a failure is `role="alert"` with the error), and **Revert to 3.7.19**.
 - Both actions open an alert dialog (`ui/alert-dialog`) with Cancel and a confirm button. A refused start (`409`) shows its message in the dialog.

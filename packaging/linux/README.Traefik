@@ -11,3 +11,7 @@ Install the upstream v3 release binary at the default path, or set TRAEFIK_BIN i
      /var/lib/homelab-proxy-manager/traefik.yml and the path unit restarts Traefik
      on every later change. Start it the first time with:
        systemctl start homelab-proxy-manager-traefik
+
+Later you can update Traefik from the Panel (Settings, Updates). That download lives in
+/var/lib/homelab-proxy-manager/traefik-bin and runs instead of the binary above while it is
+the newer of the two.

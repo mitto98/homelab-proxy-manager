@@ -26,8 +26,17 @@ export function useTraefikUpdateControls() {
   const actionable = computed(() => supported.value && canWrite.value && !running.value)
 
   const progress = computed(() => (last.value ? progressText(last.value) : ''))
-  const outcome = computed(() => (last.value ? outcomeText(last.value) : ''))
-  const failure = computed(() => (last.value?.phase === 'failed' ? last.value.error : ''))
+  // The Panel remembers how the last run ended. That is old news once another Traefik
+  // runs than the one it left, for example after an upgrade by hand.
+  const stale = computed(() => {
+    const current = updates.data.value?.traefik.current
+    const s = last.value
+    return !!current && !!s && current !== (s.phase === 'failed' ? s.from : s.to)
+  })
+  const outcome = computed(() => (last.value && !stale.value ? outcomeText(last.value) : ''))
+  const failure = computed(() =>
+    last.value?.phase === 'failed' && !stale.value ? last.value.error : '',
+  )
 
   // The version the daily check offers, when an admin may install it now.
   const offer = computed(() => {

@@ -107,6 +107,7 @@ type Updater struct {
 	// was downloading or verifying; Run then fails it.
 	interrupted bool
 	wake        chan struct{}
+	target      targetCache
 }
 
 // New builds an Updater and reads the journal.
@@ -154,15 +155,15 @@ func New(cfg Config) *Updater {
 
 // Status returns the current state. It never blocks on the work.
 func (u *Updater) Status() Status {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	j := u.j
+	j := u.snapshot()
 	s := Status{Phase: j.Phase, Action: j.Action, From: j.From, To: j.To, Error: j.Error}
 	if s.Action == "" {
 		s.Action = ActionUpdate
 	}
 	if !j.Phase.Running() {
-		s.RevertTo, s.RevertFrom = j.RevertTo, j.RevertFrom
+		if to := u.revertTarget(j); to != "" {
+			s.RevertTo, s.RevertFrom = to, j.RevertFrom
+		}
 	}
 	return s
 }
@@ -229,12 +230,13 @@ func (u *Updater) Revert() error {
 		return err
 	}
 	cur := u.snapshot()
-	if cur.RevertTo == "" {
+	target := u.revertTarget(cur)
+	if target == "" {
 		u.release()
 		return ErrNothingToRevert
 	}
 	j := journal{
-		Phase: Restarting, Action: ActionRevert, From: cur.RevertFrom, To: cur.RevertTo,
+		Phase: Restarting, Action: ActionRevert, From: cur.RevertFrom, To: target,
 		Previous:     readActive(u.cfg.DataDir),
 		RevertTo:     cur.RevertTo,
 		RevertFrom:   cur.RevertFrom,

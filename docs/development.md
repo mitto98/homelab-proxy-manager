@@ -552,6 +552,10 @@ section 7) with the pure functions in `internal/render`.
 - `HPM_DATA_DIR` (default `./data`) holds `panel.db` and the generated files.
 - `HPM_UPDATE_API` (default `https://api.github.com`) is where the daily update check reads the
   release lists. The e2e run points it at `fake-traefik.mjs`, so tests never reach GitHub.
+- `HPM_TRAEFIK_UPDATE=1` (set by the Panel's systemd unit) with `TRAEFIK_BIN` turns on updating
+  Traefik from the Panel (`internal/traefikupdate`, `docs/specs/traefik-update.md`).
+  `HPM_TRAEFIK_DOWNLOAD` (default `https://github.com/traefik/traefik/releases/download`) is
+  where it downloads from; the e2e run points it at `fake-traefik.mjs` as well.
 - `HPM_TRAEFIK_CONTROLLER` selects how Traefik is restarted when `traefik.yml`
   changes: `none` (the default; the Panel runs without Traefik installed) or `s6`
   (the Docker image; runs `s6-svc -r /run/service/traefik`, directory overridable

@@ -144,6 +144,11 @@ func activeOf(j journal) string {
 
 // rollBack returns to the version that ran before the job.
 func (u *Updater) rollBack(ctx context.Context, j journal) {
+	// The installed Traefik may have been replaced without a restart: what starts
+	// now is that one, not the version that ran.
+	if _, v := selectActive(ctx, u.cfg.DataDir, u.cfg.Installed, j.Previous); v != "" && ctx.Err() == nil {
+		j.From = v
+	}
 	out, err := u.swap(ctx, j, RollingBack, j.Previous, j.From)
 	if err != nil {
 		return

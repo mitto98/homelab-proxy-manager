@@ -366,3 +366,41 @@ describe('Revert after a failed update', () => {
     expect(text(dialog())).not.toContain('3.9.0')
   })
 })
+
+describe('An update somebody else started', () => {
+  it('replaces the button by the progress after a refused start', async () => {
+    const { world } = await open({
+      routes: { [START]: () => json(409, { error: 'A Traefik update is still running.' }) },
+    })
+    await click(named(section(), 'Update Traefik'))
+    world.state = job('downloading')
+    await confirm()
+    await vi.waitFor(() => expect(text(section())).toContain('Downloading Traefik 3.8.0…'))
+    expect(text(dialog())).toContain('A Traefik update is still running.')
+    expect(named(section(), 'Update Traefik')).toBeUndefined()
+  })
+
+  it('shows up without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const { world } = await open({ user: viewer })
+      world.state = job('restarting')
+      await vi.advanceTimersByTimeAsync(16_000)
+      expect(text(section())).toContain('Restarting Traefik…')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('An old outcome', () => {
+  const upgraded = { ...updates, traefik: { ...updates.traefik, current: '3.9.0' } }
+  it.each([
+    ['done', done],
+    ['failed', job('failed', { error: 'did not come up' })],
+  ])('is not shown any more once another Traefik runs (%s)', async (_, state) => {
+    await open({ updates: upgraded, state })
+    expect(statuses()).not.toContain('updated to')
+    expect(alerts()).toBe('')
+  })
+})

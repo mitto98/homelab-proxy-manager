@@ -33,8 +33,10 @@ export function useSetUpdateCheck() {
   })
 }
 
-/** Polled every second while Traefik is being updated or reverted; it is a few bytes each time. */
+/** While Traefik is being updated or reverted. */
 export const TRAEFIK_POLL_MS = 1_000
+/** Otherwise: someone else may start an update. */
+export const TRAEFIK_IDLE_POLL_MS = 15_000
 
 /**
  * The state of the Traefik update. Polled while a run is in progress, and the
@@ -54,7 +56,8 @@ export function useTraefikUpdateQuery() {
       }
       return next
     },
-    refetchInterval: (q) => (isRunning(q.state.data?.phase) ? TRAEFIK_POLL_MS : false),
+    refetchInterval: (q) =>
+      isRunning(q.state.data?.phase) ? TRAEFIK_POLL_MS : TRAEFIK_IDLE_POLL_MS,
   })
 }
 
@@ -63,6 +66,8 @@ export function useStartTraefikUpdate() {
   return useMutation({
     mutationFn: (version: string) => api.startTraefikUpdate(version),
     onSuccess: (state) => qc.setQueryData(traefikUpdateKey, state),
+    // Refused: this page was behind, for example someone else's update is running.
+    onError: () => void qc.invalidateQueries({ queryKey: traefikUpdateKey }),
   })
 }
 
@@ -71,5 +76,6 @@ export function useRevertTraefikUpdate() {
   return useMutation({
     mutationFn: () => api.revertTraefikUpdate(),
     onSuccess: (state) => qc.setQueryData(traefikUpdateKey, state),
+    onError: () => void qc.invalidateQueries({ queryKey: traefikUpdateKey }),
   })
 }

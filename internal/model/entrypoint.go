@@ -41,6 +41,25 @@ type Entrypoint struct {
 func (e *Entrypoint) Normalize() {
 	e.Name = strings.TrimSpace(e.Name)
 	e.BindIP = strings.TrimSpace(e.BindIP)
+	if e.CatchAll == "" {
+		e.CatchAll = CatchAllNone
+	}
+	e.CatchAllScheme = strings.ToLower(strings.TrimSpace(e.CatchAllScheme))
+	e.CatchAllHost = strings.ToLower(strings.TrimSpace(e.CatchAllHost))
+	// Only forward has an upstream. Clear the others so stale values do not
+	// reach the database.
+	if e.CatchAll == CatchAllNone || e.CatchAll == CatchAllPage {
+		e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort = SchemeHTTP, "", 0
+		e.CatchAllSkipTLSVerify = false
+		return
+	}
+	if e.CatchAllScheme == "" {
+		e.CatchAllScheme = SchemeHTTP
+	}
+	// Skipping TLS checks only means something for an https upstream.
+	if e.CatchAllScheme != SchemeHTTPS {
+		e.CatchAllSkipTLSVerify = false
+	}
 }
 
 // Validate checks a normalized entrypoint. Name uniqueness is the store's job,
@@ -70,6 +89,24 @@ func (e *Entrypoint) Validate() error {
 	// 0 means "same as the HTTPS port".
 	if e.PublicHTTPSPort != 0 && !validPort(e.PublicHTTPSPort) {
 		return invalid("publicHttpsPort", "public HTTPS port must be 0 or between 1 and 65535")
+	}
+	// "" is the same as none, for entrypoints built without the field.
+	switch e.CatchAll {
+	case "", CatchAllNone, CatchAllPage:
+	case CatchAllForward:
+		if e.CatchAllScheme != SchemeHTTP && e.CatchAllScheme != SchemeHTTPS {
+			return invalid("catchAllScheme", "catch-all scheme must be %q or %q", SchemeHTTP, SchemeHTTPS)
+		}
+		// validateUpstreamHost returns a typed pointer, so check it before returning.
+		if err := validateUpstreamHost(e.CatchAllHost); err != nil {
+			err.Field = "catchAllHost"
+			return err
+		}
+		if !validPort(e.CatchAllPort) {
+			return invalid("catchAllPort", "catch-all port must be between 1 and 65535")
+		}
+	default:
+		return invalid("catchAll", "catch-all must be %q, %q or %q", CatchAllNone, CatchAllPage, CatchAllForward)
 	}
 	return nil
 }

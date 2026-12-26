@@ -63,17 +63,22 @@ func (t *Tx) checkHTTPChallengeListener(ctx context.Context) error {
 	return nil
 }
 
-const entrypointColumns = `id, name, bind_ip, http_port, https_port, public_https_port, created_at, updated_at`
+const entrypointColumns = `id, name, bind_ip, http_port, https_port, public_https_port,
+	catch_all, catch_all_scheme, catch_all_host, catch_all_port, catch_all_skip_tls_verify, created_at, updated_at`
 
 // CreateEntrypoint stores a new entrypoint and returns it as stored. A name
 // taken, or a listener that clashes, is a *model.ValidationError.
 func (t *Tx) CreateEntrypoint(ctx context.Context, e model.Entrypoint) (model.Entrypoint, error) {
+	defaultCatchAll(&e)
 	if err := t.checkListeners(ctx, e); err != nil {
 		return model.Entrypoint{}, err
 	}
 	res, err := t.q.ExecContext(ctx,
-		`INSERT INTO entrypoints (name, bind_ip, http_port, https_port, public_https_port) VALUES (?, ?, ?, ?, ?)`,
-		e.Name, e.BindIP, e.HTTPPort, e.HTTPSPort, e.PublicHTTPSPort)
+		`INSERT INTO entrypoints (name, bind_ip, http_port, https_port, public_https_port,
+		        catch_all, catch_all_scheme, catch_all_host, catch_all_port, catch_all_skip_tls_verify)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.Name, e.BindIP, e.HTTPPort, e.HTTPSPort, e.PublicHTTPSPort,
+		e.CatchAll, e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort, e.CatchAllSkipTLSVerify)
 	if err != nil {
 		return model.Entrypoint{}, entrypointNameTaken(err, e.Name)
 	}
@@ -87,14 +92,17 @@ func (t *Tx) CreateEntrypoint(ctx context.Context, e model.Entrypoint) (model.En
 // UpdateEntrypoint replaces an entrypoint's fields. It returns ErrNotFound if it
 // does not exist; a name taken or a clash is a *model.ValidationError.
 func (t *Tx) UpdateEntrypoint(ctx context.Context, e model.Entrypoint) (model.Entrypoint, error) {
+	defaultCatchAll(&e)
 	if err := t.checkListeners(ctx, e); err != nil {
 		return model.Entrypoint{}, err
 	}
 	res, err := t.q.ExecContext(ctx,
 		`UPDATE entrypoints SET name = ?, bind_ip = ?, http_port = ?, https_port = ?, public_https_port = ?,
+		        catch_all = ?, catch_all_scheme = ?, catch_all_host = ?, catch_all_port = ?, catch_all_skip_tls_verify = ?,
 		        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		  WHERE id = ?`,
-		e.Name, e.BindIP, e.HTTPPort, e.HTTPSPort, e.PublicHTTPSPort, e.ID)
+		e.Name, e.BindIP, e.HTTPPort, e.HTTPSPort, e.PublicHTTPSPort,
+		e.CatchAll, e.CatchAllScheme, e.CatchAllHost, e.CatchAllPort, e.CatchAllSkipTLSVerify, e.ID)
 	if err != nil {
 		return model.Entrypoint{}, entrypointNameTaken(err, e.Name)
 	}
@@ -107,6 +115,17 @@ func (t *Tx) UpdateEntrypoint(ctx context.Context, e model.Entrypoint) (model.En
 		return model.Entrypoint{}, &model.ValidationError{Field: "httpPort", Message: err.Error()}
 	}
 	return t.GetEntrypoint(ctx, e.ID)
+}
+
+// defaultCatchAll fills the catch-all fields a caller left empty, so the CHECK
+// constraints accept an entrypoint that was never normalized.
+func defaultCatchAll(e *model.Entrypoint) {
+	if e.CatchAll == "" {
+		e.CatchAll = model.CatchAllNone
+	}
+	if e.CatchAllScheme == "" {
+		e.CatchAllScheme = model.SchemeHTTP
+	}
 }
 
 // DeleteEntrypoint removes an entrypoint. It returns ErrNotFound if it does not
@@ -225,7 +244,9 @@ func (t *Tx) listEntrypoints(ctx context.Context, where string, args ...any) ([]
 	for rows.Next() {
 		var e model.Entrypoint
 		var created, updated string
-		if err := rows.Scan(&e.ID, &e.Name, &e.BindIP, &e.HTTPPort, &e.HTTPSPort, &e.PublicHTTPSPort, &created, &updated); err != nil {
+		if err := rows.Scan(&e.ID, &e.Name, &e.BindIP, &e.HTTPPort, &e.HTTPSPort, &e.PublicHTTPSPort,
+			&e.CatchAll, &e.CatchAllScheme, &e.CatchAllHost, &e.CatchAllPort, &e.CatchAllSkipTLSVerify,
+			&created, &updated); err != nil {
 			return nil, err
 		}
 		if e.CreatedAt, err = time.Parse(timeLayout, created); err != nil {

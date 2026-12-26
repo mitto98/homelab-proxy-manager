@@ -13,6 +13,7 @@ import (
 
 	"github.com/mitto98/homelab-proxy-manager/internal/api"
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
+	"github.com/mitto98/homelab-proxy-manager/internal/fallback"
 	"github.com/mitto98/homelab-proxy-manager/internal/lock"
 	"github.com/mitto98/homelab-proxy-manager/internal/logtail"
 	"github.com/mitto98/homelab-proxy-manager/internal/probe"
@@ -68,7 +69,17 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	applier, err := apply.New(st, ctrl, dataDir)
+	// The fallback page is served by the Panel and reached through Traefik, so
+	// Traefik needs the Panel's address. A bad one only means the default is
+	// used; it must not stop the Panel.
+	var applyOpts []apply.Option
+	if u, err := fallback.PanelURL(listen); err != nil {
+		slog.Warn("cannot tell where Traefik reaches the Panel; using the default for the fallback page",
+			"listen", listen, "default", apply.DefaultPanelURL, "error", err)
+	} else {
+		applyOpts = append(applyOpts, apply.WithPanelURL(u))
+	}
+	applier, err := apply.New(st, ctrl, dataDir, applyOpts...)
 	if err != nil {
 		return err
 	}

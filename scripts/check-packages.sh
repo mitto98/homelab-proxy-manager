@@ -28,6 +28,14 @@ trap 'rm -rf "$tmp"' EXIT
 # Same substring test everywhere; messages say which package failed.
 has() { grep -qF -- "$2" <<<"$1"; }
 
+# in_section <file> <section> <line>: the whole line is in that section of the unit.
+# systemd ignores a key that is in the wrong one.
+in_section() {
+  awk -v want="[$2]" -v line="$3" '/^\[.*\]$/ { inside = ($0 == want); next }
+    inside && $0 == line { found = 1 }
+    END { exit !found }' "$1"
+}
+
 check_tree() { # <name> <root of unpacked files>
   local name=$1 root=$2 u
   [ -x "$root/usr/bin/homelab-proxy-manager" ] || fail "$name: /usr/bin/homelab-proxy-manager missing or not executable"
@@ -55,16 +63,20 @@ check_tree() { # <name> <root of unpacked files>
   grep -q '^StateDirectory=homelab-proxy-manager$' "$f" || fail "$name: Panel unit lacks StateDirectory="
   grep -q '^StateDirectoryMode=0750$' "$f" || fail "$name: Panel unit lacks StateDirectoryMode=0750"
   grep -q '^AmbientCapabilities=CAP_NET_BIND_SERVICE$' "$f" || fail "$name: Panel unit lacks AmbientCapabilities (port 81 is privileged)"
+  in_section "$f" Service 'Environment=HPM_TRAEFIK_UPDATE=1' || fail "$name: Panel unit lacks Environment=HPM_TRAEFIK_UPDATE=1"
   f="$sys/homelab-proxy-manager-traefik.service"
   grep -q '^AmbientCapabilities=CAP_NET_BIND_SERVICE$' "$f" || fail "$name: Traefik unit lacks AmbientCapabilities"
   grep -q '^ConditionPathExists=/var/lib/homelab-proxy-manager/traefik.yml$' "$f" || fail "$name: Traefik unit lacks ConditionPathExists"
   grep -q '^EnvironmentFile=/etc/homelab-proxy-manager/homelab-proxy-manager.env$' "$f" || fail "$name: Traefik unit lacks the env file"
   grep -q '^EnvironmentFile=-/var/lib/homelab-proxy-manager/traefik.env$' "$f" || fail "$name: Traefik unit lacks the optional traefik.env"
   grep -q '^ExecStartPre=.*TRAEFIK_BIN' "$f" || fail "$name: Traefik unit lacks the ExecStartPre check"
-  grep -q "^ExecStart=/bin/sh -c 'exec \"\$TRAEFIK_BIN\" " "$f" || fail "$name: Traefik ExecStart is not the sh -c exec form"
+  in_section "$f" Service 'ExecStart=/usr/bin/homelab-proxy-manager run-traefik --configFile=/var/lib/homelab-proxy-manager/traefik.yml' ||
+    fail "$name: Traefik ExecStart does not go through run-traefik"
+  in_section "$f" Unit 'StartLimitIntervalSec=0' || fail "$name: Traefik unit lacks StartLimitIntervalSec=0 in [Unit]"
   f="$sys/homelab-proxy-manager-traefik.path"
   grep -q '^PathChanged=/var/lib/homelab-proxy-manager/traefik.yml$' "$f" || fail "$name: path unit does not watch traefik.yml"
   grep -q '^PathChanged=/var/lib/homelab-proxy-manager/traefik.env$' "$f" || fail "$name: path unit does not watch traefik.env"
+  in_section "$f" Path 'PathChanged=/var/lib/homelab-proxy-manager/traefik-bin/active' || fail "$name: path unit does not watch traefik-bin/active"
   grep -q '^Unit=homelab-proxy-manager-traefik-restart.service$' "$f" || fail "$name: path unit must activate the restart oneshot"
   f="$sys/homelab-proxy-manager-traefik-restart.service"
   grep -q '^Type=oneshot$' "$f" || fail "$name: restart unit is not a oneshot"

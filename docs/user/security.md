@@ -94,6 +94,12 @@ data about your installation, but GitHub sees your public IP address and the nam
 `homelab-proxy-manager`. Turn it off in **Settings**, **Updates**. If the machine is
 offline, the check fails quietly and tries again an hour later.
 
+[Updating Traefik from the Panel](upgrading.md#update-traefik-from-the-panel) downloads the
+release from `github.com`, only when an administrator starts it. Traefik does not sign its
+releases: the sha256 the Panel checks comes from the same place as the download, so it
+detects a damaged file, not a compromised release. The new binary runs as the same
+unprivileged user as before.
+
 ## Things you must do
 
 - Use HTTPS on every host that has an Access List with users (basic authentication sends

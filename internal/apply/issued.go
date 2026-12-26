@@ -22,6 +22,7 @@ func (a *Applier) DeleteIssuedCertificate(ctx context.Context, id string) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	// Read first, so that nothing is deleted when the restart could not follow.
 	static, err := os.ReadFile(a.staticP)
 	if err != nil {
 		return Result{}, err
@@ -30,16 +31,12 @@ func (a *Applier) DeleteIssuedCertificate(ctx context.Context, id string) (Resul
 	if err := a.replaceFile(filepath.Dir(a.acmeP), ACMEFile, content, certFileMode); err != nil {
 		return Result{}, err
 	}
-	a.lastApply.Store(a.now().UnixNano())
-	// The systemd path unit watches traefik.yml, not acme.json, which Traefik
-	// writes itself. Replacing the file with the same content fires it.
-	if err := a.replaceFile(filepath.Dir(a.staticP), StaticFile, static, fileMode); err != nil {
+	restartErr, err := a.restartTraefik(ctx, static)
+	if err != nil {
 		return Result{}, fmt.Errorf("%w (the certificate is deleted; restart Traefik to apply it)", err)
 	}
-	res := Result{Restarted: true}
-	if err := a.ctrl.Restart(ctx); err != nil {
-		res.RestartErr = err
-		a.log.Error("restart traefik failed; it keeps serving the deleted certificate until its next start", "error", err)
+	if restartErr != nil {
+		a.log.Error("restart traefik failed; it keeps serving the deleted certificate until its next start", "error", restartErr)
 	}
-	return res, nil
+	return Result{Restarted: true, RestartErr: restartErr}, nil
 }

@@ -324,6 +324,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/traefik-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of updating Traefik from the Panel
+         * @description The running or the latest update or revert. Poll it while `phase` is
+         *     `downloading`, `verifying`, `restarting` or `rolling_back`.
+         */
+        get: operations["getTraefikUpdate"];
+        put?: never;
+        /**
+         * Update Traefik to the newest release
+         * @description Starts the update in the background and answers at once. `version` must be
+         *     the version `GET /system/updates` offers, so that what is installed is what
+         *     the user confirmed. `409` when it is not, when an update is already running,
+         *     when Traefik is unreachable, or when this installation does not support it.
+         *     `X-Traefik-Restarted` is `false`: the restart comes later.
+         */
+        post: operations["startTraefikUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/traefik-update/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return to the Traefik that ran before the latest update
+         * @description Starts in the background and answers at once. `409` when there is nothing
+         *     to return to, when an update is running, or when this installation does
+         *     not support it. `X-Traefik-Restarted` is `false`: the restart comes later.
+         */
+        post: operations["revertTraefikUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acme-resolvers": {
         parameters: {
             query?: never;
@@ -1146,6 +1197,32 @@ export interface components {
             traefik: components["schemas"]["ComponentVersion"];
             /** @description Traefik is part of the Docker image, so it is upgraded with the Panel and not on its own. */
             traefikBundled: boolean;
+        };
+        TraefikUpdateRequest: {
+            /** @description The offered version, without a leading `v` */
+            version: string;
+        };
+        TraefikUpdate: {
+            /** @description Whether this installation can update Traefik from the Panel (the Linux packages can, the Docker image cannot) */
+            supported: boolean;
+            /**
+             * @description `idle` when there was no update yet; `done` and `failed` describe the latest one
+             * @enum {string}
+             */
+            phase: "idle" | "downloading" | "verifying" | "restarting" | "rolling_back" | "done" | "failed";
+            /**
+             * @description What `phase` is about; `update` when idle
+             * @enum {string}
+             */
+            action: "update" | "revert";
+            /** @description The version that ran before; empty when idle */
+            from: string;
+            /** @description The version being installed; empty when idle */
+            to: string;
+            /** @description Why it failed; empty otherwise */
+            error: string;
+            /** @description The version a revert returns to; empty when there is none */
+            revertTo: string;
         };
         ComponentVersion: {
             /** @description The installed version without a leading `v`; empty when Traefik is unreachable */
@@ -2240,6 +2317,84 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getTraefikUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraefikUpdate"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    startTraefikUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraefikUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraefikUpdate"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    revertTraefikUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    "X-Traefik-Restarted": components["headers"]["TraefikRestarted"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraefikUpdate"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

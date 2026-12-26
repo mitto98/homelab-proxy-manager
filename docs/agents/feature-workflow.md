@@ -1,12 +1,12 @@
 # Feature workflow
 
-The standard procedure for every new feature. Bug fixes, docs and small changes do not need it.
+The standard procedure for every new feature. Bug fixes, refactors, dependency bumps and documentation changes do not need it.
 
-1. **Plan the behaviour.** Read the code involved, then ask the user to confirm the behaviour interactively (`AskUserQuestion`): the choices that are theirs, with a recommendation. Continue only when they have confirmed; an answer that opens a discussion is not a confirmation.
-2. **Fix the contract.** The main session writes and commits what the subtasks share (`api/openapi.yaml` and its generated code, types, stubs that compile), so agents can work in parallel. Give each file one owner.
-3. **Plan and test: Sonnet agents.** One per subtask. Each writes a short implementation plan and the tests that prove the behaviour, and no implementation. The tests must fail because the behaviour is missing, not because they are broken.
-4. **Review and commit the tests.** The main session checks them against the confirmed behaviour before anyone implements.
-5. **Implement: Haiku agents.** One per subtask, given the plan and the tests. Each iterates until its tests pass. They never change, skip or weaken a test; one that looks wrong is reported to the main session, which decides.
-6. **Verify: one Sonnet agent.** When every subtask is done, a fresh agent reviews the whole diff against the confirmed behaviour, runs all the checks CI runs, and reports findings. The main session has them fixed and checked again.
+The session that talks to the user is the **orchestrator**. It plans, owns the contract, commits, and starts the other agents (the Agent tool, with the `model` named below).
 
-Agents share the working tree, so they do not commit, switch branches or stash; the main session commits.
+1. **Plan the behaviour.** Read the code, `GLOSSARY.md` and the ADRs the feature touches. Describe what the user will see, the limits, the failure cases and any ADR it contradicts. Ask for confirmation interactively (AskUserQuestion). Write no code before the user approves.
+2. **Write the contract.** Put the approved behaviour in `docs/specs/<feature>.md`, split into subtasks that own separate files. Add the interfaces the subtasks share (`api/openapi.yaml`, generated code, Go signatures as stubs) so tests compile before the feature exists. Commit it.
+3. **Tests, by `sonnet` agents**, one per subtask, in parallel. Each reads the spec, writes the tests of its subtask and shows that they fail for the right reason: the behaviour is missing, not a broken test. They write no implementation. The orchestrator reviews the tests against the spec and commits them.
+4. **Implementation, by `haiku` agents**, one per subtask, in parallel where the files are separate. Each iterates until its tests pass. They do not edit, skip or weaken a test; an agent that believes a test is wrong stops and reports it, and the orchestrator decides. The orchestrator checks that the committed tests are unchanged.
+5. **Verification, by one new `sonnet` agent**, after all of step 4 is done. It did not write any of the work. It compares the whole diff with the spec, runs the gates in `CONTRIBUTING.md`, looks for untested failure cases, and reports findings without fixing them.
+6. **Finish.** The orchestrator resolves the findings, runs the gates again, updates the documentation (user guide, `docs/architecture.md`, an ADR for a decision that is hard to reverse) and opens a draft pull request that says what could not be tested.

@@ -45,7 +45,7 @@ func TestValidateName(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"", "cf_token", "A-B", "A B", "1ABC", "A=B", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH",
-		"TRAEFIK_LOG_LEVEL", "TRAEFIK_", "ÄB", strings.Repeat("A", MaxNameLen+1),
+		"TRAEFIK_LOG_LEVEL", "TRAEFIK_", "HPM_DATA_DIR", "ÄB", strings.Repeat("A", MaxNameLen+1),
 	} {
 		if ValidateName(bad) == nil {
 			t.Errorf("%q should be rejected", bad)

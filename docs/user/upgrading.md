@@ -12,8 +12,8 @@ The installed version: `homelab-proxy-manager version` (in Docker:
 ## Knowing when there is something new
 
 Once a day the Panel asks GitHub which versions of itself and of Traefik are released, and
-shows administrators a notice with a link to the release notes. It never downloads or
-installs anything. A dismissed notice stays away, in that browser, until a newer version.
+shows administrators a notice with a link to the release notes. Nothing is installed
+unless an administrator asks for it. A dismissed notice stays away, in that browser, until a newer version.
 
 - Stable installations hear about stable releases only; a pre-release also hears about
   newer pre-releases.
@@ -69,8 +69,34 @@ What happens:
 - Units that were running are restarted (`try-restart`) on the new version; stopped ones
   stay stopped. First installs do not start anything; upgrades do.
 
-**Traefik is not part of the package**, so upgrading it is separate. Download the new
-release as in [the install guide](install-packages.md#3-install-traefik), replace
+**Traefik is not part of the package**, so upgrading it is separate. There are two ways.
+
+### Update Traefik from the Panel
+
+When a newer Traefik 3.x is out, an administrator sees **Update Traefik** in the notice and
+in **Settings**, **Updates**. The Panel downloads the release from GitHub, checks it
+against Traefik's published sha256, runs it once to see that it works, and then restarts
+Traefik with it. The proxied sites are interrupted for a few seconds.
+
+- If the new version does not come up within a minute, the Panel returns to the previous
+  one and says why.
+- **Revert** in the same place goes back to the version that ran before the update, one
+  step.
+- The download is kept in `/var/lib/homelab-proxy-manager/traefik-bin/`.
+  `/usr/local/bin/traefik` is not changed, and whichever of the two is newer runs. So a
+  newer Traefik that you install by hand is used after the next restart.
+- The button needs the daily check to be on. It is not available in Docker.
+- To stop using the download altogether, empty the file that selects it and restart
+  Traefik, which then runs `/usr/local/bin/traefik`:
+
+```sh
+sudo truncate -s 0 /var/lib/homelab-proxy-manager/traefik-bin/active
+sudo systemctl restart homelab-proxy-manager-traefik
+```
+
+### Update Traefik by hand
+
+Download the new release as in [the install guide](install-packages.md#3-install-traefik), replace
 `/usr/local/bin/traefik` (or the file `TRAEFIK_BIN` names) and restart it:
 
 ```sh

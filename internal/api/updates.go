@@ -50,9 +50,20 @@ func (s *Server) GetUpdates(ctx context.Context, _ GetUpdatesRequestObject) (Get
 func componentVersion(current string, releases []update.Release, major int) ComponentVersion {
 	v := ComponentVersion{Current: current}
 	if r := update.Newest(current, releases, major); r != nil {
-		v.Latest, v.Url, v.UpdateAvailable = r.Version, r.URL, update.IsNewer(r.Version, current)
+		v.Latest, v.Url = r.Version, r.URL
 	}
+	_, v.UpdateAvailable = offeredRelease(current, releases, major)
 	return v
+}
+
+// offeredRelease is the release the daily check offers over current: the newest
+// of the major, when it is newer. ok is false otherwise.
+func offeredRelease(current string, releases []update.Release, major int) (r update.Release, ok bool) {
+	best := update.Newest(current, releases, major)
+	if best == nil || !update.IsNewer(best.Version, current) {
+		return update.Release{}, false
+	}
+	return *best, true
 }
 
 func (s *Server) SetUpdateCheck(ctx context.Context, req SetUpdateCheckRequestObject) (SetUpdateCheckResponseObject, error) {

@@ -53,6 +53,17 @@ const dialog = (page: Page) => page.getByRole('dialog')
 /** Each opens a screen in the signed-in Panel; axe then runs on what is showing. */
 const scenarios: { name: string; open: (page: Page) => Promise<void> }[] = [
   {
+    name: 'Update Traefik confirmation',
+    open: async (page) => {
+      await nav(page).getByRole('link', { name: 'Settings' }).click()
+      await page
+        .getByRole('region', { name: 'Updates' })
+        .getByRole('button', { name: 'Update Traefik' })
+        .click()
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+    },
+  },
+  {
     name: 'Proxy Hosts',
     open: async (page) => {
       await expect(page.getByRole('row').filter({ hasText: 'a11y.example.com' })).toBeVisible()

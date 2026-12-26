@@ -24,6 +24,16 @@ const api = (u: () => Updates, user: typeof admin | typeof viewer = admin) => ({
     json(200, { provider: '', variables: [], credentialsUnreadable: false }),
   'GET /api/settings/logs': () => json(200, { traefikLogLevel: 'ERROR', accessLog: false }),
   'GET /api/system/updates': () => json(200, u()),
+  'GET /api/system/traefik-update': () =>
+    json(200, {
+      supported: false,
+      phase: 'idle',
+      action: 'update',
+      from: '',
+      to: '',
+      error: '',
+      revertTo: '',
+    }),
 })
 
 afterEach(() => {

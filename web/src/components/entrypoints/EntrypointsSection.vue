@@ -48,6 +48,15 @@ const address = (ep: Entrypoint) => ep.bindIp || 'All interfaces'
 const ports = (ep: Entrypoint) =>
   ep.httpPort === null ? `HTTPS ${ep.httpsPort}` : `HTTP ${ep.httpPort}, HTTPS ${ep.httpsPort}`
 const publicPort = (ep: Entrypoint) => ep.publicHttpsPort || ep.httpsPort
+// What the entrypoint answers for an unknown domain. An IPv6 host needs brackets in a URL.
+function catchAll(ep: Entrypoint): string {
+  if (ep.catchAll === 'page') return 'Fallback page'
+  if (ep.catchAll === 'forward') {
+    const host = ep.catchAllHost.includes(':') ? `[${ep.catchAllHost}]` : ep.catchAllHost
+    return `Forward to ${ep.catchAllScheme}://${host}:${ep.catchAllPort}`
+  }
+  return "Traefik's 404"
+}
 const list = computed(() => entrypoints.data.value ?? [])
 </script>
 
@@ -76,6 +85,7 @@ const list = computed(() => entrypoints.data.value ?? [])
               <TableHead>Address</TableHead>
               <TableHead>Ports</TableHead>
               <TableHead>Public HTTPS port</TableHead>
+              <TableHead>Unknown domains</TableHead>
               <TableHead><span class="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
@@ -85,12 +95,13 @@ const list = computed(() => entrypoints.data.value ?? [])
               <TableCell>{{ address(ep) }}</TableCell>
               <TableCell>{{ ports(ep) }}</TableCell>
               <TableCell>{{ publicPort(ep) }}</TableCell>
+              <TableCell data-testid="catch-all">{{ catchAll(ep) }}</TableCell>
               <TableCell class="text-right">
                 <EditAction :name="ep.name" @open="openSheet(ep)" />
               </TableCell>
             </TableRow>
             <TableRow v-if="list.length === 0">
-              <TableCell :colspan="5">
+              <TableCell :colspan="6">
                 <EmptyState
                   title="No entrypoints"
                   description="Traefik listens for no web traffic, and hosts have nowhere to be served. Add an entrypoint to serve them."

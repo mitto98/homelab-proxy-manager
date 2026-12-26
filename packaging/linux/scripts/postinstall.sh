@@ -43,6 +43,9 @@ MSG
 		# Upgrade: run the new binary. try-restart only touches running units.
 		systemctl try-restart homelab-proxy-manager.service || true
 		systemctl try-restart homelab-proxy-manager-traefik.service || true
+		# A running path unit keeps the paths it loaded. Restarting it after the
+		# daemon-reload makes it watch the paths of the new unit file.
+		systemctl try-restart homelab-proxy-manager-traefik.path || true
 	fi
 fi
 exit 0

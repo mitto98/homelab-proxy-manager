@@ -63,7 +63,7 @@ Owns `packaging/linux/`, `packaging/test/`, `scripts/check-packages.sh`.
 - Path unit: also `PathChanged=/var/lib/homelab-proxy-manager/traefik-bin/active`.
 - Panel unit: `Environment=HPM_TRAEFIK_UPDATE=1` (in the unit: the env file is kept on upgrade, so existing installations would not get it).
 - `postinstall` on upgrade also runs `systemctl try-restart homelab-proxy-manager-traefik.path`, so a running path unit watches the new path.
-- Tests: `scripts/check-packages.sh` (its old ExecStart rule changes), `packaging/test/maintainer-scripts_test.sh`, a new `packaging/test/units_test.sh` that checks the unit files without root or systemd and runs in CI beside maintainer-scripts_test, and a step in `packaging/test/install-test.sh` that puts a fake newer Traefik in `traefik-bin/`, writes `active` as the service user, expects a restart into that binary, then empties it and expects the installed one.
+- Tests: `scripts/check-packages.sh` (its old ExecStart rule changes), `packaging/test/maintainer-scripts_test.sh`, a new `packaging/test/units_test.sh` that checks the unit files without root or systemd (run by hand; CI checks the same settings in the built packages through `check-packages.sh`), and a step in `packaging/test/install-test.sh` that puts a fake newer Traefik in `traefik-bin/`, writes `active` as the service user, expects a restart into that binary, then empties it and expects the installed one.
 
 ## Subtask D: web interface
 

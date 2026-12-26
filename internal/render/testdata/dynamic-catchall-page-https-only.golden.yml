@@ -1,0 +1,20 @@
+http:
+    routers:
+        ep-1-catchall-https:
+            rule: PathPrefix(`/`)
+            entryPoints:
+                - ep-1-websecure
+            service: fallback-page
+            priority: 1
+            middlewares:
+                - fallback-page
+            tls: {}
+    middlewares:
+        fallback-page:
+            replacePath:
+                path: /fallback-page
+    services:
+        fallback-page:
+            loadBalancer:
+                servers:
+                    - url: http://127.0.0.1:81

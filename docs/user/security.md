@@ -33,6 +33,11 @@
   Panel clears them. A side effect: someone who keeps failing as `admin` can keep the
   real admin locked out; restarting the Panel clears the lock, and an Access List in
   front of the Panel avoids it.
+- **Unknown domains.** An entrypoint can forward requests for unknown domains to a service
+  ([hosts](hosts.md#requests-for-unknown-domains)). No Access List applies, so choose one
+  that may be seen by everybody who reaches the entrypoint. The fallback page is served by
+  the Panel, but Traefik replaces the path of those requests, so the login and the API
+  cannot be reached that way.
 - **First-run setup is open to whoever reaches port 81 first.** Create the administrator
   immediately after installing.
 - **Traefik's API** listens on `127.0.0.1:8899` only and is unauthenticated, so it must

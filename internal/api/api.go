@@ -19,6 +19,7 @@ import (
 
 	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/auth"
+	"github.com/mitto98/homelab-proxy-manager/internal/fallback"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 )
 
@@ -105,6 +106,9 @@ func New(st *store.Store, ap Applier, spa fs.FS, opts ...Option) (http.Handler, 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
+	// Not under /api and no session: a request for an unknown domain must get
+	// the page without logging in.
+	mux.Handle(fallback.Path, fallback.Handler())
 	if spa != nil {
 		mux.HandleFunc("/", s.handleSPA)
 	}

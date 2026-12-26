@@ -10,20 +10,26 @@ import (
 
 func toEntrypoint(e model.Entrypoint) Entrypoint {
 	return Entrypoint{
-		Id:              e.ID,
-		Name:            e.Name,
-		BindIp:          e.BindIP,
-		HttpPort:        e.HTTPPort,
-		HttpsPort:       e.HTTPSPort,
-		PublicHttpsPort: e.PublicHTTPSPort,
-		CreatedAt:       e.CreatedAt,
-		UpdatedAt:       e.UpdatedAt,
+		Id:                    e.ID,
+		Name:                  e.Name,
+		BindIp:                e.BindIP,
+		HttpPort:              e.HTTPPort,
+		HttpsPort:             e.HTTPSPort,
+		PublicHttpsPort:       e.PublicHTTPSPort,
+		CatchAll:              CatchAll(e.CatchAll),
+		CatchAllScheme:        EntrypointCatchAllScheme(e.CatchAllScheme),
+		CatchAllHost:          e.CatchAllHost,
+		CatchAllPort:          e.CatchAllPort,
+		CatchAllSkipTlsVerify: e.CatchAllSkipTLSVerify,
+		CreatedAt:             e.CreatedAt,
+		UpdatedAt:             e.UpdatedAt,
 	}
 }
 
 // entrypointFromInput builds a normalized, validated entrypoint from a request
-// body. An absent bindIp means every interface, and an absent publicHttpsPort
-// means the HTTPS port.
+// body. An absent bindIp means every interface, an absent publicHttpsPort
+// means the HTTPS port, and an absent catchAll means none. The body replaces
+// the entrypoint, so the catch-all is never copied from the stored row.
 func entrypointFromInput(id int64, in EntrypointInput) (model.Entrypoint, error) {
 	e := model.Entrypoint{ID: id, Name: in.Name, HTTPPort: in.HttpPort, HTTPSPort: in.HttpsPort}
 	if in.BindIp != nil {
@@ -31,6 +37,21 @@ func entrypointFromInput(id int64, in EntrypointInput) (model.Entrypoint, error)
 	}
 	if in.PublicHttpsPort != nil {
 		e.PublicHTTPSPort = *in.PublicHttpsPort
+	}
+	if in.CatchAll != nil {
+		e.CatchAll = string(*in.CatchAll)
+	}
+	if in.CatchAllScheme != nil {
+		e.CatchAllScheme = string(*in.CatchAllScheme)
+	}
+	if in.CatchAllHost != nil {
+		e.CatchAllHost = *in.CatchAllHost
+	}
+	if in.CatchAllPort != nil {
+		e.CatchAllPort = *in.CatchAllPort
+	}
+	if in.CatchAllSkipTlsVerify != nil {
+		e.CatchAllSkipTLSVerify = *in.CatchAllSkipTlsVerify
 	}
 	e.Normalize()
 	return e, e.Validate()

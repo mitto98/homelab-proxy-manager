@@ -46,7 +46,8 @@ func TestEntrypointsCRUD(t *testing.T) {
 	}
 	created := decodeEntrypoint(t, res)
 	want := Entrypoint{Id: created.Id, Name: "external", BindIp: "192.168.1.5", HttpPort: nil,
-		HttpsPort: 8443, PublicHttpsPort: 443, CreatedAt: created.CreatedAt, UpdatedAt: created.UpdatedAt}
+		HttpsPort: 8443, PublicHttpsPort: 443, CatchAll: "none", CatchAllScheme: "http",
+		CreatedAt: created.CreatedAt, UpdatedAt: created.UpdatedAt}
 	if created.Id == 0 || !reflect.DeepEqual(created, want) {
 		t.Fatalf("created entrypoint:\n got  %+v\n want %+v", created, want)
 	}

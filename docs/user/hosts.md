@@ -20,6 +20,11 @@ the form stands.
   `example.com` as a second name if you want it too (the form offers to). A wildcard
   needs a certificate from a **DNS-challenge resolver** ([HTTPS](https.md)); without a
   certificate or with another kind of certificate the host is refused.
+- When several hosts match a name, the **exact name wins over a wildcard**, whatever
+  other names the hosts have. A wildcard host is a good default for the subdomains you
+  have not set up.
+- A name that no enabled host serves gets the entrypoint's
+  [answer for unknown domains](#requests-for-unknown-domains).
 
 ## Proxy Hosts
 
@@ -105,6 +110,32 @@ Notes:
 - The target cannot be one of the host's own domains (that would loop), and the Panel
   refuses a target that leads back to the host through other Redirection Hosts.
 - A Redirection Host has no Access List and no HSTS.
+
+## Requests for unknown domains
+
+Each entrypoint decides what a visitor gets for a domain that no enabled host serves on
+it, for example a mistyped subdomain or the machine's bare IP address. Open the entrypoint
+in **Settings** and choose under "Requests for unknown domains":
+
+| Choice | What the visitor gets |
+|---|---|
+| Traefik's 404 | a plain `404 page not found` (the default) |
+| Show a fallback page | a neutral page saying that nothing is configured at the address, with status 404. The Panel serves it, so it needs the Panel to be running (`502 Bad Gateway` otherwise) |
+| Forward to a service | the answer of a service of yours, given as scheme, host and port like a Proxy Host's upstream. The service sees the name and path the visitor asked for |
+
+Notes:
+
+- A **disabled host's** names count as unknown, and so do names served only on another
+  entrypoint.
+- Hosts always win, wildcard ones included. The exception is HTTPS to a host **without a
+  certificate**: Traefik serves such a host on HTTP only, so over HTTPS its name is
+  unknown and gets this answer.
+- It answers on HTTP and HTTPS. No certificate is requested for unknown names: over HTTPS
+  a name that none of the certificates in use covers shows the browser's certificate
+  warning first.
+- With "Forward to a service", **anyone who reaches the entrypoint reaches that service**,
+  under any name and without an Access List. Some applications refuse names they do not
+  know.
 
 ## Deleting
 

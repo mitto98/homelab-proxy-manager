@@ -8,6 +8,8 @@ import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Switch } from '@/components/ui/switch'
 import { SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useCanWrite } from '@/composables/useCanWrite'
 import {
@@ -33,9 +35,12 @@ const emit = defineEmits<{ close: [] }>()
 // Viewers open the form to read it: fields disabled, no Save or Delete.
 const canWrite = useCanWrite()
 
-const { handleSubmit, isSubmitting, setFieldError, meta } = useForm({
+const { handleSubmit, isSubmitting, setFieldError, setFieldValue, meta, values } = useForm({
   validationSchema: toTypedSchema(entrypointFormSchema),
   initialValues: entrypointToFormValues(props.entrypoint),
+  // The upstream fields are hidden unless `forward`. Without this, hiding them
+  // would drop their values and the schema would reject the missing ones.
+  keepValuesOnUnmount: true,
 })
 
 const create = useCreateEntrypoint()
@@ -50,6 +55,12 @@ const formError = ref('')
 // The domains of the hosts that block a deletion (the server's 409), if any.
 const blockedBy = ref<string[]>([])
 const confirmDelete = ref(false)
+
+function setScheme(value: unknown) {
+  setFieldValue('catchAllScheme', value as 'http' | 'https')
+  // Skipping verification only means something for https.
+  if (value === 'http') setFieldValue('catchAllSkipTlsVerify', false)
+}
 
 function isFormField(field: string | undefined): field is EntrypointFormField {
   return (entrypointFormFields as readonly string[]).includes(field ?? '')
@@ -193,6 +204,94 @@ defineExpose({ dirty })
           Leave the HTTP port empty for HTTPS only. Set the public HTTPS port to the port visitors
           use, so redirects point to it: for example 443 when your router forwards internet port 443
           to an HTTPS port of 8443. Empty or 0 means the HTTPS port.
+        </p>
+      </FormSection>
+
+      <FormSection
+        title="Requests for unknown domains"
+        description="What this entrypoint answers for a domain that no enabled host serves."
+      >
+        <FormField v-slot="{ value, handleChange }" name="catchAll">
+          <FormItem>
+            <FormLabel>Answer with</FormLabel>
+            <FormControl>
+              <NativeSelect :model-value="value" class="w-full" @update:model-value="handleChange">
+                <NativeSelectOption value="none">Traefik's 404</NativeSelectOption>
+                <NativeSelectOption value="page">Show a fallback page</NativeSelectOption>
+                <NativeSelectOption value="forward">Forward to a service</NativeSelectOption>
+              </NativeSelect>
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        </FormField>
+
+        <template v-if="values.catchAll === 'forward'">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_6.5rem]">
+            <FormField v-slot="{ value }" name="catchAllScheme">
+              <FormItem>
+                <FormLabel>Scheme</FormLabel>
+                <FormControl>
+                  <NativeSelect :model-value="value" @update:model-value="setScheme">
+                    <NativeSelectOption value="http">http</NativeSelectOption>
+                    <NativeSelectOption value="https">https</NativeSelectOption>
+                  </NativeSelect>
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            </FormField>
+            <FormField v-slot="{ componentField }" name="catchAllHost">
+              <FormItem>
+                <FormLabel>Upstream host</FormLabel>
+                <FormControl>
+                  <Input
+                    type="text"
+                    placeholder="192.168.1.20"
+                    autocomplete="off"
+                    v-bind="componentField"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            </FormField>
+            <FormField v-slot="{ componentField }" name="catchAllPort">
+              <FormItem>
+                <FormLabel>Port</FormLabel>
+                <FormControl>
+                  <Input type="number" min="1" max="65535" v-bind="componentField" />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            </FormField>
+          </div>
+
+          <FormField
+            v-if="values.catchAllScheme === 'https'"
+            v-slot="{ value, handleChange }"
+            name="catchAllSkipTlsVerify"
+          >
+            <FormItem class="flex items-center gap-3">
+              <FormControl>
+                <Switch :model-value="value" @update:model-value="handleChange" />
+              </FormControl>
+              <FormLabel>Skip upstream TLS verification</FormLabel>
+            </FormItem>
+          </FormField>
+
+          <p data-testid="catch-all-warning" class="text-sm text-amber-700 dark:text-amber-400">
+            The service becomes reachable under any name on this entrypoint, without an Access List.
+          </p>
+        </template>
+
+        <p
+          v-if="values.catchAll !== 'none'"
+          data-testid="catch-all-https-note"
+          class="text-muted-foreground text-sm"
+        >
+          On HTTPS, a browser shows a certificate warning first for a name no certificate covers.
+        </p>
+        <p v-if="values.catchAll !== 'none'" class="text-muted-foreground text-sm">
+          A host without a certificate is served on HTTP only, so on HTTPS its domains count as
+          unknown.
         </p>
       </FormSection>
 

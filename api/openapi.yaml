@@ -1962,6 +1962,15 @@ components:
         interface clashes with every address. The API port counts too (`400`,
         field `httpPort` or `httpsPort`). Removing the last HTTP port while a
         resolver uses the `http` challenge is refused (`400`, field `httpPort`).
+
+        `catchAll` is what the entrypoint answers, on HTTP and HTTPS, to a
+        request whose domain no enabled host serves. `none` (the default) leaves
+        Traefik's plain 404, `page` shows the Panel's fallback page (status 404),
+        and `forward` proxies the request to the `catchAll*` upstream, which
+        needs `catchAllHost` and `catchAllPort`. The upstream fields are cleared
+        when `catchAll` is not `forward`. No certificate is requested for unknown
+        domains, so HTTPS uses one that already covers the name or Traefik's
+        default certificate.
       type: object
       required: [name, httpsPort]
       properties:
@@ -1983,9 +1992,29 @@ components:
           maximum: 65535
           nullable: true
           default: 0
+        catchAll: { $ref: '#/components/schemas/CatchAll' }
+        catchAllScheme: { type: string, enum: [http, https], default: http }
+        catchAllHost:
+          type: string
+          default: ""
+          description: Host name or IP address unknown domains are forwarded to
+        catchAllPort:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          default: 0
+          description: 1 to 65535 with `forward`; 0 means unset
+        catchAllSkipTlsVerify:
+          type: boolean
+          default: false
+          description: Accept any certificate from an https upstream; cleared for http
+    CatchAll:
+      type: string
+      enum: [none, page, forward]
+      description: What an Entrypoint answers for a domain no enabled host serves
     Entrypoint:
       type: object
-      required: [id, name, bindIp, httpPort, httpsPort, publicHttpsPort, createdAt, updatedAt]
+      required: [id, name, bindIp, httpPort, httpsPort, publicHttpsPort, catchAll, catchAllScheme, catchAllHost, catchAllPort, catchAllSkipTlsVerify, createdAt, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -1993,6 +2022,11 @@ components:
         httpPort: { type: integer, nullable: true, description: "Null when the entrypoint has no plain-HTTP listener" }
         httpsPort: { type: integer }
         publicHttpsPort: { type: integer, description: "0 means the same as httpsPort" }
+        catchAll: { $ref: '#/components/schemas/CatchAll' }
+        catchAllScheme: { type: string, enum: [http, https] }
+        catchAllHost: { type: string, description: "Empty unless catchAll is forward" }
+        catchAllPort: { type: integer, description: "0 unless catchAll is forward" }
+        catchAllSkipTlsVerify: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     EntrypointInUse:

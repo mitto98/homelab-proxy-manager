@@ -16,6 +16,10 @@
 
 **Entrypoint** — A listener Traefik accepts traffic on. An administrator adds as many as needed, each with an optional bind IP, an optional HTTP port, an HTTPS port and a public HTTPS port (the port visitors use when a router forwards to it, used in HTTPS redirects). A new installation has one, named `default` (ports 80 and 443 on every interface), which is an ordinary row: it can be edited or deleted. Nothing listens when there are none. Each host chooses at least one Entrypoint to serve it, and an Entrypoint a host uses cannot be deleted.
 
+**Catch-all** — What an Entrypoint answers for a domain no enabled host serves on it: `none` (the Proxy Engine's plain 404, the default), `page` (the Fallback Page) or `forward` (one upstream). A disabled host's domains count as unknown, and so do, over HTTPS, those of a host without a certificate. It always loses to a host, wildcard ones included.
+
+**Fallback Page** — The fixed, neutral page the Panel serves, with status 404, for an Entrypoint whose Catch-all is `page`.
+
 **Access List** — A named set of rules (allowed users or IP ranges) that can be attached to a Proxy Host to restrict who may reach it.
 
 **Traefik Log** — Traefik's own log of what it does (configuration loaded, certificates requested, errors), at the log level set in Settings. Shown on the Logs page.

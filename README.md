@@ -7,8 +7,7 @@ thing is one small Go binary with the web interface built in.
 
 > All versions are on the
 > [releases page](https://github.com/mitto98/homelab-proxy-manager/releases). In the guides,
-> `X.Y.Z` stands for the version you install. The Docker tag `latest` is the newest stable
-> release; until there is one, use the tag of the newest prerelease.
+> `X.Y.Z` stands for the version you install.
 
 ![Proxy Hosts page of the Panel](docs/images/hosts.png)
 

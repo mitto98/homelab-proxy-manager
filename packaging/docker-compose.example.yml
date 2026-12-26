@@ -7,9 +7,9 @@
 # ports 80 and 443.
 services:
   homelab-proxy-manager:
-    # `latest` is the newest stable release (no -rc suffix) and exists once there is
-    # one; until then, or to choose the version yourself, use an exact tag from
-    # https://github.com/mitto98/homelab-proxy-manager/releases (without the "v").
+    # `latest` is the newest stable release. To choose the version yourself, use an
+    # exact tag from https://github.com/mitto98/homelab-proxy-manager/releases
+    # (without the "v").
     # To build it yourself from a checkout of the repository,
     # replace `image:` with
     #   build: { context: .., dockerfile: packaging/Dockerfile }

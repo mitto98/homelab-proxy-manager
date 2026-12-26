@@ -19,11 +19,7 @@ The image is published to the GitHub Container Registry as
 | `latest` | the newest stable release |
 
 A prerelease (`X.Y.Z-rc.1`) gets only its own tag and never moves `X.Y` or `latest`.
-The example below uses `latest`. It exists once there is a stable release; until then use
-the tag of the newest prerelease from the
-[releases page](https://github.com/mitto98/homelab-proxy-manager/releases), without the `v`.
-
-With `latest`, `docker compose pull` moves you to the newest stable release. To choose the
+The example below uses `latest`: `docker compose pull` then moves you to the newest stable release. To choose the
 version yourself, use an exact tag. To pin even more strongly, verify the
 image and use its digest ([verifying releases](../verifying-releases.md)).
 

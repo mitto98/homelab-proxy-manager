@@ -1,15 +1,32 @@
 http:
     routers:
         host-1-ep-1-http:
-            rule: Host(`*.example.com`) || Host(`app.other.org`) || Host(`www.example.com`)
+            rule: Host(`app.other.org`) || Host(`www.example.com`)
             entryPoints:
                 - ep-1-web
             service: host-1
         host-1-ep-1-https:
-            rule: Host(`*.example.com`) || Host(`app.other.org`) || Host(`www.example.com`)
+            rule: Host(`app.other.org`) || Host(`www.example.com`)
             entryPoints:
                 - ep-1-websecure
             service: host-1
+            tls:
+                certResolver: resolver-3
+                domains:
+                    - main: '*.example.com'
+                    - main: app.other.org
+        host-1-ep-1-wildcard-http:
+            rule: Host(`*.example.com`)
+            entryPoints:
+                - ep-1-web
+            service: host-1
+            priority: 2
+        host-1-ep-1-wildcard-https:
+            rule: Host(`*.example.com`)
+            entryPoints:
+                - ep-1-websecure
+            service: host-1
+            priority: 2
             tls:
                 certResolver: resolver-3
                 domains:

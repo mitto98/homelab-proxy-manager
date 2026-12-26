@@ -42,6 +42,14 @@ func TestParseRouterName(t *testing.T) {
 		{"host-7-ep-2-http@file", 7, "http", true},
 		{"host-7-ep-12-https@file", 7, "https", true},
 		{"ep-2-websecure-conflicted-host-7-ep-2-https@file", 7, "https", true},
+		{"host-7-ep-2-wildcard-http@file", 7, "http", true},
+		{"host-7-ep-12-wildcard-https@file", 7, "https", true},
+		{"ep-2-websecure-conflicted-host-7-ep-2-wildcard-https@file", 7, "https", true},
+		{"host-7-ep-2-wildcard@file", 0, "", false},
+		{"host-7-ep-2-other-http@file", 0, "", false},
+		// Catch-all routers belong to no host.
+		{"ep-1-catchall-http@file", 0, "", false},
+		{"ep-1-catchall-https@file", 0, "", false},
 		{"host-7-ep-x-http@file", 0, "", false},
 		{"host-1-http@internal", 0, "", false},
 		{"host-1-http", 0, "", false}, // always listed with a provider
@@ -294,6 +302,36 @@ func TestHostStatus(t *testing.T) {
 			}
 			if c.wantState == StateActive && !c.applying && got.Message != "" {
 				t.Errorf("an active host has no message, got %q", got.Message)
+			}
+		})
+	}
+}
+
+// A wildcard host's routers, and the second pair of a host with both exact and
+// wildcard domains, count as the host's.
+func TestHostStatusWildcardRouters(t *testing.T) {
+	h := host(1, true, "a.test", "*.a.test")
+	all := func(wildHTTPS Router) *Snapshot {
+		return snap(nil, router("host-1-ep-1-http@file", "enabled"), router("host-1-ep-1-https@file", "enabled"),
+			router("host-1-ep-1-wildcard-http@file", "enabled"), wildHTTPS,
+			router("ep-1-catchall-https@file", "disabled", "catch-all error"))
+	}
+	for name, tc := range map[string]struct {
+		snapshot *Snapshot
+		want     Status
+	}{
+		"all enabled": {all(router("host-1-ep-1-wildcard-https@file", "enabled")), Status{State: StateActive}},
+		"wildcard router disabled": {all(router("host-1-ep-1-wildcard-https@file", "disabled", "bad wildcard")),
+			Status{State: StateFailed, Message: "bad wildcard"}},
+		"wildcard router warning": {all(router("host-1-ep-1-wildcard-https@file", "warning", "odd wildcard")),
+			Status{State: StateWarning, Message: "odd wildcard"}},
+		"conflicted wildcard router": {all(router("ep-1-websecure-conflicted-host-1-ep-1-wildcard-https@file", "warning", "conflict")),
+			Status{State: StateWarning, Message: "conflict"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := HostStatus(StatusInput{Host: h, HTTPS: true, Snapshot: tc.snapshot, Now: now})
+			if got != tc.want {
+				t.Errorf("status = %+v, want %+v", got, tc.want)
 			}
 		})
 	}

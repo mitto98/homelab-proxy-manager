@@ -1,17 +1,39 @@
 http:
     routers:
         host-1-ep-1-http:
-            rule: Host(`*.example.com`) || Host(`example.com`)
+            rule: Host(`example.com`)
             entryPoints:
                 - ep-1-web
             service: noop@internal
             middlewares:
                 - ep-1-redirect-https
         host-1-ep-1-https:
-            rule: Host(`*.example.com`) || Host(`example.com`)
+            rule: Host(`example.com`)
             entryPoints:
                 - ep-1-websecure
             service: host-1
+            middlewares:
+                - host-1-hsts
+            tls:
+                certResolver: resolver-3
+                domains:
+                    - main: '*.example.com'
+                      sans:
+                        - example.com
+        host-1-ep-1-wildcard-http:
+            rule: Host(`*.example.com`)
+            entryPoints:
+                - ep-1-web
+            service: noop@internal
+            priority: 2
+            middlewares:
+                - ep-1-redirect-https
+        host-1-ep-1-wildcard-https:
+            rule: Host(`*.example.com`)
+            entryPoints:
+                - ep-1-websecure
+            service: host-1
+            priority: 2
             middlewares:
                 - host-1-hsts
             tls:

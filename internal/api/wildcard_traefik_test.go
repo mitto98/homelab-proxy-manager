@@ -22,9 +22,10 @@ import (
 )
 
 type apiRouter struct {
-	Rule   string `json:"rule"`
-	Status string `json:"status"`
-	TLS    *struct {
+	Rule     string `json:"rule"`
+	Status   string `json:"status"`
+	Priority int    `json:"priority"`
+	TLS      *struct {
 		CertResolver string `json:"certResolver"`
 		Domains      []struct {
 			Main string   `json:"main"`
@@ -129,24 +130,37 @@ func TestWildcardHostLoadsInTraefik(t *testing.T) {
 	for _, h := range []Host{both, alone} {
 		tr.WaitForRouter(fmt.Sprintf("host-%d-ep-1-https@file", h.Id), reloadTimeout)
 	}
+	// A host with exact and wildcard domains has a second router pair for the
+	// wildcard, so that other hosts' exact domains can win over it.
+	tr.WaitForRouter(fmt.Sprintf("host-%d-ep-1-wildcard-https@file", both.Id), reloadTimeout)
 
-	// The shape is what the spec says: the domains list is inside the router's
+	// The shape is what the spec says: the domains list is inside each router's
 	// tls block, and the wildcard and its apex are one request.
-	r := routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-https@file", both.Id))
-	if r.Status != "enabled" || r.Rule != "Host(`*.wild.test`) || Host(`wild.test`)" {
-		t.Errorf("router: %+v", r)
+	for name, want := range map[string]struct {
+		rule     string
+		priority int
+	}{
+		"https":          {"Host(`wild.test`)", len("Host(`wild.test`)")}, // Traefik's default
+		"wildcard-https": {"Host(`*.wild.test`)", 2},
+	} {
+		r := routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-%s@file", both.Id, name))
+		if r.Status != "enabled" || r.Rule != want.rule || r.Priority != want.priority {
+			t.Errorf("%s router: %+v", name, r)
+		}
+		if r.TLS == nil || r.TLS.CertResolver != fmt.Sprintf("resolver-%d", resolver.Id) || len(r.TLS.Domains) != 1 ||
+			r.TLS.Domains[0].Main != "*.wild.test" || !reflect.DeepEqual(r.TLS.Domains[0].SANs, []string{"wild.test"}) {
+			t.Errorf("%s: tls block Traefik loaded: %+v", name, r.TLS)
+		}
 	}
-	if r.TLS == nil || r.TLS.CertResolver != fmt.Sprintf("resolver-%d", resolver.Id) || len(r.TLS.Domains) != 1 ||
-		r.TLS.Domains[0].Main != "*.wild.test" || !reflect.DeepEqual(r.TLS.Domains[0].SANs, []string{"wild.test"}) {
-		t.Errorf("tls block Traefik loaded: %+v", r.TLS)
-	}
-	r = routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-https@file", alone.Id))
+	r := routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-https@file", alone.Id))
 	if r.TLS == nil || len(r.TLS.Domains) != 1 || r.TLS.Domains[0].Main != "*.alone.test" || len(r.TLS.Domains[0].SANs) != 0 {
 		t.Errorf("wildcard without apex: %+v", r.TLS)
 	}
-	// The plain-HTTP router of a wildcard host has no tls block.
-	if r := routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-http@file", both.Id)); r.TLS != nil {
-		t.Errorf("the web router has a tls block: %+v", r.TLS)
+	// The plain-HTTP routers of a wildcard host have no tls block.
+	for _, name := range []string{"http", "wildcard-http"} {
+		if r := routerJSON(t, tr, fmt.Sprintf("host-%d-ep-1-%s@file", both.Id, name)); r.TLS != nil {
+			t.Errorf("the web router has a tls block: %+v", r.TLS)
+		}
 	}
 	// The DNS provider was constructed from the environment: with a missing
 	// variable Traefik would log this and leave the resolver unusable.

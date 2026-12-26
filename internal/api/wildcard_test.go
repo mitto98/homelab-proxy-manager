@@ -79,7 +79,7 @@ func TestWildcardThroughTheAPI(t *testing.T) {
 		t.Errorf("domains: %v", host.Domains)
 	}
 	dyn, _ := os.ReadFile(filepath.Join(data, "dynamic", "panel.yml"))
-	for _, want := range []string{"rule: Host(`*.example.com`) || Host(`example.com`)", "main: '*.example.com'", "- example.com"} {
+	for _, want := range []string{"rule: Host(`example.com`)", "rule: Host(`*.example.com`)", "priority: 2", "main: '*.example.com'", "- example.com"} {
 		if !strings.Contains(string(dyn), want) {
 			t.Errorf("panel.yml lacks %q:\n%s", want, dyn)
 		}

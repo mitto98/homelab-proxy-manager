@@ -37,6 +37,7 @@ export type DnsSettingsInput = components['schemas']['DnsSettingsInput']
 export type LogSettings = components['schemas']['LogSettings']
 export type Updates = components['schemas']['Updates']
 export type ComponentVersion = components['schemas']['ComponentVersion']
+export type TraefikUpdate = components['schemas']['TraefikUpdate']
 
 /** A mutation's result plus whether the server restarted Traefik to apply it. */
 export interface Applied<T> {
@@ -183,6 +184,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => globalThis.fetc
     getUpdates: () => run(client.GET('/system/updates')),
     setUpdateCheck: (enabled: boolean) =>
       runApplied(client.PUT('/system/updates', { body: { enabled } })),
+    /** The running or the latest update or revert of Traefik. */
+    getTraefikUpdate: () => run(client.GET('/system/traefik-update')),
+    /** Starts the update to `version`, the one the daily check offers; answers at once. */
+    startTraefikUpdate: (version: string) =>
+      run(client.POST('/system/traefik-update', { body: { version } })),
+    /** Starts the return to the Traefik that ran before the latest update. */
+    revertTraefikUpdate: () => run(client.POST('/system/traefik-update/revert')),
     listResolvers: () => run(client.GET('/acme-resolvers')),
     createResolver: (body: AcmeResolverInput) =>
       runApplied(client.POST('/acme-resolvers', { body })),

@@ -354,3 +354,15 @@ describe('Update banner while Traefik restarts', () => {
     expect(named(banner(), 'Update Traefik')).toBeUndefined()
   })
 })
+
+describe('Revert after a failed update', () => {
+  it('names the version that runs, not the one that failed', async () => {
+    await open({
+      updates: { ...updates, traefik: { ...updates.traefik, current: '3.8.0', latest: '3.9.0' } },
+      state: job('failed', { from: '3.8.0', to: '3.9.0', error: 'no', revertTo: '3.7.19' }),
+    })
+    await click(named(section(), 'Revert to 3.7.19'))
+    expect(text(dialog())).toContain('from 3.8.0 back to 3.7.19')
+    expect(text(dialog())).not.toContain('3.9.0')
+  })
+})

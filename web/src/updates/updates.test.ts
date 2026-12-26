@@ -58,6 +58,10 @@ describe('update banner', () => {
     await settle()
     expect(banner()).toContain('Proxy Manager 0.2.0 is available')
     expect(banner()).toContain('Traefik 3.8.0 is available')
+    const guides = [...document.body.querySelectorAll('[data-testid=update-banner] a')]
+      .filter((l) => l.textContent?.trim() === 'how to upgrade')
+      .map((l) => l.getAttribute('href')!.split('/').pop())
+    expect(guides).toEqual(['upgrading.md', 'upgrading.md#traefik'])
 
     dismiss('Traefik')
     await settle()

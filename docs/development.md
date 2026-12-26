@@ -842,10 +842,12 @@ test records (`FINDING` lines).
 | `packaging/test/install-test.sh` | The test, POSIX sh, runs inside the container (see its header for the seven steps) |
 | `packaging/test/fetch-traefik.sh` | Downloads the Traefik pinned in `internal/traefiktest/pin.go` and checks its sha256 there |
 | `packaging/test/maintainer-scripts_test.sh` | Runs on any machine: the `$1` conventions of the three maintainer scripts against stub `systemctl`, `useradd`, `getent` |
+| `packaging/test/install-script_test.sh` | Runs on any machine: when `packaging/linux/install.sh` installs, updates, keeps or puts back Traefik, against stub `curl`, `dpkg`, `systemctl` |
 | `packaging/test/units_test.sh` | Runs on any machine: the directives of the unit files, each in its section. Not in CI, where `scripts/check-packages.sh` checks the new ones in the built packages |
 | `scripts/check-release-assets.sh` (+ `_test.sh`) | After a release is published: every name in `checksums.txt` exists as an asset, and the checksums pass |
 
 Run the parts that need no container locally: `packaging/test/maintainer-scripts_test.sh`,
+`packaging/test/install-script_test.sh`,
 `scripts/check-release-assets_test.sh`, and
 `packaging/test/build-fixtures.sh /tmp/fx` (needs `goreleaser`; set
 `BUILD_FIXTURES_SKIP_BEFORE=1` when `web/dist` and `packaging/linux/changelog.gz` already

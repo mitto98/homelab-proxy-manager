@@ -159,12 +159,17 @@ const columns = columnHelper.columns([
   }),
 ])
 
+// By first domain, the one the row shows. The server sends the oldest host first.
+const sortedHosts = computed(() =>
+  [...props.hosts].sort((a, b) => (a.domains[0] ?? '').localeCompare(b.domains[0] ?? '')),
+)
+
 const search = ref('')
 const table = useTable({
   features,
   columns,
   get data() {
-    return props.hosts
+    return sortedHosts.value
   },
   state: {
     get globalFilter() {

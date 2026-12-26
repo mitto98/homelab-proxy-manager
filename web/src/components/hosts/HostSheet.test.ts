@@ -669,6 +669,15 @@ describe('SSL section', () => {
     expect(disabled('Include subdomains')).toBe(false)
   })
 
+  it('describes each option, tied to its switch', async () => {
+    await open()
+    const description = (label: string) =>
+      document.getElementById(byLabel(label).attributes('aria-describedby')!)?.textContent
+    expect(description('Force HTTPS')).toContain('Redirects every HTTP request')
+    expect(description('HSTS')).toContain('for one year')
+    expect(description('Include subdomains')).toContain('every subdomain')
+  })
+
   it('clears every option when the certificate is set back to None', async () => {
     await open(
       host({

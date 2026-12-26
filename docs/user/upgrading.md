@@ -86,11 +86,12 @@ Traefik with it. The proxied sites are interrupted for a few seconds.
   `/usr/local/bin/traefik` is not changed, and whichever of the two is newer runs. So a
   newer Traefik that you install by hand is used after the next restart.
 - The button needs the daily check to be on. It is not available in Docker.
-- To stop using the download altogether, empty the file that selects it; Traefik restarts
-  with `/usr/local/bin/traefik`:
+- To stop using the download altogether, empty the file that selects it and restart
+  Traefik, which then runs `/usr/local/bin/traefik`:
 
 ```sh
 sudo truncate -s 0 /var/lib/homelab-proxy-manager/traefik-bin/active
+sudo systemctl restart homelab-proxy-manager-traefik
 ```
 
 ### Update Traefik by hand

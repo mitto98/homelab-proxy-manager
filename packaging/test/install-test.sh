@@ -20,8 +20,9 @@
 #   5 the path unit restarts Traefik on an in-place write and on an atomic mv, but
 #     not for an unrelated file and not when Traefik was stopped
 #   5b a newer Traefik in traefik-bin/ (a shell script standing in for a download):
-#     writing its version to `active` restarts Traefik into it, emptying `active`
-#     returns to the installed binary, which is never written
+#     naming it in `active` and replacing traefik.yml, as the Panel does, restarts
+#     Traefik into it; emptying `active` the same way returns to the installed
+#     binary, which is never written
 #   6 upgrade to the new version with a locally edited env file: the edit stays, the
 #     new default arrives as .dpkg-dist / .rpmnew, running units restart
 #   7 removal: units stopped and gone, env file (or its .rpmsave), data and user stay;
@@ -380,20 +381,24 @@ check "the stand-in reports $fake_version" sh -c "$fake_bin version | grep -qx '
 sleep 4
 check "a download that is not active does not restart Traefik" test "$(main_pid "$unit_traefik")" = "$old_pid"
 
-# What the Panel does: write a temporary file next to it, then rename.
-runuser -u "$svc_user" -- sh -c "echo $fake_version >$data/traefik-bin/active.tmp && mv $data/traefik-bin/active.tmp $data/traefik-bin/active"
-wait_for 30 "writing active: Traefik has a new main process" pid_changed_from "$unit_traefik" "$old_pid"
+# switch_to <version>: what the Panel does. Write active, then replace traefik.yml with
+# the same content, which is what the path unit sees.
+switch_to() {
+	runuser -u "$svc_user" -- sh -c "printf '%s' '$1' >$data/traefik-bin/active.tmp && mv $data/traefik-bin/active.tmp $data/traefik-bin/active &&
+		cp $data/traefik.yml $data/traefik.yml.tmp && mv $data/traefik.yml.tmp $data/traefik.yml"
+}
+switch_to "$fake_version"
+wait_for 30 "switching: Traefik has a new main process" pid_changed_from "$unit_traefik" "$old_pid"
 wait_for 30 "the unit runs $fake_bin with the unit's arguments" cmdline_is "$unit_traefik" "/bin/sh $fake_bin --configFile=$data/traefik.yml"
 check "the downloaded Traefik runs as $svc_user" test "$(owner_of_pid "$(main_pid "$unit_traefik")")" = "$svc_user"
 
 old_pid=$(main_pid "$unit_traefik")
-runuser -u "$svc_user" -- sh -c ": >$data/traefik-bin/active.tmp && mv $data/traefik-bin/active.tmp $data/traefik-bin/active"
-await_restart "emptying active" "$old_pid"
+switch_to ""
+await_restart "switching back" "$old_pid"
 check "the installed Traefik runs again" test "$(readlink "/proc/$(main_pid "$unit_traefik")/exe")" = /usr/local/bin/traefik
 check "the installed Traefik was not written" test "$(sha256sum /usr/local/bin/traefik | cut -d' ' -f1)" = "$installed_hash"
 check "the path unit is still active" is_active "$unit_path"
-# Only the download is removed. The empty `active` stays, as after a revert:
-# removing it would fire the path unit and restart Traefik under step 6's feet.
+# Only the download is removed. The empty `active` stays, as after a revert.
 rm -rf "${fake_bin%/*}"
 
 # --- 6 upgrade -------------------------------------------------------------------

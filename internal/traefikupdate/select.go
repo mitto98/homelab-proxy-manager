@@ -21,8 +21,7 @@ const (
 	// and JournalFile.
 	Dir = "traefik-bin"
 	// ActiveFile holds the version of the downloaded Traefik to run, or nothing
-	// for the installed one. The systemd path unit watches it: writing it restarts
-	// Traefik.
+	// for the installed one. It takes effect when Traefik starts again.
 	ActiveFile = "active"
 	// JournalFile is the persisted state, so an update survives a Panel restart.
 	JournalFile = "update.json"

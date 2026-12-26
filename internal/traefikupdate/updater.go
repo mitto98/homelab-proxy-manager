@@ -85,7 +85,6 @@ type Config struct {
 	// Running asks Traefik's API for its version.
 	Running func(context.Context) (string, error)
 	// Restart makes the supervisor start Traefik again after ActiveFile changed.
-	// Under systemd it does nothing, because a path unit watches the file.
 	Restart func(context.Context) error
 
 	BaseURL      string        // default DefaultBaseURL

@@ -5,9 +5,9 @@ Description=Restart Traefik when homelab-proxy-manager rewrites its static confi
 # Fires on in-place writes, on rename-into-place and on first creation.
 PathChanged=/var/lib/homelab-proxy-manager/traefik.yml
 PathChanged=/var/lib/homelab-proxy-manager/traefik.env
-# The Panel rewrites this file when it switches to or away from a downloaded
-# Traefik, so the restart picks up the other binary.
-PathChanged=/var/lib/homelab-proxy-manager/traefik-bin/active
+# Do not add a path that may be missing: systemd then re-arms all watches on every
+# new file in the data directory, and loses the rename of traefik.yml. To switch
+# Traefik's binary the Panel replaces traefik.yml with the same content.
 # Activating the Traefik unit itself would do nothing while it runs (starting an
 # active unit is a no-op), so the path unit triggers a oneshot that restarts it.
 Unit=homelab-proxy-manager-traefik-restart.service

@@ -76,7 +76,7 @@ check_tree() { # <name> <root of unpacked files>
   f="$sys/homelab-proxy-manager-traefik.path"
   grep -q '^PathChanged=/var/lib/homelab-proxy-manager/traefik.yml$' "$f" || fail "$name: path unit does not watch traefik.yml"
   grep -q '^PathChanged=/var/lib/homelab-proxy-manager/traefik.env$' "$f" || fail "$name: path unit does not watch traefik.env"
-  in_section "$f" Path 'PathChanged=/var/lib/homelab-proxy-manager/traefik-bin/active' || fail "$name: path unit does not watch traefik-bin/active"
+  [ "$(grep -c '^PathChanged=' "$f")" = 2 ] || fail "$name: path unit must watch only traefik.yml and traefik.env (a missing path makes it lose their events)"
   grep -q '^Unit=homelab-proxy-manager-traefik-restart.service$' "$f" || fail "$name: path unit must activate the restart oneshot"
   f="$sys/homelab-proxy-manager-traefik-restart.service"
   grep -q '^Type=oneshot$' "$f" || fail "$name: restart unit is not a oneshot"

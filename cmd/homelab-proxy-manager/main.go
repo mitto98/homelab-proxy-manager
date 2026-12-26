@@ -152,7 +152,7 @@ func run(ctx context.Context) error {
 				}
 				return traefik.NewClient(traefik.LoopbackURL(settings.APIPort)).Version(ctx)
 			},
-			Restart: ctrl.Restart,
+			Restart: applier.RestartTraefik,
 			BaseURL: os.Getenv(traefikupdate.BaseURLEnv),
 		})
 		updaterCtx, stopUpdater := context.WithCancel(ctx)

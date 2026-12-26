@@ -111,8 +111,8 @@ func readActive(dataDir string) string {
 	return v
 }
 
-// writeActive names v as the Traefik to run ("" for the installed one). The
-// path unit restarts Traefik when the file changes.
+// writeActive names v as the Traefik to run ("" for the installed one). It
+// takes effect when Traefik starts again.
 func writeActive(dataDir, v string) error {
 	content := ""
 	if v != "" {

@@ -18,8 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/lock"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
+	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
 	"github.com/mitto98/homelab-proxy-manager/internal/traefikupdate"
 )
 
@@ -387,5 +389,79 @@ func TestServeRunsTheUpdater(t *testing.T) {
 	defer mu.Unlock()
 	if len(downloads) == 0 || !strings.HasPrefix(downloads[0], "/v3.8.0/") {
 		t.Errorf("requests to HPM_TRAEFIK_DOWNLOAD = %q", downloads)
+	}
+}
+
+// Under systemd the Panel restarts Traefik by replacing traefik.yml, which the path
+// unit watches. A switch left behind by an earlier process makes serve do one.
+func TestServeRestartsTraefikThroughItsConfigFile(t *testing.T) {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("updating Traefik is unsupported on " + runtime.GOARCH)
+	}
+	traefikAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"Version":"3.8.0"}`)
+	}))
+	defer traefikAPI.Close()
+	github := httptest.NewServer(http.NotFoundHandler())
+	defer github.Close()
+	bin := filepath.Join(t.TempDir(), "traefik")
+	fakeTraefikBin(t, bin, "3.7.19")
+	t.Setenv("HPM_TRAEFIK_UPDATE", "1")
+	t.Setenv("TRAEFIK_BIN", bin)
+	t.Setenv("HPM_UPDATE_API", github.URL)
+
+	data := t.TempDir()
+	st, err := store.Open(t.Context(), filepath.Join(data, "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := st.GetSettings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.APIPort = traefikAPI.Listener.Addr().(*net.TCPAddr).Port
+	if err := st.UpdateSettings(t.Context(), settings); err != nil {
+		t.Fatal(err)
+	}
+	// Write traefik.yml as serve will, so that its own start leaves the file alone.
+	applier, err := apply.New(st, traefik.None{}, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applier.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := applier.Apply(t.Context(), nil); err != nil || res.StaticChanged {
+		t.Fatalf("a second start would rewrite traefik.yml: %+v, %v", res, err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(filepath.Join(data, apply.StaticFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(data, traefikupdate.Dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, traefikupdate.JournalFile),
+		[]byte(`{"phase":"restarting","action":"update","from":"3.7.19","to":"3.8.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	send := startPanel(t, data)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		_, got := send("GET", "/api/system/traefik-update", "")
+		if got["phase"] == "done" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("state = %v, want done", got)
+		}
+	}
+	after, err := os.Stat(filepath.Join(data, apply.StaticFile))
+	if err != nil || os.SameFile(before, after) {
+		t.Errorf("traefik.yml was not replaced (%v), so systemd would not restart Traefik", err)
 	}
 }

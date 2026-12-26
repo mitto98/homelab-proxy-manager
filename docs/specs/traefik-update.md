@@ -60,10 +60,9 @@ Owns `internal/api/traefik_update.go`, `cmd/homelab-proxy-manager/`, tests `inte
 Owns `packaging/linux/`, `packaging/test/`, `scripts/check-packages.sh`.
 
 - Traefik unit: `ExecStartPre` unchanged; `ExecStart=/usr/bin/homelab-proxy-manager run-traefik --configFile=/var/lib/homelab-proxy-manager/traefik.yml`; `StartLimitIntervalSec=0` in `[Unit]`, because `try-restart` ignores a unit in the failed state and a rollback could then not start Traefik again.
-- Path unit: also `PathChanged=/var/lib/homelab-proxy-manager/traefik-bin/active`.
+- Path unit: unchanged. `Restart` replaces `traefik.yml` with the same content (`apply.Applier.RestartTraefik`), which the unit already watches. It must not watch `traefik-bin/active`: see ADR 0005.
 - Panel unit: `Environment=HPM_TRAEFIK_UPDATE=1` (in the unit: the env file is kept on upgrade, so existing installations would not get it).
-- `postinstall` on upgrade also runs `systemctl try-restart homelab-proxy-manager-traefik.path`, so a running path unit watches the new path.
-- Tests: `scripts/check-packages.sh` (its old ExecStart rule changes), `packaging/test/maintainer-scripts_test.sh`, a new `packaging/test/units_test.sh` that checks the unit files without root or systemd (run by hand; CI checks the same settings in the built packages through `check-packages.sh`), and a step in `packaging/test/install-test.sh` that puts a fake newer Traefik in `traefik-bin/`, writes `active` as the service user, expects a restart into that binary, then empties it and expects the installed one.
+- Tests: `scripts/check-packages.sh` (its old ExecStart rule changes), a new `packaging/test/units_test.sh` that checks the unit files without root or systemd (run by hand; CI checks the same settings in the built packages through `check-packages.sh`), and a step in `packaging/test/install-test.sh` that puts a fake newer Traefik in `traefik-bin/`, writes `active` and replaces `traefik.yml` as the service user, expects a restart into that binary, then empties it and expects the installed one.
 
 ## Subtask D: web interface
 

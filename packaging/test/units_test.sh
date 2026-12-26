@@ -102,8 +102,10 @@ fi
 # --- the path unit -----------------------------------------------------------------
 has "$pathunit" Path "PathChanged=$data/traefik.yml"
 has "$pathunit" Path "PathChanged=$data/traefik.env"
-has "$pathunit" Path "PathChanged=$data/traefik-bin/active"
-key_count "$pathunit" PathChanged 3
+# Only files that exist once the Panel has started: while a watched path is missing,
+# systemd re-arms all watches on every new file in the data directory and loses the
+# rename of traefik.yml. The Panel replaces traefik.yml to switch Traefik's binary.
+key_count "$pathunit" PathChanged 2
 has "$pathunit" Path 'Unit=homelab-proxy-manager-traefik-restart.service'
 has "$pathunit" Install 'WantedBy=multi-user.target'
 

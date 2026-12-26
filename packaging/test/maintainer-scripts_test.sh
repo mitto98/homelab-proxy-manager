@@ -105,10 +105,7 @@ for args in "configure" "1"; do
 done
 
 # upgrade: the user exists, nothing is enabled again, running units are restarted
-# (try-restart does nothing for stopped ones). The path unit is restarted too, after
-# the daemon-reload, so that a running one watches the paths of the new unit file.
-# line_of <exact log line>: its first line number in the log, empty when absent.
-line_of() { grep -nxF -- "$1" "$log" | head -n 1 | cut -d: -f1; }
+# (try-restart does nothing for stopped ones).
 for args in "configure 0.9.0~rc.1-1" "2"; do
 	cases=$((cases + 1))
 	run postinstall yes yes no $args
@@ -119,8 +116,6 @@ for args in "configure 0.9.0~rc.1-1" "2"; do
 		[ "$(count 'systemctl enable')" = 0 ] &&
 		logged 'systemctl try-restart homelab-proxy-manager.service' &&
 		logged 'systemctl try-restart homelab-proxy-manager-traefik.service' &&
-		logged 'systemctl try-restart homelab-proxy-manager-traefik.path' &&
-		[ "$(line_of 'systemctl daemon-reload')" -lt "$(line_of 'systemctl try-restart homelab-proxy-manager-traefik.path')" ] &&
 		! grep -q 'Install the upstream binary' "$FAKE/out"; then ok "$name"; else bad "$name"; fi
 done
 

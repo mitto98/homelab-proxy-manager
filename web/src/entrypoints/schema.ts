@@ -65,8 +65,8 @@ export const entrypointFormSchema = z
         .max(65535, PORT_RANGE),
     ),
     // What answers a domain no enabled host serves. The upstream fields are
-    // checked only for `forward` (superRefine below), so hidden leftovers never block.
-    catchAll: z.enum(['none', 'page', 'forward']),
+    // checked for `forward` and `passthrough` (superRefine below), so hidden leftovers never block.
+    catchAll: z.enum(['none', 'page', 'forward', 'passthrough']),
     catchAllScheme: z.enum(['http', 'https']),
     catchAllHost: z.string().trim(),
     catchAllPort: z.preprocess(
@@ -74,13 +74,14 @@ export const entrypointFormSchema = z
       z.coerce.number({ invalid_type_error: 'Enter a port number' }).nullable(),
     ),
     catchAllSkipTlsVerify: z.boolean(),
+    catchAllProxyProtocol: z.boolean(),
   })
   .refine((v) => v.httpPort === null || v.httpPort !== v.httpsPort, {
     message: 'The HTTP and HTTPS ports must differ',
     path: ['httpPort'],
   })
   .superRefine((v, ctx) => {
-    if (v.catchAll !== 'forward') return
+    if (v.catchAll !== 'forward' && v.catchAll !== 'passthrough') return
     if (v.catchAllHost === '') {
       ctx.addIssue({ code: 'custom', path: ['catchAllHost'], message: 'Enter the upstream host' })
     }
@@ -111,6 +112,7 @@ export const entrypointFormFields = [
   'catchAllHost',
   'catchAllPort',
   'catchAllSkipTlsVerify',
+  'catchAllProxyProtocol',
 ] as const
 export type EntrypointFormField = (typeof entrypointFormFields)[number]
 
@@ -128,6 +130,7 @@ export function entrypointToFormValues(ep: Entrypoint | null): EntrypointFormVal
       catchAllHost: '',
       catchAllPort: null,
       catchAllSkipTlsVerify: false,
+      catchAllProxyProtocol: false,
     }
   }
   return {
@@ -141,12 +144,15 @@ export function entrypointToFormValues(ep: Entrypoint | null): EntrypointFormVal
     catchAllHost: ep.catchAllHost,
     catchAllPort: ep.catchAllPort || null,
     catchAllSkipTlsVerify: ep.catchAllSkipTlsVerify,
+    catchAllProxyProtocol: ep.catchAllProxyProtocol,
   }
 }
 
 export function entrypointValuesToInput(v: EntrypointFormValues): EntrypointInput {
-  // Only `forward` sends upstream fields. Otherwise the server gets the cleared values.
+  // Only `forward` and `passthrough` send upstream fields. Otherwise the server gets the cleared values.
   const forward = v.catchAll === 'forward'
+  const passthrough = v.catchAll === 'passthrough'
+  const upstream = forward || passthrough
   const scheme = forward ? v.catchAllScheme : 'http'
   return {
     name: v.name.trim(),
@@ -156,9 +162,10 @@ export function entrypointValuesToInput(v: EntrypointFormValues): EntrypointInpu
     publicHttpsPort: v.publicHttpsPort,
     catchAll: v.catchAll,
     catchAllScheme: scheme,
-    catchAllHost: forward ? v.catchAllHost.trim() : '',
-    catchAllPort: forward ? (v.catchAllPort ?? 0) : 0,
+    catchAllHost: upstream ? v.catchAllHost.trim() : '',
+    catchAllPort: upstream ? (v.catchAllPort ?? 0) : 0,
     catchAllSkipTlsVerify: scheme === 'https' && v.catchAllSkipTlsVerify,
+    catchAllProxyProtocol: passthrough && v.catchAllProxyProtocol,
   }
 }
 

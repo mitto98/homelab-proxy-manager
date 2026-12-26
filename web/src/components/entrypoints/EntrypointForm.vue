@@ -219,15 +219,29 @@ defineExpose({ dirty })
                 <NativeSelectOption value="none">Traefik's 404</NativeSelectOption>
                 <NativeSelectOption value="page">Show a fallback page</NativeSelectOption>
                 <NativeSelectOption value="forward">Forward to a service</NativeSelectOption>
+                <NativeSelectOption value="passthrough"
+                  >Pass TLS through to a service</NativeSelectOption
+                >
               </NativeSelect>
             </FormControl>
             <FormMessage />
           </FormItem>
         </FormField>
 
-        <template v-if="values.catchAll === 'forward'">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_6.5rem]">
-            <FormField v-slot="{ value }" name="catchAllScheme">
+        <template v-if="values.catchAll === 'forward' || values.catchAll === 'passthrough'">
+          <div
+            class="grid grid-cols-1 gap-3"
+            :class="
+              values.catchAll === 'forward'
+                ? 'sm:grid-cols-[7rem_minmax(0,1fr)_6.5rem]'
+                : 'sm:grid-cols-[minmax(0,1fr)_6.5rem]'
+            "
+          >
+            <FormField
+              v-if="values.catchAll === 'forward'"
+              v-slot="{ value }"
+              name="catchAllScheme"
+            >
               <FormItem>
                 <FormLabel>Scheme</FormLabel>
                 <FormControl>
@@ -265,7 +279,7 @@ defineExpose({ dirty })
           </div>
 
           <FormField
-            v-if="values.catchAllScheme === 'https'"
+            v-if="values.catchAll === 'forward' && values.catchAllScheme === 'https'"
             v-slot="{ value, handleChange }"
             name="catchAllSkipTlsVerify"
           >
@@ -277,13 +291,39 @@ defineExpose({ dirty })
             </FormItem>
           </FormField>
 
+          <FormField
+            v-if="values.catchAll === 'passthrough'"
+            v-slot="{ value, handleChange }"
+            name="catchAllProxyProtocol"
+          >
+            <FormItem>
+              <div class="flex items-center gap-3">
+                <FormControl>
+                  <Switch :model-value="value" @update:model-value="handleChange" />
+                </FormControl>
+                <FormLabel>Send the visitor's address (PROXY protocol)</FormLabel>
+              </div>
+              <p class="text-muted-foreground text-sm">
+                Turn it on only if the service expects it; otherwise every connection fails.
+              </p>
+            </FormItem>
+          </FormField>
+          <p
+            v-if="values.catchAll === 'passthrough'"
+            data-testid="catch-all-passthrough-note"
+            class="text-muted-foreground text-sm"
+          >
+            The service uses its own certificate, and the Panel cannot read or restrict this
+            traffic. Requests on HTTP are redirected to HTTPS.
+          </p>
+
           <p data-testid="catch-all-warning" class="text-sm text-amber-700 dark:text-amber-400">
             The service becomes reachable under any name on this entrypoint, without an Access List.
           </p>
         </template>
 
         <p
-          v-if="values.catchAll !== 'none'"
+          v-if="values.catchAll === 'page' || values.catchAll === 'forward'"
           data-testid="catch-all-https-note"
           class="text-muted-foreground text-sm"
         >

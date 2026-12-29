@@ -15,6 +15,7 @@ A Certificate Authority of the Panel can issue a certificate for IP addresses as
 - Networks (`10.0.0.0/24`), an address with a port or in brackets, a wildcard on an address (`*.0.0.12`), an IPv6 zone (`fe80::1%eth0`), malformed addresses (`10.0.0.256`, `010.0.0.1`, `10.0.0`): `"<value>" is not valid: use a host name, a wildcard such as *.example.com, or an IP address such as 192.168.1.10`.
 - `0.0.0.0` and `::` (also as `::ffff:0.0.0.0`): `"<value>" is not the address of a device`.
 - The same address twice, also in two different spellings: `"<value>" is listed twice`, with the canonical form.
+- `<value>` is what was sent, trimmed and lower-cased. A duplicate name gets the same "listed twice" message as an address.
 - An empty list: `at least one domain or IP address is required`. More than 50: `at most 50 domains and IP addresses`.
 
 ## Limits
@@ -35,7 +36,7 @@ Owns `internal/model/authority.go`; tests in the new `internal/model/authority_i
 Owns `internal/store/certificates.go`, `internal/api/certificates.go`; tests in the new `internal/store/certificates_rename_test.go` and `internal/api/ip_certificates_test.go`.
 
 - `(*store.Tx).RenameCertificate(ctx, id, name)` changes `name` and `updated_at` only. `ErrNotFound` when it does not exist, `*CertificateNameTakenError` when another certificate has the name (ignoring case).
-- `UpdateCustomCertificate` uses it when the certificate has an `authority_id`, no non-blank `privateKey` is sent and the sent `certificatePem` equals the stored one apart from surrounding white space. The name is normalized and validated as before (`400`, `field: name`). Any other update is an upload, as before, for issued certificates too.
+- `UpdateCustomCertificate` uses it when the certificate has an `authority_id`, no non-blank `privateKey` is sent and the sent `certificatePem` equals the stored one apart from surrounding white space. This is decided before the stored key is read or the certificate is parsed, so an expired certificate, or one whose key cannot be decrypted, can be renamed. The name is normalized and validated as before (`400`, `field: name`). Any other update is an upload, as before, for issued certificates too.
 - Through the API: issue mixed and IP-only, get and list, reissue, rename then reissue, both downloads, each refusal, a host refused with an IP-only certificate (`400`, `field: customCertificateId`).
 
 ## Subtask C: web interface

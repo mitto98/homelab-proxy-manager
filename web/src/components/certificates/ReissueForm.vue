@@ -48,8 +48,8 @@ const onSubmit = handleSubmit((v) => {
     <DialogHeader>
       <DialogTitle>Reissue {{ certificate.name }}</DialogTitle>
       <DialogDescription>
-        The authority signs a new certificate with a new key for the same domains. Hosts keep using
-        it without changes.
+        The authority signs a new certificate with a new key for the same domains and IP addresses.
+        Hosts keep using it without changes; on other devices, install it again.
       </DialogDescription>
     </DialogHeader>
     <FormField v-slot="{ componentField }" name="validityDays">

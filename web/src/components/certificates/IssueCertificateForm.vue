@@ -58,7 +58,8 @@ const onSubmit = handleSubmit((v) => {
       <DialogTitle>Issue a certificate</DialogTitle>
       <DialogDescription>
         Signed by {{ authority.name }}. It is saved as a custom certificate: pick it in a host's
-        HTTPS settings. It is not renewed automatically; reissue it before it expires.
+        HTTPS settings, or download it to install it on another device. It is not renewed
+        automatically; reissue it before it expires.
       </DialogDescription>
     </DialogHeader>
 
@@ -78,12 +79,12 @@ const onSubmit = handleSubmit((v) => {
     </FormField>
     <FormField v-slot="{ componentField }" name="domains">
       <FormItem>
-        <FormLabel>Domains</FormLabel>
+        <FormLabel>Domains or IP addresses</FormLabel>
         <FormControl>
           <Textarea
             rows="3"
             spellcheck="false"
-            placeholder="nas.home.lan&#10;*.apps.home.lan"
+            placeholder="nas.home.lan&#10;*.apps.home.lan&#10;192.168.1.10"
             v-bind="componentField"
           />
         </FormControl>

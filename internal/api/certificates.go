@@ -111,12 +111,24 @@ func (s *Server) UpdateCustomCertificate(ctx context.Context, req UpdateCustomCe
 	in := *req.Body
 	var updated model.CustomCertificate
 	res, err := s.applier.Apply(ctx, func(tx *store.Tx) error {
-		if _, err := tx.GetCertificate(ctx, req.Id); err != nil {
+		stored, err := tx.GetCertificate(ctx, req.Id)
+		if err != nil {
+			return err
+		}
+		hasKey := in.PrivateKey != nil && strings.TrimSpace(*in.PrivateKey) != ""
+		// The stored PEM of an issued certificate sent without a key is a
+		// rename: the key and the names stay, so neither is read or parsed.
+		if stored.AuthorityID != nil && !hasKey && strings.TrimSpace(in.CertificatePem) == strings.TrimSpace(stored.CertificatePEM) {
+			name := model.NormalizeCertificateName(in.Name)
+			if err := model.ValidateCertificateName(name); err != nil {
+				return err
+			}
+			updated, err = tx.RenameCertificate(ctx, req.Id, name)
 			return err
 		}
 		// Without a new key the new certificate must match the stored one.
 		var keyPEM string
-		if in.PrivateKey != nil && strings.TrimSpace(*in.PrivateKey) != "" {
+		if hasKey {
 			keyPEM = *in.PrivateKey
 		} else {
 			stored, err := tx.CertificatePrivateKey(ctx, req.Id)

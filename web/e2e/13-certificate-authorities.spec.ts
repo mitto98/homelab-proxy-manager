@@ -145,7 +145,17 @@ test('create a CA, issue and reissue a certificate, delete both', async ({ page 
   await expect(dialog).toBeHidden()
   await expect(ipRow).toContainText('nas.e2e.lan, 10.0.0.12')
 
+  // Renaming it in the edit form keeps the address and the authority.
   await ipRow.getByRole('button', { name: 'Edit e2e-ip' }).click()
+  const editForm = page.getByRole('dialog', { name: /custom certificate/ })
+  await editForm.getByLabel('Name', { exact: true }).fill('e2e-ip-renamed')
+  await editForm.getByRole('button', { name: 'Save' }).click()
+  await expect(editForm).toBeHidden()
+  await expect(ipRow).toContainText('e2e-ip-renamed')
+  await expect(ipRow).toContainText('nas.e2e.lan, 10.0.0.12')
+  await expect(ipRow).toContainText('own CA')
+
+  await ipRow.getByRole('button', { name: 'Edit e2e-ip-renamed' }).click()
   await page
     .getByRole('dialog', { name: /custom certificate/ })
     .getByRole('button', { name: 'Delete' })

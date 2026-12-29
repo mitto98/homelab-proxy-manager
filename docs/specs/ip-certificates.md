@@ -36,7 +36,7 @@ Owns `internal/model/authority.go`; tests in the new `internal/model/authority_i
 Owns `internal/store/certificates.go`, `internal/api/certificates.go`; tests in the new `internal/store/certificates_rename_test.go` and `internal/api/ip_certificates_test.go`.
 
 - `(*store.Tx).RenameCertificate(ctx, id, name)` changes `name` and `updated_at` only. `ErrNotFound` when it does not exist, `*CertificateNameTakenError` when another certificate has the name (ignoring case).
-- `UpdateCustomCertificate` uses it when the certificate has an `authority_id`, no non-blank `privateKey` is sent and the sent `certificatePem` equals the stored one apart from surrounding white space. This is decided before the stored key is read or the certificate is parsed, so an expired certificate, or one whose key cannot be decrypted, can be renamed. The name is normalized and validated as before (`400`, `field: name`). Any other update is an upload, as before, for issued certificates too.
+- `UpdateCustomCertificate` uses it when the certificate has an `authority_id`, no non-blank `privateKey` is sent and the sent `certificatePem` equals the stored one apart from white space (line endings included). This is decided before the stored key is read or the certificate is parsed, so an expired certificate, or one whose key cannot be decrypted, can be renamed. The name is normalized and validated as before (`400`, `field: name`). Any other update is an upload, as before, for issued certificates too.
 - Through the API: issue mixed and IP-only, get and list, reissue, rename then reissue, both downloads, each refusal, a host refused with an IP-only certificate (`400`, `field: customCertificateId`).
 
 ## Subtask C: web interface

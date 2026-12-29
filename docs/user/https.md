@@ -174,10 +174,11 @@ certificates for those names, and every device that trusts the CA trusts them to
    gives the CA's public certificate (never the key). Install it on every
    device that should trust the certificates: import it into the operating system or
    browser as a trusted root authority.
-3. **Issue a certificate** signs a certificate: a name, one or more domains (wildcards such as
-   `*.home.lan` are allowed) or IP addresses (IPv4 or IPv6), and the validity in days (at most 825, and never past the
-   CA's own expiry). It is saved as a custom certificate, marked "own CA" in the
-   **Custom** tab, and a host picks it in its SSL section like any other.
+3. **Issue a certificate** signs a certificate: a name, one or more domains and IP
+   addresses, mixed as you like (wildcards such as `*.home.lan`, IPv4 and IPv6 are
+   allowed), and the validity in days (at most 825, and never past the CA's own expiry).
+   It is saved as a custom certificate, marked "own CA" in the **Custom** tab, and a host
+   picks it in its SSL section like any other.
 4. **Reissue** (Custom tab) signs a new certificate with a new key for the same domains
    and IP addresses, under the same name, so hosts keep working.
 

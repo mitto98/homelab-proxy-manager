@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
@@ -107,6 +108,12 @@ func (s *Server) CreateCustomCertificate(ctx context.Context, req CreateCustomCe
 		Headers: CreateCustomCertificate201ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }
 
+// samePEM compares two PEM texts ignoring white space, so line endings do not
+// matter.
+func samePEM(a, b string) bool {
+	return slices.Equal(strings.Fields(a), strings.Fields(b))
+}
+
 func (s *Server) UpdateCustomCertificate(ctx context.Context, req UpdateCustomCertificateRequestObject) (UpdateCustomCertificateResponseObject, error) {
 	in := *req.Body
 	var updated model.CustomCertificate
@@ -118,7 +125,7 @@ func (s *Server) UpdateCustomCertificate(ctx context.Context, req UpdateCustomCe
 		hasKey := in.PrivateKey != nil && strings.TrimSpace(*in.PrivateKey) != ""
 		// The stored PEM of an issued certificate sent without a key is a
 		// rename: the key and the names stay, so neither is read or parsed.
-		if stored.AuthorityID != nil && !hasKey && strings.TrimSpace(in.CertificatePem) == strings.TrimSpace(stored.CertificatePEM) {
+		if stored.AuthorityID != nil && !hasKey && samePEM(in.CertificatePem, stored.CertificatePEM) {
 			name := model.NormalizeCertificateName(in.Name)
 			if err := model.ValidateCertificateName(name); err != nil {
 				return err

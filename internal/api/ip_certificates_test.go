@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -19,11 +20,15 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/mitto98/homelab-proxy-manager/internal/apply"
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
+	"github.com/mitto98/homelab-proxy-manager/internal/secrets"
 	"github.com/mitto98/homelab-proxy-manager/internal/store"
 	"github.com/mitto98/homelab-proxy-manager/internal/testcert"
+	"github.com/mitto98/homelab-proxy-manager/internal/traefik"
 )
 
 // ipFixture is a signed-in server with a generated certificate authority.
@@ -282,6 +287,9 @@ func TestRenameIssuedCertificate(t *testing.T) {
 			"surrounding white space, name and blank key": func(p string) string {
 				return certUpdateBody("  renamed \t", "\n\n  "+strings.TrimSpace(p)+"  \n\n", " \n ")
 			},
+			"CRLF line endings": func(p string) string {
+				return certUpdateBody("renamed", strings.ReplaceAll(p, "\n", "\r\n"), "")
+			},
 		} {
 			t.Run(kind+"/"+variant, func(t *testing.T) {
 				f := newIPFixture(t)
@@ -501,4 +509,65 @@ func TestHostRefusesIPOnlyCertificate(t *testing.T) {
 		f := newIPFixture(t)
 		refuse(t, f, f.seed(t, "ip", time.Now().Add(30*24*time.Hour), "10.0.0.12"))
 	})
+}
+
+// A rename does not read the key, so it works after secret.key was replaced.
+func TestRenameIssuedCertificateWithUnreadableKey(t *testing.T) {
+	ctx, dbPath := context.Background(), filepath.Join(t.TempDir(), "t.db")
+	oldKey, err := secrets.New(bytes.Repeat([]byte{1}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1, err := store.Open(ctx, dbPath, store.WithCipher(oldKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := model.GenerateAuthority("Home CA", 5, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := model.IssueCertificate(ca.CertificatePEM, ca.KeyPEM, []string{"10.0.0.12"}, 30, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := s1.WithTx(ctx, func(tx *store.Tx) error {
+		a, err := tx.CreateAuthority(ctx, "Home", ca)
+		if err != nil {
+			return err
+		}
+		c, err := tx.CreateIssuedCertificate(ctx, "nas", a.ID, leaf)
+		id = c.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s1.Close()
+
+	st, err := store.Open(ctx, dbPath, store.WithCipher(testCipher(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ap, err := apply.New(st, traefik.None{}, filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(st, ap, fstest.MapFS{"index.html": {Data: []byte("<html>spa</html>")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	f := ipFixture{ts: ts, st: st, c: signedIn(t, ts)}
+
+	cert := f.get(t, id)
+	res := do(t, f.c, "PUT", f.certURL(id), certUpdateBody("renamed", cert.CertificatePem, ""))
+	if res.StatusCode != 200 {
+		t.Fatalf("rename: %d %s", res.StatusCode, bodyOf(t, res))
+	}
+	checkRenamed(t, cert, decodeCert(t, res), "renamed")
+	if res = do(t, f.c, "GET", f.certURL(id)+"/private-key", ""); res.StatusCode != 400 {
+		t.Errorf("the key should be unreadable: %d", res.StatusCode)
+	}
 }

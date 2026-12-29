@@ -96,6 +96,13 @@ func (t *Tx) UpdateCertificate(ctx context.Context, id int64, name string, p mod
 	return t.updateCertificate(ctx, id, name, nil, p)
 }
 
+// RenameCertificate changes only a certificate's name. It returns ErrNotFound
+// if it does not exist and a *CertificateNameTakenError if another certificate
+// has the name.
+func (t *Tx) RenameCertificate(ctx context.Context, id int64, name string) (model.CustomCertificate, error) {
+	return model.CustomCertificate{}, errors.New("not implemented")
+}
+
 // ReissueCertificate replaces a certificate with one the CA authorityID
 // signed, under the same id and name.
 func (t *Tx) ReissueCertificate(ctx context.Context, id, authorityID int64, p model.ParsedCertificate) (model.CustomCertificate, error) {

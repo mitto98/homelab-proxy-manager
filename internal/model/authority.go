@@ -10,6 +10,9 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -127,38 +130,60 @@ func GenerateAuthority(commonName string, years int, now time.Time) (ParsedAutho
 	}, nil
 }
 
-// NormalizeIssueDomains lower-cases and validates the names of a certificate to
-// issue: at least one, no duplicates, each a host name or "*." and a host name.
+// NormalizeIssueDomains validates the entries of a certificate to issue: at
+// least one and at most maxIssuedDomains in total, each a host name, a "*."
+// wildcard on a host name, or an IP address (IPv4 or IPv6). Names are
+// lower-cased; addresses are returned in canonical form (IPv4-mapped IPv6 as
+// IPv4, IPv6 compressed and lower-case). The order is kept. An address with a zone or the unspecified address is refused, and so
+// is an entry listed twice, also in two spellings of the same address.
 func NormalizeIssueDomains(in []string) ([]string, error) {
 	if len(in) == 0 {
-		return nil, invalid("domains", "at least one domain is required")
+		return nil, invalid("domains", "at least one domain or IP address is required")
 	}
 	if len(in) > maxIssuedDomains {
-		return nil, invalid("domains", "at most %d domains", maxIssuedDomains)
+		return nil, invalid("domains", "at most %d domains and IP addresses", maxIssuedDomains)
 	}
 	out := make([]string, 0, len(in))
 	for _, d := range in {
 		d = strings.ToLower(strings.TrimSpace(d))
 		if d == "" {
-			return nil, invalid("domains", "a domain must not be empty")
+			return nil, invalid("domains", "a domain or IP address must not be empty")
 		}
-		if !validHostname(strings.TrimPrefix(d, "*."), false) {
-			return nil, invalid("domains", "%q is not valid: use a host name, or a wildcard such as *.example.com", d)
+		v, err := normalizeIssueEntry(d)
+		if err != nil {
+			return nil, err
 		}
-		for _, e := range out {
-			if e == d {
-				return nil, invalid("domains", "domain %q is listed twice", d)
-			}
+		if slices.Contains(out, v) {
+			return nil, invalid("domains", "%q is listed twice", v)
 		}
-		out = append(out, d)
+		out = append(out, v)
 	}
 	return out, nil
 }
 
+// normalizeIssueEntry returns the canonical form of one trimmed, lower-cased
+// entry, or a *ValidationError on field "domains" quoting d.
+func normalizeIssueEntry(d string) (string, error) {
+	if a, err := netip.ParseAddr(d); err == nil && a.Zone() == "" {
+		a = a.Unmap()
+		if a.IsUnspecified() {
+			return "", invalid("domains", "%q is not the address of a device", d)
+		}
+		return a.String(), nil
+	}
+	if !validHostname(strings.TrimPrefix(d, "*."), false) {
+		return "", invalid("domains", "%q is not valid: use a host name, a wildcard such as *.example.com, or an IP address such as 192.168.1.10", d)
+	}
+	return d, nil
+}
+
 // IssueCertificate signs a new ECDSA P-256 server certificate for domains with
-// the CA, valid for days from now. The certificate cannot outlive the CA
-// (field "validityDays"). It returns what ParseCertificate would for the new
-// certificate, so the result is stored like an upload.
+// the CA, valid for days from now. domains is validated and normalized by
+// NormalizeIssueDomains; names go in the DNS SANs and addresses in the IP SANs.
+// The certificate cannot outlive the CA (field "validityDays"). The result is
+// built from the DER just created, not parsed back: Domains is the normalized
+// list, and NotAfter is the expiry as the certificate has it (UTC, whole
+// seconds). Uploads still go through ParseCertificate.
 func IssueCertificate(caCertPEM string, caKeyPEM []byte, domains []string, days int, now time.Time) (ParsedCertificate, error) {
 	domains, err := NormalizeIssueDomains(domains)
 	if err != nil {
@@ -194,10 +219,20 @@ func IssueCertificate(caCertPEM string, caKeyPEM []byte, domains []string, days 
 	if err != nil {
 		return ParsedCertificate{}, err
 	}
+	var dnsNames []string
+	var ips []net.IP
+	for _, d := range domains {
+		if a, err := netip.ParseAddr(d); err == nil {
+			ips = append(ips, net.IP(a.AsSlice()))
+		} else {
+			dnsNames = append(dnsNames, d)
+		}
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: domains[0]},
-		DNSNames:              domains,
+		DNSNames:              dnsNames,
+		IPAddresses:           ips,
 		NotBefore:             now.Add(-5 * time.Minute),
 		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
@@ -208,14 +243,20 @@ func IssueCertificate(caCertPEM string, caKeyPEM []byte, domains []string, days 
 	if err != nil {
 		return ParsedCertificate{}, err
 	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return ParsedCertificate{}, err
+	}
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return ParsedCertificate{}, err
 	}
-	return ParseCertificate(
-		string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
-		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})),
-		now)
+	return ParsedCertificate{
+		CertificatePEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		KeyPEM:         pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
+		Domains:        domains,
+		NotAfter:       leaf.NotAfter.UTC(),
+	}, nil
 }
 
 func randomSerial() (*big.Int, error) {

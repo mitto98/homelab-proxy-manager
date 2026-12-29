@@ -46,12 +46,12 @@ test('create a CA, issue and reissue a certificate, delete both', async ({ page 
   // A domain that is not a host name is refused on the field.
   await row.getByRole('button', { name: 'Issue a certificate from e2e-ca' }).click()
   await dialog.getByLabel('Name', { exact: true }).fill('e2e-issued')
-  await dialog.getByLabel('Domains').fill('not a host!')
+  await dialog.getByLabel('Domains or IP addresses').fill('not a host!')
   await dialog.getByRole('button', { name: 'Issue certificate' }).click()
   await expect(dialog).toContainText('is not valid')
 
   // A valid one is stored as a custom certificate.
-  await dialog.getByLabel('Domains').fill('app.e2e.lan, *.apps.e2e.lan')
+  await dialog.getByLabel('Domains or IP addresses').fill('app.e2e.lan, *.apps.e2e.lan')
   const issued = page.waitForResponse(
     (r) => r.url().includes('/issue') && r.request().method() === 'POST',
   )
@@ -110,6 +110,59 @@ test('create a CA, issue and reissue a certificate, delete both', async ({ page 
     .click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete certificate' }).click()
   await expect(certRow).toBeHidden()
+  await page.getByRole('tab', { name: 'Authorities' }).click()
+
+  // A network is not an address: the server refuses it on the field.
+  await row.getByRole('button', { name: 'Issue a certificate from e2e-ca' }).click()
+  await dialog.getByLabel('Name', { exact: true }).fill('e2e-ip')
+  const addresses = dialog.getByLabel('Domains or IP addresses')
+  await addresses.fill('10.0.0.0/24')
+  await dialog.getByRole('button', { name: 'Issue certificate' }).click()
+  await expect(addresses).toHaveAttribute('aria-invalid', 'true')
+  await expect(addresses).toHaveAccessibleDescription(/"10\.0\.0\.0\/24" is not valid/)
+
+  // A name and an IP address in one certificate, kept by a reissue.
+  await addresses.fill('nas.e2e.lan, 10.0.0.12')
+  const ipIssued = page.waitForResponse(
+    (r) => r.url().includes('/issue') && r.request().method() === 'POST',
+  )
+  await dialog.getByRole('button', { name: 'Issue certificate' }).click()
+  expect((await ipIssued).status()).toBe(201)
+  await expect(dialog).toBeHidden()
+
+  await page.getByRole('tab', { name: 'Custom' }).click()
+  const ipRow = page.getByRole('row').filter({ hasText: 'e2e-ip' })
+  await expect(ipRow).toContainText('nas.e2e.lan, 10.0.0.12')
+
+  await ipRow.getByRole('button', { name: 'Reissue e2e-ip' }).click()
+  const ipReissued = page.waitForResponse(
+    (r) => r.url().includes('/reissue') && r.request().method() === 'POST',
+  )
+  await dialog.getByRole('button', { name: 'Reissue' }).click()
+  const ipAnswer = await ipReissued
+  expect(ipAnswer.status()).toBe(200)
+  expect((await ipAnswer.json()).domains).toEqual(['nas.e2e.lan', '10.0.0.12'])
+  await expect(dialog).toBeHidden()
+  await expect(ipRow).toContainText('nas.e2e.lan, 10.0.0.12')
+
+  // Renaming it in the edit form keeps the address and the authority.
+  await ipRow.getByRole('button', { name: 'Edit e2e-ip' }).click()
+  const editForm = page.getByRole('dialog', { name: /custom certificate/ })
+  await editForm.getByLabel('Name', { exact: true }).fill('e2e-ip-renamed')
+  await editForm.getByRole('button', { name: 'Save' }).click()
+  await expect(editForm).toBeHidden()
+  await expect(ipRow).toContainText('e2e-ip-renamed')
+  await expect(ipRow).toContainText('nas.e2e.lan, 10.0.0.12')
+  await expect(ipRow).toContainText('own CA')
+
+  await ipRow.getByRole('button', { name: 'Edit e2e-ip-renamed' }).click()
+  await page
+    .getByRole('dialog', { name: /custom certificate/ })
+    .getByRole('button', { name: 'Delete' })
+    .click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete certificate' }).click()
+  await expect(ipRow).toBeHidden()
+
   await page.getByRole('tab', { name: 'Authorities' }).click()
   await row.getByRole('button', { name: 'Delete e2e-ca' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete authority' }).click()

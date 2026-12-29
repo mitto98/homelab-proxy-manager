@@ -174,16 +174,22 @@ certificates for those names, and every device that trusts the CA trusts them to
    gives the CA's public certificate (never the key). Install it on every
    device that should trust the certificates: import it into the operating system or
    browser as a trusted root authority.
-3. **Issue a certificate** signs a certificate: a name, one or more domains (wildcards such as
-   `*.home.lan` are allowed) and the validity in days (at most 825, and never past the
-   CA's own expiry). It is saved as a custom certificate, marked "own CA" in the
-   **Custom** tab, and a host picks it in its SSL section like any other.
-4. **Reissue** (Custom tab) signs a new certificate with a new key for the same domains,
-   under the same name, so hosts keep working.
+3. **Issue a certificate** signs a certificate: a name, one or more domains and IP
+   addresses, mixed as you like (wildcards such as `*.home.lan`, IPv4 and IPv6 are
+   allowed), and the validity in days (at most 825, and never past the CA's own expiry).
+   It is saved as a custom certificate, marked "own CA" in the **Custom** tab, and a host
+   picks it in its SSL section like any other.
+4. **Reissue** (Custom tab) signs a new certificate with a new key for the same domains
+   and IP addresses, under the same name, so hosts keep working.
 
 Things to know:
 
 - **Nothing renews automatically.** Reissue before the expiry badge turns red.
+- **IP addresses are for devices you open by address**, such as a NAS or a router at
+  `https://192.168.1.10`: issue the certificate, download the chain and the key from the
+  **Custom** tab and install them on the device. An address covers no domain of a host, so
+  a host cannot use a certificate that has only addresses. If the device changes address,
+  issue a new certificate. A network such as `192.168.1.0/24` is not accepted.
 - A CA that signed certificates that still exist cannot be deleted; the message names
   them. Deleting a CA does not revoke what it signed: there is no revocation list.
 - The CA's private key is stored encrypted like every other key and is never returned by

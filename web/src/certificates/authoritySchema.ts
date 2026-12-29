@@ -38,7 +38,7 @@ const validityDays = z.coerce
 
 export const issueCertificateSchema = z.object({
   name,
-  domains: z.string().trim().min(1, 'Enter at least one domain'),
+  domains: z.string().trim().min(1, 'Enter at least one domain or IP address'),
   validityDays,
 })
 export type IssueCertificateValues = z.output<typeof issueCertificateSchema>

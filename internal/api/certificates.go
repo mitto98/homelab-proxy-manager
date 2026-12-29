@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/mitto98/homelab-proxy-manager/internal/model"
@@ -107,16 +108,34 @@ func (s *Server) CreateCustomCertificate(ctx context.Context, req CreateCustomCe
 		Headers: CreateCustomCertificate201ResponseHeaders{XTraefikRestarted: res.Restarted}}, nil
 }
 
+// samePEM compares two PEM texts ignoring white space, so line endings do not
+// matter.
+func samePEM(a, b string) bool {
+	return slices.Equal(strings.Fields(a), strings.Fields(b))
+}
+
 func (s *Server) UpdateCustomCertificate(ctx context.Context, req UpdateCustomCertificateRequestObject) (UpdateCustomCertificateResponseObject, error) {
 	in := *req.Body
 	var updated model.CustomCertificate
 	res, err := s.applier.Apply(ctx, func(tx *store.Tx) error {
-		if _, err := tx.GetCertificate(ctx, req.Id); err != nil {
+		stored, err := tx.GetCertificate(ctx, req.Id)
+		if err != nil {
+			return err
+		}
+		hasKey := in.PrivateKey != nil && strings.TrimSpace(*in.PrivateKey) != ""
+		// The stored PEM of an issued certificate sent without a key is a
+		// rename: the key and the names stay, so neither is read or parsed.
+		if stored.AuthorityID != nil && !hasKey && samePEM(in.CertificatePem, stored.CertificatePEM) {
+			name := model.NormalizeCertificateName(in.Name)
+			if err := model.ValidateCertificateName(name); err != nil {
+				return err
+			}
+			updated, err = tx.RenameCertificate(ctx, req.Id, name)
 			return err
 		}
 		// Without a new key the new certificate must match the stored one.
 		var keyPEM string
-		if in.PrivateKey != nil && strings.TrimSpace(*in.PrivateKey) != "" {
+		if hasKey {
 			keyPEM = *in.PrivateKey
 		} else {
 			stored, err := tx.CertificatePrivateKey(ctx, req.Id)

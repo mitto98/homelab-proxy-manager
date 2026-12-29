@@ -520,6 +520,10 @@ export interface paths {
          *     If hosts use the certificate and the new certificate does not cover all
          *     of their domains, nothing is changed and the answer is `409` with the
          *     uncovered `domains`.
+         *
+         *     For a certificate a local authority issued, sending the stored
+         *     `certificatePem` without `privateKey` only renames it: it keeps its
+         *     names, its IP addresses and its `authorityId`.
          */
         put: operations["updateCustomCertificate"];
         post?: never;
@@ -1475,7 +1479,7 @@ export interface components {
         IssueCertificateRequest: {
             /** @description The name of the custom certificate; unique */
             name: string;
-            /** @description DNS names for the certificate, wildcards such as `*.home.lan` allowed */
+            /** @description DNS names (wildcards such as `*.home.lan` allowed) and IPv4 or IPv6 addresses for the certificate */
             domains: string[];
             validityDays: number;
         };
@@ -1514,7 +1518,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
-            /** @description The DNS names (SANs) of the certificate, wildcards included */
+            /** @description The DNS names (SANs) of the certificate, wildcards included, and the IP addresses of one a local authority issued */
             domains: string[];
             certificatePem: string;
             /**

@@ -15,6 +15,11 @@
 version: 2
 project_name: homelab-proxy-manager
 
+git:
+  # Sorts vX.Y.Z-rc.N before vX.Y.Z. Without it git puts the candidate last, and for a
+  # commit with both tags GoReleaser would release the candidate again.
+  prerelease_suffix: "-"
+
 before:
   hooks:
     # Once per release, not once per target (builds[].hooks.pre would run it per

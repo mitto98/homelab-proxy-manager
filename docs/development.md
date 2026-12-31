@@ -794,6 +794,11 @@ Nothing in the repository names the newest version, so a release needs no commit
 `main` and push the tag. Keep it that way: the compose example uses `latest`, the guides
 say `X.Y.Z`, and `install.sh` asks GitHub for the newest release.
 
+A stable tag may sit on the same commit as its last release candidate:
+`git.prerelease_suffix` in `.goreleaser.yaml` makes GoReleaser pick the stable tag there. The
+generated notes start from the tag before that commit, so for a stable release edit them to
+cover everything since the previous stable one.
+
 ## Linux packages (slice 7.3)
 
 The `nfpms:` block of `.goreleaser.yaml` (nfpm v2.49.0, vendored by GoReleaser v2.20.3)
